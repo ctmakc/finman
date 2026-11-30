@@ -1,6 +1,6 @@
 // public/js/feedback.js — what people tell the Finman team.
 //
-//   FMFeedback.open(tab, trigger)  dialog: Rate Finman | Report a bug | Idea  (menu, settings)
+//   FMFeedback.open(tab, trigger)  dialog: Rate Finman | Idea  (menu, settings)
 //   FMFeedback.afterImport()       one-question card after the first successful import
 //   FMFeedback.maybeDay7(user)     on an app open: day3 card (score 1–5 + "what gets in the way")
 //                                  3+ days after sign-up, then the day7 card 7+ days after sign-up.
@@ -101,7 +101,6 @@
   // ---------------------------------------------------------------- dialog
   var TABS = [
     { id: 'rate', kind: 'rating', icon: 'fa-star', label: ['fb.tab.rate', 'Rate Finman'] },
-    { id: 'bug', kind: 'bug', icon: 'fa-bug', label: ['fb.tab.bug', 'Report a bug'] },
     { id: 'idea', kind: 'idea', icon: 'fa-lightbulb', label: ['fb.tab.idea', 'Idea'] },
   ];
 
@@ -111,15 +110,6 @@
         starsHtml('fb-rating', 0) +
         '<label class="form-label" for="fb-comment">' + esc(t('fb.rate.more', 'What would make it better? (optional)')) + '</label>' +
         '<textarea id="fb-comment" class="form-control" rows="3" maxlength="2000"></textarea>';
-    }
-    if (id === 'bug') {
-      return '<p class="fb-q">' + esc(t('fb.bug.q', 'What went wrong? Tell us what you tapped and what you expected.')) + '</p>' +
-        '<textarea id="fb-comment" class="form-control" rows="4" maxlength="2000" placeholder="' + esc(t('fb.bug.ph', 'I pressed Import, picked my RBC file and…')) + '"></textarea>' +
-        '<div class="fb-kit">' +
-          '<p class="fb-kit-h">' + esc(t('fb.kit.h', 'Easier to show it?')) + '</p>' +
-          '<mmix-review-entry title-text="' + esc(t('fb.kit.title', 'Point at the problem on screen')) + '" sub-text="' + esc(t('fb.kit.sub', 'Tap the broken spot and leave a note, a photo or a voice message.')) + '" go-text="' + esc(t('fb.kit.go', 'Start →')) + '"></mmix-review-entry>' +
-          '<p class="fb-note">' + esc(t('fb.kit.privacy', 'The note and the text of the spot you point at go to the Finman team. Point at a button or a heading if the screen shows your amounts.')) + '</p>' +
-        '</div>';
     }
     return '<p class="fb-q">' + esc(t('fb.idea.q', 'What should Finman do for you that it does not do yet?')) + '</p>' +
       '<textarea id="fb-comment" class="form-control" rows="4" maxlength="2000"></textarea>';
@@ -158,8 +148,6 @@
       if (id !== 'rate' && ta) setTimeout(function () { ta.focus(); }, 30);
     }
     host.querySelectorAll('.fb-tab').forEach(function (b) { b.addEventListener('click', function () { show(b.dataset.tab); }); });
-    // The review kit's entry card starts comment mode: close our dialog first.
-    host.addEventListener('mmixreview:entry', function () { try { UI.closeTopModal(); } catch (e) { /* ignore */ } });
     show(current);
     host.querySelector('#fb-form').addEventListener('submit', function (e) {
       e.preventDefault();
@@ -462,26 +450,6 @@
       })
       .catch(function (e) { box.innerHTML = '<p class="fb-admin-empty">' + esc(e.message) + '</p>'; });
   }
-
-  // ------------------------------------------------ bug button (MMIX Review Kit)
-  // A small fixed button on every screen: starts the kit's comment mode (click a spot, note,
-  // voice, photo, files, autosave, Send all) — reports go to review.mmix.biz.
-  function bugButton() {
-    if (document.getElementById('fm-bug-fab')) return;
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.id = 'fm-bug-fab';
-    b.className = 'fm-bug-fab';
-    b.setAttribute('aria-label', t('fb.bugfab', 'Report a bug'));
-    b.title = t('fb.bugfab', 'Report a bug');
-    b.innerHTML = '<i class="fas fa-bug" aria-hidden="true"></i><span>' + esc(t('fb.bugfab', 'Report a bug')) + '</span>';
-    b.addEventListener('click', function () {
-      if (typeof window.mmixReviewStart === 'function') window.mmixReviewStart();
-      else open('bug', 'menu');
-    });
-    document.body.appendChild(b);
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bugButton); else bugButton();
 
   window.FMFeedback = {
     open: open,

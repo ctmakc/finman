@@ -212,7 +212,6 @@ html:root { font-size: 15px; }
   :root body.sd-shell { padding-bottom: calc(var(--sd-tab-h) + env(safe-area-inset-bottom, 0px)); }
   :root .sd-shell .main > .container { padding: 0 14px; }
   :root .sd-shell .main { padding: 16px 0 24px; }
-  :root .sd-shell .fm-bug-fab { bottom: calc(var(--sd-tab-h) + 12px + env(safe-area-inset-bottom, 0px)); }
   :root .sd-shell .fb-card { bottom: calc(var(--sd-tab-h) + 12px + env(safe-area-inset-bottom, 0px)); }
 }
 :root .sd-tab {
@@ -223,7 +222,6 @@ html:root { font-size: 15px; }
 :root .sd-tab.active { color: var(--sd-money); }
 :root .sd-tab-add { color: var(--sd-ink); }
 :root .sd-tab-add i { display: grid; place-items: center; width: 40px; height: 32px; border-radius: 10px; background: var(--sd-money); color: var(--fm-primary-contrast); font-size: 15px; }
-:root .fm-bug-fab { background: var(--sd-rail); }
 
 /* ---- 5. Home -------------------------------------------------------------- */
 :root .sd-head { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 4px 0 16px; }
@@ -360,15 +358,11 @@ html:root { font-size: 15px; }
 :root .sd-strip.fm-hero { background: var(--sd-surface); }
 :root .sd-ruler-today::after { top: 16px; }
 :root .sd-ruler-legend { margin-top: 18px; }
-@media (min-width: 1024px) {
-  :root .sd-shell .fm-bug-fab { left: calc(var(--sd-rail-w) + 16px); }
-}
 @media (max-width: 1023px) {
   /* Phone: First steps first, then the month's rows; tips and habit cards after them. */
   :root .sd-aside { display: contents; }
   :root #sd-steps-holder { order: -1; }
   :root .sd-aside > :not(#sd-steps-holder) { order: 2; }
-  :root .sd-shell .fm-bug-fab { left: auto; right: 12px; }
 }
 :root #sd-steps-holder:empty { display: none; }
 /* Tables: denser rows, quiet icon buttons. */
@@ -423,36 +417,13 @@ html:root { font-size: 15px; }
   :root .auth-visual-shot { max-height: 150px; overflow: hidden; border-radius: 8px; }
 }
 :root .tx-amount-sign { margin-right: 1px; }
-@media (max-width: 639px) { :root .fm-bug-fab { left: auto; right: 12px; } }
-/* Desktop: the bug button docks at the bottom of the rail, styled as a rail item. */
 @media (min-width: 1024px) {
-  :root .sd-shell .fm-bug-fab { left: 12px; bottom: 14px; width: calc(var(--sd-rail-w) - 24px); justify-content: flex-start; padding: 0 10px; min-height: 36px;
-    border-radius: 7px; background: #1E2E29; color: var(--sd-rail-ink); box-shadow: 0 -10px 0 2px var(--sd-rail), 0 6px 0 8px var(--sd-rail); opacity: 1; font-weight: 500; font-size: 13.5px; z-index: 160; }
-  :root .sd-shell .fm-bug-fab:hover { background: #26392F; color: #FFFFFF; }
   :root .sd-rail { padding-bottom: 60px; }
 }
 
-/* ---- Bug button (owner 23.11: «неприметный жучок справа внизу… а ещё лучше в бутерброд») ----
-   No menu on screen (sign-in): the studio's small bug — 40px dark circle, dim icon, bottom right.
-   Phone app: hidden, «Report a bug» lives in the menu (drawer). Desktop app: an item at the bottom of the rail. */
-:root .fm-bug-fab {
-  left: auto; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px));
-  width: 40px; height: 40px; min-height: 40px; padding: 0; justify-content: center;
-  border: 1px solid #30353C; border-radius: 999px; background: #16181B; color: #A3AAB2;
-  box-shadow: none; opacity: .8; font-size: 15px;
-}
-:root .fm-bug-fab span { display: none; }
-:root .fm-bug-fab:hover, :root .fm-bug-fab:focus-visible { opacity: 1; color: #FFC72C; border-color: #FFC72C; }
-@media (max-width: 760px) { :root .fm-bug-fab { right: 10px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); } }
-/* Inside the app the bug lives in the menu: the rail (desktop) or the drawer (phone). */
-:root body.sd-shell .fm-bug-fab { display: none; }
 :root body.sd-shell .sd-rail { padding-bottom: 0; }
-:root .fm-drawer-body .fm-bug-item { width: 100%; min-height: 44px; justify-content: center; margin: 0 0 12px; display: inline-flex; align-items: center; gap: 8px; }
-/* Sign-in screen (law 24.11 «справа внизу, ничего не перекрывает»): bottom right of the page, under the form.
-   A fixed button sat on the Name field while scrolling at 390 (f3abc00), so it is pinned to the page end instead:
-   below «End-to-end encrypted» on the phone, the screen corner on desktop (body is at least one screen tall). */
+/* Sign-in screen: body is at least one screen tall. */
 :root body:not(.sd-shell) { position: relative; min-height: 100vh; min-height: 100dvh; }
-:root body:not(.sd-shell) .fm-bug-fab { position: absolute; top: auto; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
 /* First steps: records only in this browser until protected (owner 23.11) */
 :root .sd-deviceonly { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: start; margin: 12px 0 4px; padding: 10px 12px;
   border: 1px solid var(--sd-line); border-left: 3px solid var(--sd-warn); border-radius: 8px; background: var(--sd-surface); font-size: 13px; color: var(--sd-ink-2); }

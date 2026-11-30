@@ -1,6 +1,6 @@
 /* ==========================================================================
    FEEDBACK (public/js/feedback.js) — CLEAR DAY.
-   Dialog (rate / bug / idea), one-question card after key moments, exit survey
+   Dialog (rate / idea), one-question card after key moments, exit survey
    inside the delete-account modal, team inbox at /admin.
    ========================================================================== */
 
@@ -45,13 +45,7 @@
 :root .fb-star:has(input:checked) { background: var(--fm-primary); color: #fff; box-shadow: none; }
 :root .fb-star:has(input:focus-visible) { outline: 2px solid var(--fm-focus, var(--fm-primary)); outline-offset: 2px; }
 
-:root .fb-kit { display: flex; flex-direction: column; gap: 8px; padding-top: var(--space-3); border-top: 1px solid var(--fresh-soft-rule, var(--fm-border)); }
-:root .fb-kit-h { margin: 0; font-weight: 600; font-size: 0.92rem; }
-:root .fb-kit mmix-review-entry {
-  --rv-bg: var(--fm-surface-2); --rv-fg: var(--fm-ink); --rv-radius: var(--fresh-ctl-r, 14px);
-  --rv-font: var(--font-family); --rv-fg-2: var(--fm-ink-2); --rv-accent: var(--fm-primary);
-  --rv-bg-hover: var(--fm-primary-tint); --rv-paper: var(--fresh-plate, #fff); --rv-focus: var(--fm-primary);
-}
+
 :root #fb-modal .modal-body { padding-top: 4px; }
 :root .fb-note { margin: 0; color: var(--fm-ink-3); font-size: 0.8rem; line-height: 1.45; }
 
@@ -188,16 +182,3 @@
 :root .fm-chart-canvas.fm-chart-empty { display: flex; align-items: center; justify-content: center; min-height: 140px; height: auto; }
 :root .fm-chart-empty-text { margin: 0; max-width: 34ch; text-align: center; color: var(--fm-ink-2); font-size: 0.92rem; line-height: 1.5; }
 
-/* Bug button (MMIX Review Kit), every screen, bottom left (1123) */
-:root .fm-bug-fab {
-  position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 900;
-  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px;
-  border: 0; border-radius: 999px; cursor: pointer;
-  background: var(--fm-ink, #121a2e); color: #fff; font: 600 0.85rem/1 var(--fm-font-ui, system-ui, sans-serif);
-  box-shadow: 0 6px 18px rgba(18, 26, 46, 0.22); opacity: 0.92;
-}
-:root .fm-bug-fab:hover, :root .fm-bug-fab:focus-visible { opacity: 1; }
-@media (max-width: 639px) {
-  :root .fm-bug-fab { left: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: 44px; padding: 0; justify-content: center; }
-  :root .fm-bug-fab span { display: none; }
-}
