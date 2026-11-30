@@ -212,7 +212,8 @@ describe('index.html / manifest / sw', () => {
   });
 
   test('no third-party CDN or Google Fonts references', () => {
-    const external = html.match(/(?:href|src)="https?:\/\/[^"]+"/g) || [];
+    // Our own canonical URL (2dcda76, GSC duplicates) is not a third party.
+    const external = (html.match(/(?:href|src)="https?:\/\/[^"]+"/g) || []).filter((m) => m !== 'href="https://app.finman.money/"');
     expect(external).toEqual([]);
     expect(html).not.toMatch(/fonts\.googleapis\.com|cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net/);
   });
