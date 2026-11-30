@@ -48,6 +48,13 @@ describe('compute()', () => {
   test('describe() has no email addresses', () => {
     expect(gm.describe(m).join('\n')).not.toMatch(/@/);
   });
+  test('First steps on Home count as the first screen; the example\'s Money map is a way in, not a report', () => {
+    const u = [{ id: 7, email: 'd@example.com', created_at: '2026-11-26 10:00:00' }];
+    const e = [ev(7, 'vault_setup', '2026-11-26 10:00:05'), ev(7, 'demo_loaded', '2026-11-26 10:00:06'),
+      ev(7, 'onboarding_steps_shown', '2026-11-26 10:00:07'), ev(7, 'example_report_viewed', '2026-11-26 10:01:00', { page: 'money-map' })];
+    const r = gm.compute({ users: u, events: e, now: NOW, since: '2026-11-03' });
+    expect(r.funnel).toMatchObject({ signed_up: 1, vault_ready: 1, first_screen: 1, picked_a_path: 1, first_account: 0, own_data_in: 0, first_report: 0 });
+  });
 });
 
 describe('runWeekly() and the team page', () => {

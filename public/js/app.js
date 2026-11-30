@@ -584,6 +584,37 @@ function openFromNav(page) {
   return true;
 }
 
+// Weekly 30.11: Clarity counted 19 dead clicks on Home, 5 on Accounts and 3 on Transactions in a
+// week; the rows look like things you open and did nothing. A tap on a row opens it: a transaction
+// opens its edit form (the row's pencil), an account opens its transactions. Buttons, links and
+// form fields inside a row keep their own job; selecting text does not open anything.
+function openRowFrom(target) {
+  const el = target && target.closest ? target.closest('[data-open-tx], [data-open-account]') : null;
+  if (!el) return false;
+  const main = document.getElementById('main-content');
+  if (!main || !main.contains(el)) return false;
+  if (target.closest('button, a, input, select, textarea, label, summary')) return false;
+  if (el.dataset.openTx) {
+    if (typeof handleTransactionAction !== 'function') return false;
+    handleTransactionAction({ currentTarget: { dataset: { transactionAction: 'edit', transactionId: el.dataset.openTx } } });
+    return true;
+  }
+  appState.filters = Object.assign({}, appState.filters || {}, { accountId: el.dataset.openAccount, page: 1 });
+  navigateTo('transactions');
+  return true;
+}
+if (typeof document !== 'undefined' && !window.__fmRowTaps) {
+  window.__fmRowTaps = true;
+  document.addEventListener('click', (e) => {
+    try { if (String(window.getSelection ? window.getSelection() : '').trim()) return; } catch (_) { /* old browsers */ }
+    openRowFrom(e.target);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !e.target || !e.target.matches || !e.target.matches('[data-open-tx][tabindex], [data-open-account][tabindex]')) return;
+    if (openRowFrom(e.target)) e.preventDefault();
+  });
+}
+
 function navigateTo(page, options = {}) {
   // A survey card belongs to the screen it was asked on: leaving hides it (not answered → asked on a later open).
   if (window.FMFeedback && window.FMFeedback.hideCard) window.FMFeedback.hideCard();
@@ -596,8 +627,11 @@ function navigateTo(page, options = {}) {
   if (!Object.prototype.hasOwnProperty.call(PAGE_RENDERERS, page)) page = 'dashboard';
   appState.currentPage = page;
   // Funnel milestone "first report": once per page and day (server dedups).
+  // Only the example household on screen (no own entries yet) is a look at the example, not a report.
   if (REPORT_PAGES.has(page) && appState.isAuthenticated && window.FMTrack && typeof window.FMTrack.act === 'function') {
-    window.FMTrack.act('report_viewed', { page });
+    const fr = (window.FirstRun && window.FirstRun.state) || null;
+    const exampleOnly = Boolean(fr && fr.demo && Number(fr.ownTransactions) === 0);
+    window.FMTrack.act(exampleOnly ? 'example_report_viewed' : 'report_viewed', { page });
   }
 
   // The family page used to wipe #app; rebuild the shell if it is gone.
@@ -1307,7 +1341,7 @@ async function renderDashboard() {
 
   const rowsTx = recentTransactions.length > 0
     ? `<ul class="sd-rows">${recentTransactions.map((tx) => `
-        <li class="sd-row">
+        <li class="sd-row"${tx.type === 'transfer' || tx.type === 'opening' ? '' : ` data-open-tx="${escapeHtmlShell(tx.id)}" tabindex="0"`}>
           <span class="sd-row-main">${escapeHtmlShell(tx.description || tx.category || 'Transaction')}</span>
           <span class="sd-row-amt ${tx.type === 'income' ? 'in' : 'out'}">${escapeHtmlShell(fmFormatCurrency(tx.amount, typeof transactionCurrency === 'function' ? transactionCurrency(tx) : tx.currency))}</span>
           <span class="sd-row-sub">${escapeHtmlShell(formatDate(tx.date))}${tx.category ? ' · ' + escapeHtmlShell(tx.category) : ''}</span>
@@ -1315,7 +1349,7 @@ async function renderDashboard() {
     : transactionsHtml;
   const rowsAcc = appState.accounts.length
     ? `<ul class="sd-rows">${appState.accounts.map((account) => `
-        <li class="sd-row">
+        <li class="sd-row" data-open-account="${escapeHtmlShell(account.id)}" tabindex="0">
           <span class="sd-row-main"><i class="fas ${getAccountIcon(account.account_type)}" aria-hidden="true" style="color:var(--sd-ink-3);margin-right:8px"></i>${escapeHtmlShell(account.name)}</span>
           <span class="sd-row-amt">${escapeHtmlShell(fmFormatCurrency(account.balance, account.currency))}</span>
           <span class="sd-row-sub">${escapeHtmlShell(account.bank_name || account.account_number || (account.is_demo ? 'Example account' : ''))}</span>
@@ -1510,7 +1544,7 @@ async function renderAccountsPage() {
 
 function renderAccountsList(accounts) {
   return accounts.map((account) => `
-    <div class="account-card card" data-account-id="${escapeHtmlShell(account.id)}">
+    <div class="account-card card" data-account-id="${escapeHtmlShell(account.id)}" data-open-account="${escapeHtmlShell(account.id)}">
       <div class="account-header">
         <div class="account-icon">
           <i class="fas ${getAccountIcon(account.account_type)}"></i>
@@ -1555,10 +1589,13 @@ async function renderTransactionsPage() {
   const categories = await fetchCategories();
   const f = appState.filters || {};
   const filtered = Boolean(f.startDate || f.endDate || f.accountId || f.category || f.type || f.search);
+  // Opened from an account (a tap on its row or «Details»): say which one, one tap back to all.
+  const onlyAccount = f.accountId ? (appState.accounts || []).find((a) => String(a.id) === String(f.accountId)) : null;
 
   mainContent.innerHTML = `
     <div class="page-header">
       <h1 class="page-title">Transactions</h1>
+      ${onlyAccount ? `<span class="sd-chip sd-chip-account">${escapeHtmlShell(onlyAccount.name)} <button type="button" class="sd-linkbtn" id="tx-all-accounts">Show all accounts</button></span>` : ''}
       <button id="add-transaction-btn" class="btn btn-primary">
         <i class="fas fa-plus"></i> Add transaction
       </button>
@@ -1691,6 +1728,11 @@ async function renderTransactionsPage() {
     showAddTransactionModal();
   });
 
+  const allAccountsBtn = document.getElementById('tx-all-accounts');
+  if (allAccountsBtn) allAccountsBtn.addEventListener('click', () => {
+    appState.filters = Object.assign({}, appState.filters, { accountId: null, page: 1 });
+    renderTransactionsPage();
+  });
   document.getElementById('toggle-filters-btn').addEventListener('click', toggleFilters);
   document.getElementById('apply-filters-btn').addEventListener('click', applyTransactionFilters);
   document.getElementById('reset-filters-btn').addEventListener('click', resetTransactionFilters);

@@ -264,8 +264,10 @@ async function fetchAccount(accountId) {
     
     switch (action) {
       case 'view':
+        // The filter goes first: the transactions page reads it as it starts (weekly 30.11 —
+        // «Details» used to open every account's transactions).
+        appState.filters = Object.assign({}, appState.filters || {}, { accountId: accountId, page: 1 });
         navigateTo('transactions');
-        appState.filters.accountId = accountId;
         break;
         
       case 'edit':

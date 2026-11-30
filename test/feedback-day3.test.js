@@ -76,7 +76,7 @@ test('digest: "what new users did", per-user path, feedback once; tests left out
   const mail = sendSpy.mock.calls[sendSpy.mock.calls.length - 1][0];
   expect(mail.text).toMatch(/What new users did \(last 7 days/);
   expect(mail.text).toMatch(/digesta@example.com/);
-  expect(mail.text).toMatch(/did: saw the first screen → picked a way in/);
+  expect(mail.text).toMatch(/did: saw the first screen or First steps → picked a way in/);
   expect(mail.text).toMatch(/Need my bank to sync on its own/); // day3 answer from the first test
   expect(mail.text).toMatch(/survey\/day3 · 4\/5/);
   expect(mail.text).not.toMatch(/hidden test/);

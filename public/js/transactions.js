@@ -713,7 +713,7 @@ async function fetchTransactions(filters = {}) {
         : (isIncome ? 'income text-success' : 'expense text-error');
       const sign = isInflow ? '+' : '−';
       return `
-      <tr data-transaction-id="${escapeHtml(transaction.id)}" class="tx-row ${rowClass}"${isTransfer ? ' data-transfer-id="' + escapeHtml(transaction.transfer_id || '') + '"' : ''}>
+      <tr data-transaction-id="${escapeHtml(transaction.id)}" class="tx-row ${rowClass}"${isTransfer ? ' data-transfer-id="' + escapeHtml(transaction.transfer_id || '') + '"' : ''}${(isTransfer || transaction.type === 'opening') ? '' : ` data-open-tx="${escapeHtml(transaction.id)}"`}>
         <td data-label="${t('common.date')}" class="tx-cell tx-cell-date">${escapeHtml(formatDate(transaction.date))}</td>
         <td data-label="${t('common.description')}" class="tx-cell tx-cell-desc">
           <span class="tx-direction" aria-hidden="true"><i class="fas fa-${isTransfer ? 'exchange-alt' : 'arrow-' + arrow}"></i></span>

@@ -108,4 +108,24 @@ describe('POST /api/t/me', () => {
     const got = await rows(alice.id, 'report_viewed');
     expect(got.map((g) => JSON.parse(g.props).page).sort()).toEqual(['money-map', 'reports']);
   });
+
+  // Weekly 30.11: since the STATEMENT DESK Home (24.11) the «First steps» events were dropped here,
+  // so the funnel showed «first screen 2 of 8» while everyone landed on the steps.
+  test('First steps events are stored, steps_shown once a day, with short flags only', async () => {
+    await me({ event: 'onboarding_steps_shown', props: { done: 1, total: 4, current: 'own' } }, alice.token);
+    await settle();
+    await me({ event: 'onboarding_steps_shown', props: { done: 1, total: 4, current: 'own' } }, alice.token);
+    await me({ event: 'onboarding_step_clicked', props: { step: 'import' } }, alice.token);
+    await me({ event: 'onboarding_first_entry', props: { kind: 'expense', demo: true, what: 'Groceries at Loblaws' } }, alice.token);
+    await me({ event: 'onboarding_example_hidden', props: { from: 'steps' } }, alice.token);
+    await me({ event: 'example_report_viewed', props: { page: 'money-map' } }, alice.token);
+    await settle();
+    const shown = await rows(alice.id, 'onboarding_steps_shown');
+    expect(shown).toHaveLength(1);
+    expect(JSON.parse(shown[0].props)).toEqual({ done: 1, total: 4, current: 'own' });
+    expect(JSON.parse((await rows(alice.id, 'onboarding_step_clicked'))[0].props)).toEqual({ step: 'import' });
+    expect(JSON.parse((await rows(alice.id, 'onboarding_first_entry'))[0].props)).toEqual({ kind: 'expense', demo: true });
+    expect(await rows(alice.id, 'onboarding_example_hidden')).toHaveLength(1);
+    expect(await rows(alice.id, 'example_report_viewed')).toHaveLength(1);
+  });
 });

@@ -75,11 +75,16 @@ const ME_EVENTS = new Set([
   'onboarding_demo_loaded', 'onboarding_demo_removed', 'onboarding_scratch_started', 'onboarding_insight_shown',
   'onboarding_example_opened', 'onboarding_ai_question', 'onboarding_verify_resent', 'onboarding_email_verified',
   'summary_viewed', 'summary_shared_to_ai',
+  // STATEMENT DESK Home (24.11): «First steps» replaced the first-run screen; without these the
+  // journal could not tell whether a new person saw the steps or pressed any of them (weekly 30.11).
+  'onboarding_steps_shown', 'onboarding_step_clicked', 'onboarding_first_entry', 'onboarding_example_hidden',
+  // A report page opened while only the example household is on screen (no own entries yet).
+  'example_report_viewed',
 ]);
-const ME_PROPS = new Set(['code', 'ext', 'page', 'source', 'mode', 'bank', 'rows', 'local', 'kind', 'step', 'sinceStart', 'emailVerified', 'demo']);
+const ME_PROPS = new Set(['code', 'ext', 'page', 'source', 'mode', 'bank', 'rows', 'local', 'kind', 'step', 'sinceStart', 'emailVerified', 'demo', 'done', 'total', 'current', 'from']);
 // Once per user, event and page per day: page views and summaries are
 // milestones for the funnel, not a clickstream.
-const DAILY = new Set(['report_viewed', 'summary_viewed', 'onboarding_firstrun_shown']);
+const DAILY = new Set(['report_viewed', 'example_report_viewed', 'summary_viewed', 'onboarding_firstrun_shown', 'onboarding_steps_shown']);
 const meLimiter = rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders: true, legacyHeaders: false });
 const jwtAuth = passport.authenticate('jwt', { session: false });
 

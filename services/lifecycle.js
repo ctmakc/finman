@@ -87,7 +87,7 @@ function describe(s) {
 // What one person did, from the event journal only (no ledger contents):
 // funnel steps reached, days with own activity, back on day 2 / within week 1, where it stopped.
 const STEP_TEXT = {
-  vault_ready: 'saved the recovery key', first_screen: 'saw the first screen', picked_a_path: 'picked a way in',
+  vault_ready: 'vault ready', first_screen: 'saw the first screen or First steps', picked_a_path: 'picked a way in',
   first_account: 'made an account', own_data_in: 'put own data in', first_report: 'opened a report',
 };
 function journey(events, createdAt, now = new Date()) {

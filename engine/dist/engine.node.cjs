@@ -26290,10 +26290,24 @@ var require_growthMetrics = __commonJS({
     var FUNNEL = [
       ["signed_up", null],
       ["vault_ready", ["vault_setup", "vault_key_saved"]],
-      ["first_screen", ["onboarding_firstrun_shown"]],
-      ["picked_a_path", ["onboarding_import_started", "onboarding_demo_loaded", "onboarding_scratch_started", "onboarding_bank_picked", "onboarding_example_opened", "import_preview", "import_failed", "statement_read"]],
+      // first_screen: the old first-run screen, or (since 24.11) Home's «First steps» rail.
+      ["first_screen", ["onboarding_firstrun_shown", "onboarding_steps_shown"]],
+      ["picked_a_path", [
+        "onboarding_import_started",
+        "onboarding_demo_loaded",
+        "onboarding_scratch_started",
+        "onboarding_bank_picked",
+        "onboarding_example_opened",
+        "onboarding_step_clicked",
+        "onboarding_first_entry",
+        "example_report_viewed",
+        "import_preview",
+        "import_failed",
+        "statement_read"
+      ]],
       ["first_account", ["account_created", "onboarding_quickstart", "import_done", "onboarding_import_done"]],
       ["own_data_in", ACTIVATE],
+      // A report over own money; the example's Money map is example_report_viewed (picked_a_path).
       ["first_report", ["report_viewed", "onboarding_insight_shown"]]
     ];
     var isTest = (e) => /@[^@]+\.test$/i.test(e || "") || /\+smoke[^@]*@/i.test(e || "");
@@ -26590,10 +26604,18 @@ var require_track = __commonJS({
       "onboarding_verify_resent",
       "onboarding_email_verified",
       "summary_viewed",
-      "summary_shared_to_ai"
+      "summary_shared_to_ai",
+      // STATEMENT DESK Home (24.11): «First steps» replaced the first-run screen; without these the
+      // journal could not tell whether a new person saw the steps or pressed any of them (weekly 30.11).
+      "onboarding_steps_shown",
+      "onboarding_step_clicked",
+      "onboarding_first_entry",
+      "onboarding_example_hidden",
+      // A report page opened while only the example household is on screen (no own entries yet).
+      "example_report_viewed"
     ]);
-    var ME_PROPS = /* @__PURE__ */ new Set(["code", "ext", "page", "source", "mode", "bank", "rows", "local", "kind", "step", "sinceStart", "emailVerified", "demo"]);
-    var DAILY = /* @__PURE__ */ new Set(["report_viewed", "summary_viewed", "onboarding_firstrun_shown"]);
+    var ME_PROPS = /* @__PURE__ */ new Set(["code", "ext", "page", "source", "mode", "bank", "rows", "local", "kind", "step", "sinceStart", "emailVerified", "demo", "done", "total", "current", "from"]);
+    var DAILY = /* @__PURE__ */ new Set(["report_viewed", "example_report_viewed", "summary_viewed", "onboarding_firstrun_shown", "onboarding_steps_shown"]);
     var meLimiter = rateLimit({ windowMs: 60 * 1e3, max: 120, standardHeaders: true, legacyHeaders: false });
     var jwtAuth = passport.authenticate("jwt", { session: false });
     function meEventAllowed(event) {
@@ -26989,8 +27011,8 @@ var require_lifecycle = __commonJS({
       return parts.join(" \xB7 ");
     }
     var STEP_TEXT = {
-      vault_ready: "saved the recovery key",
-      first_screen: "saw the first screen",
+      vault_ready: "vault ready",
+      first_screen: "saw the first screen or First steps",
       picked_a_path: "picked a way in",
       first_account: "made an account",
       own_data_in: "put own data in",
