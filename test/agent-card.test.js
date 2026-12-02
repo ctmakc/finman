@@ -18,4 +18,9 @@ describe('agent card', () => {
     expect(a.body.registrations).toEqual([{ agentId: 7, agentRegistry: 'ccd:4221332d34e1694168c2a0c0b3fd0f27:12802.0' }]);
     expect(a.body.capabilities.extensions[0].params.owner.account).toContain(OWNER);
   });
+  test('the published file is exactly what the code builds', () => {
+    const { build } = require('../services/concordium/agentCard');
+    const { FILE, ENV } = require('../scripts/concordium/published-card.cjs');
+    expect(require('fs').readFileSync(FILE, 'utf8')).toBe(build(ENV));
+  });
 });

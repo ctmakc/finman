@@ -22,7 +22,7 @@ function build(env = process.env) {
     image: `${base}/icons/icon-512.png`,
     version: '1.0.0',
     provider: { organization: 'INNOVA CONSULT LTD.', url: 'https://finman.money' },
-    url: `${base}/.well-known/agent-card.json`,
+    url: env.CONCORDIUM_CARD_URL || `${base}/.well-known/agent-card.json`,
     services: [{ name: 'MCP', endpoint: `${base}/mcp`, version: '2025-11-25' }],
     supportedInterfaces: [],
     x402Support: false,
