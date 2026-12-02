@@ -1,0 +1,7 @@
+{
+  "name": "finman-concordium-testnet",
+  "private": true,
+  "type": "module",
+  "description": "Operator scripts for the Concordium testnet. Kept apart so the Finman server does not need the SDK.",
+  "dependencies": { "@concordium/web-sdk": "12.1.0" }
+}
