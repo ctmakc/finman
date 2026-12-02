@@ -104,7 +104,9 @@
   }
 
   // Shows a sign-in error in the visible form, or as a toast.
-  function authError(msg) {
+  // Accepts a dictionary key ('auth.err.…'); the server's own English message is never shown.
+  function authError(key) {
+    var msg = typeof window.t === 'function' ? window.t(key) : key;
     var el = document.querySelector('.auth-form:not(.hidden) .auth-error');
     if (el) el.textContent = msg;
     else notify(msg, 'error');
@@ -127,9 +129,9 @@
   // Google sign-in through the system browser
   // ======================================================================
   var GOOGLE_ERRORS = {
-    email_exists: 'An account with this email already exists. Sign in with your password.',
-    google_denied: 'Google sign-in was cancelled.',
-    google_failed: 'Google sign-in failed. Try again or use your password.',
+    email_exists: 'auth.err.googleEmailExists',
+    google_denied: 'auth.err.googleDenied',
+    google_failed: 'auth.err.googleFailed',
   };
   var claiming = false;
 
@@ -206,10 +208,10 @@
         return;
       }
       // 429 / 5xx: keep the flow, the next resume tries again.
-      if (fromLink) authError(r.body.message || GOOGLE_ERRORS.google_failed);
+      if (fromLink) authError(GOOGLE_ERRORS.google_failed);
     }).catch(function () {
       claiming = false;
-      if (fromLink) authError('Could not sign in. Please check your connection and try again.');
+      if (fromLink) authError('auth.err.loginNetwork');
     });
   }
 
@@ -230,16 +232,16 @@
     var text = String((e && (e.code || e.message)) || '');
     // The user closed the sheet: no message.
     if (/1001|cancel/i.test(text)) return;
-    authError('Sign in with Apple did not finish. Try again.');
+    authError('auth.err.appleUnfinished');
   }
 
   function startApple(btn) {
     if (debug) {
-      notify('Sign in with Apple opens in the Finman iOS app.', 'info');
+      notify(window.t('auth.err.appleInApp'), 'info');
       return;
     }
     var siwa = plugin('SignInWithApple');
-    if (!siwa) { authError('Sign in with Apple is unavailable right now.'); return; }
+    if (!siwa) { authError('auth.err.appleUnavailable'); return; }
     var raw = randomHex(32);
     btn.disabled = true;
     beacon('apple_click');
@@ -270,11 +272,11 @@
         return res.json().catch(function () { return {}; }).then(function (body) {
           btn.disabled = false;
           if (res.ok && body && body.token) { signedIn(body.token, body.user); return; }
-          authError((body && body.message) || 'Sign in with Apple failed. Try again.');
+          authError(body && body.code === 'email_exists' ? 'auth.err.googleEmailExists' : 'auth.err.appleFailed');
         });
       }, function () {
         btn.disabled = false;
-        authError('Could not sign in. Please check your connection and try again.');
+        authError('auth.err.loginNetwork');
       });
     }).catch(function (e) {
       btn.disabled = false;

@@ -108,7 +108,7 @@ app.use(helmet({
 const generalLimiter = rateLimit({
   windowMs: config.apiRateLimits.windowMs,
   max: config.apiRateLimits.max,
-  message: { error: true, message: 'Too many requests. Please try again in a few minutes.' },
+  message: { error: true, code: 'RATE_LIMIT', message: 'Too many requests. Please try again in a few minutes.' },
   standardHeaders: true,
   legacyHeaders: false,
   // Docker HEALTHCHECK и мониторинг опрашивают /api/health каждые 30с — не считаем.
@@ -135,7 +135,7 @@ const authLimiter = rateLimit({
   windowMs: config.authRateLimits.windowMs,
   max: config.authRateLimits.max,
   skipSuccessfulRequests: true,
-  message: { error: true, message: 'Too many sign-in attempts. Please wait 15 minutes and try again.' },
+  message: { error: true, code: 'AUTH_RATE_LIMIT', message: 'Too many sign-in attempts. Please wait 15 minutes and try again.' },
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -143,7 +143,7 @@ const authLimiter = rateLimit({
 const registerLimiter = rateLimit({
   windowMs: config.authRateLimits.windowMs,
   max: config.authRateLimits.max,
-  message: { error: true, message: 'Too many sign-up attempts. Please wait 15 minutes and try again.' },
+  message: { error: true, code: 'SIGNUP_RATE_LIMIT', message: 'Too many sign-up attempts. Please wait 15 minutes and try again.' },
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -220,7 +220,7 @@ app.use('/api/auth/register', registerLimiter);
 const preloginLimiter = rateLimit({
   windowMs: config.authRateLimits.windowMs,
   max: config.authRateLimits.max * 6,
-  message: { error: true, message: 'Too many sign-in attempts. Please wait 15 minutes and try again.' },
+  message: { error: true, code: 'AUTH_RATE_LIMIT', message: 'Too many sign-in attempts. Please wait 15 minutes and try again.' },
   standardHeaders: true,
   legacyHeaders: false,
 });

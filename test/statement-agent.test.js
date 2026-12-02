@@ -67,10 +67,18 @@ function fakeHttp(cfg) {
   if (cfg.method === 'GET' && /generativelanguage.*\/models/.test(cfg.url)) {
     return Promise.resolve({ status: 200, data: { models: [{ name: 'models/gemini-flash-latest', supportedGenerationMethods: ['generateContent'] }] } });
   }
-  const next = script.shift();
+  const ask = JSON.stringify(cfg.data || '');
+  const next = script.length && script[0].byQuestion
+    ? (/legibility check/.test(ask) ? script[0].look : script[0].read)
+    : script.shift();
   if (!next) return Promise.resolve({ status: 500, data: { error: { message: 'no scripted answer' } } });
   return Promise.resolve({ status: 200, data: next });
 }
+// What the second look at a photo reports; `over` changes single rows by index.
+const lookAnswer = (over = {}) => ({
+  rows: ROWS.map(([, description, amount], i) => ({ description, page: 1, amount_text: amount.replace('-', ''), legible: 'clear', ...(over[i] || {}) })),
+});
+const visionScript = (read, look) => { script = [{ byQuestion: true, read: answer(read), look: look ? answer(look) : null }]; };
 const genCalls = () => calls.filter((c) => /:generateContent$/.test(c.url));
 
 describe('Statement Agent: proof (integer cents)', () => {
@@ -207,6 +215,12 @@ describe('Statement Agent: read, prove, import', () => {
     calls.length = 0;
     const wrong = await ctx.request.post(`/api/statements/${r.body.id}/balances`).set(auth(ann.token)).send({ closing_balance: '2300.00' });
     expect(wrong.body.status).toBe('gap');
+    // The wizard keeps its fields by this flag; the line does not call a typed number printed.
+    expect(wrong.body.proof.typed).toEqual({ opening: false, closing: true });
+    expect(wrong.body.proof.line).toMatch(/the closing balance you typed is 2,300\.00/);
+    expect(wrong.body.can_import).toBe(false);
+    const again = await ctx.request.post(`/api/statements/${r.body.id}/balances`).set(auth(ann.token)).send({ closing_balance: 'abc' });
+    expect(again.status).toBe(400);
     const ok = await ctx.request.post(`/api/statements/${r.body.id}/balances`).set(auth(ann.token)).send({ closing_balance: '2,309.50' });
     expect(ok.body).toMatchObject({ status: 'proven', balances_typed: true });
     expect(ok.body.proof.line).toMatch(/typed by you/);
@@ -214,15 +228,70 @@ describe('Statement Agent: read, prove, import', () => {
   });
 
   test('a photo goes to the vision path; currency mismatch is refused', async () => {
-    script = [answer(reading())];
+    visionScript(reading(), lookAnswer());
     const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 1)]);
     const r = await upload(jpg, ann, 'page.jpg');
     expect(r.body).toMatchObject({ mode: 'photo', status: 'proven' });
+    expect(r.body.proof.unsure_rows).toEqual([]);
     const part = genCalls()[0].data.contents[0].parts[0];
     expect(part.inline_data.mime_type).toBe('image/jpeg');
     const c = await ctx.request.post(`/api/statements/${r.body.id}/commit`).set(auth(ann.token)).send({ accountId: usdId });
     expect(c.status).toBe(409);
     expect(c.body.code).toBe('STATEMENT_CURRENCY');
+  });
+
+  // Two model calls run side by side for a photo: the script answers by question, not by order.
+  const photo = () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 1)]);
+
+  test('photo: an amount the model filled in for a covered one is marked unsure, the statement still proves', async () => {
+    // The first reading fills -1200.00 (the balances add up); the second look sees nothing there.
+    visionScript(reading(), lookAnswer({ 1: { amount_text: null, legible: 'hidden' } }));
+    const r = await upload(photo(), ann, 'covered.jpg');
+    expect(r.body.status).toBe('proven');
+    expect(r.body.rows.map((x) => x.unsure)).toEqual([null, 'not_seen', null, null]);
+    expect(r.body.proof.unsure_rows).toEqual([1]);
+    expect(r.body.proof.line).toMatch(/1 amount\(s\) are covered or hard to read/);
+  });
+
+  test('photo: a different or blurred amount on the second look is unsure too; a skipped row does not shift the rest', async () => {
+    const look = lookAnswer({ 0: { amount_text: '34.50' }, 3: { legible: 'partial' } });
+    look.rows.splice(2, 1);
+    visionScript(reading(), look);
+    const r = await upload(photo(), ann, 'blur.jpg');
+    expect(r.body.rows.map((x) => x.unsure)).toEqual(['not_seen', null, 'not_seen', 'partial']);
+  });
+
+  test('photo: amounts slid one row up next to a covered one mark only the covered one', async () => {
+    const look = lookAnswer();
+    const shown = ['84.50', '2650.00', '56.00', null];
+    look.rows.forEach((x, i) => { x.amount_text = shown[i]; x.legible = shown[i] ? 'clear' : 'hidden'; });
+    visionScript(reading(), look);
+    const r = await upload(photo(), ann, 'slid.jpg');
+    expect(r.body.rows.map((x) => x.unsure)).toEqual([null, 'not_seen', null, null]);
+  });
+
+  test('photo: without the second look the reading stands and says so', async () => {
+    visionScript(reading(), null);
+    const r = await upload(photo(), ann, 'nolook.jpg');
+    expect(r.body.status).toBe('proven');
+    expect(r.body.proof.unsure_rows).toBeNull();
+    expect(r.body.proof.notes.join(' ')).toMatch(/not checked a second time/);
+  });
+
+  test('photo: the unsure marks survive a typed balance', async () => {
+    visionScript(reading({ closing_balance: null }), lookAnswer({ 1: { amount_text: null, legible: 'hidden' } }));
+    const r = await upload(photo(), ann, 'typed.jpg');
+    const ok = await ctx.request.post(`/api/statements/${r.body.id}/balances`).set(auth(ann.token)).send({ closing_balance: '2309.50' });
+    expect(ok.body.status).toBe('proven');
+    expect(ok.body.proof.unsure_rows).toEqual([1]);
+    expect(ok.body.rows[1].unsure).toBe('not_seen');
+  });
+
+  test('a PDF with a text layer is grounded on its text: no second look', async () => {
+    script = [answer(reading())];
+    const r = await upload(await makePdf());
+    expect(r.body.status).toBe('proven');
+    expect(genCalls()).toHaveLength(1);
   });
 
   test('other people cannot see a statement; files other than PDF/images are refused', async () => {

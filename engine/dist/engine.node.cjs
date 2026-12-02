@@ -21304,6 +21304,66 @@ var require_pdfText = __commonJS({
   }
 });
 
+// services/statement/look.js
+var require_look = __commonJS({
+  "services/statement/look.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var { toCents } = require_proof();
+    var LOOK_ASK = [
+      "This is a legibility check, not a reading task. Look at the AMOUNT column only (Withdrawals/Debits, Deposits/Credits or Amount). Ignore the running balance column completely and do no arithmetic.",
+      'Return JSON only: {"rows":[{"description":string,"page":integer,"amount_text":string|null,"legible":"clear"|"partial"|"hidden"}]}',
+      "One entry per transaction row, in printed order, page by page.",
+      "- amount_text: the characters you can see printed in the amount column of that row, or null when none can be seen.",
+      '- legible: "clear" when every digit of the amount is plainly visible; "partial" when any digit is blurred, smudged, cut off, in glare or partly covered; "hidden" when the amount is covered, blacked out, whited out, folded, torn off or missing.',
+      '- A box, sticker, finger, stain, marker or blank patch over the amount means "hidden", even when the balance would let you work the amount out. Never fill in an amount you cannot see.'
+    ].join("\n");
+    function normalizeLook(json) {
+      if (!json || !Array.isArray(json.rows) || !json.rows.length) return null;
+      return json.rows.slice(0, 2e3).map((r) => ({
+        cents: r && r.amount_text !== null && r.amount_text !== void 0 ? toCents(r.amount_text) : null,
+        legible: r && ["clear", "partial", "hidden"].includes(r.legible) ? r.legible : "partial"
+      })).filter((r) => Number.isInteger(r.cents) && r.legible !== "hidden");
+    }
+    function align(rows, seen) {
+      const n = rows.length;
+      const k = seen.length;
+      const out = new Array(n).fill(-1);
+      if (n * k > 4e6) return null;
+      const same = (i, j) => Number.isInteger(rows[i].cents) && Math.abs(rows[i].cents) === Math.abs(seen[j].cents);
+      const best = Array.from({ length: n + 1 }, () => new Int32Array(k + 1));
+      for (let i = n - 1; i >= 0; i -= 1) {
+        for (let j = k - 1; j >= 0; j -= 1) best[i][j] = same(i, j) ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
+      }
+      for (let i = 0, j = 0; i < n && j < k; ) {
+        if (same(i, j)) {
+          out[i] = j;
+          i += 1;
+          j += 1;
+        } else if (best[i + 1][j] >= best[i][j + 1]) i += 1;
+        else j += 1;
+      }
+      return out;
+    }
+    function markUnsure(rows, seen) {
+      const at = align(rows, seen);
+      if (!at) return null;
+      const unsure = [];
+      rows.forEach((r, i) => {
+        delete r.unsure;
+        if (!Number.isInteger(r.cents) || r.derived || r.unclear) return;
+        const why = at[i] < 0 ? "not_seen" : seen[at[i]].legible === "partial" ? "partial" : null;
+        if (why) {
+          r.unsure = why;
+          unsure.push(i);
+        }
+      });
+      return unsure;
+    }
+    module2.exports = { LOOK_ASK, normalizeLook, align, markUnsure };
+  }
+});
+
 // services/statement/agent.js
 var require_agent = __commonJS({
   "services/statement/agent.js"(exports2, module2) {
@@ -21312,6 +21372,7 @@ var require_agent = __commonJS({
     var crypto = require_crypto();
     var proof = require_proof();
     var pdfText = require_pdfText();
+    var look = require_look();
     var userProviders = require_providers();
     var platform = require_aiProvider();
     var MAX_REREADS = 2;
@@ -21334,6 +21395,7 @@ var require_agent = __commonJS({
       "- Credit card statements: a purchase or fee is negative, a payment to the card or a refund is positive; opening_balance = previous balance and closing_balance = new balance, as printed (amount owed, positive).",
       "- balance: the running balance printed on that row in the same format, or null when the row has none.",
       "- Never correct, round or recompute any number so that totals match. If a digit cannot be read, set amount to null and unclear to true. Do not guess.",
+      "- An amount that is covered, blacked out, whited out, smudged, folded or cut off cannot be read: amount null, unclear true, even when the running balances would let you work it out. Finman does that arithmetic itself.",
       "- opening_balance and closing_balance: only as printed; null when the statement does not print them. Never compute them.",
       "- date: YYYY-MM-DD; when a row shows only day and month, take the year from the statement period.",
       "- description: the description text of the row; join a description that wraps onto a second line.",
@@ -21341,6 +21403,7 @@ var require_agent = __commonJS({
       "- A photo may be tilted or curved: follow each printed line across the page so the date, description, amount and balance of a row come from the same line.",
       "- account_ref: the account or card number as printed (masked is fine)."
     ].join("\n");
+    var LOOK_SYSTEM = "You check how readable a photographed or scanned bank statement is. You return JSON only and report only what can be seen.";
     function detectKind(buffer, mime, fileName) {
       const head = buffer.subarray(0, 8);
       if (head.subarray(0, 4).toString("latin1") === "%PDF") return { kind: "pdf", mime: "application/pdf" };
@@ -21407,12 +21470,12 @@ var require_agent = __commonJS({
       const vis = proc.env.STATEMENT_AI_VISION_MODEL || text;
       return vision && vis !== text ? [vis, text] : [text];
     }
-    async function callModel(ai, parts, { vision = false } = {}) {
+    async function callModel(ai, parts, { vision = false, system = SYSTEM } = {}) {
       const models = ai.source === "user" ? [ai.model] : platformModels(vision);
       for (let attempt = 0; ; attempt += 1) {
         const model = models[Math.min(attempt, models.length - 1)];
         try {
-          return await callModelOnce(ai, parts, model);
+          return await callModelOnce(ai, parts, model, system);
         } catch (e) {
           if (!busy(e) || attempt >= 2) throw e;
           await new Promise((ok) => setTimeout(ok, retryDelayMs * (attempt + 1)));
@@ -21422,12 +21485,12 @@ var require_agent = __commonJS({
     function _setRetryDelay(ms) {
       retryDelayMs = ms;
     }
-    async function callModelOnce(ai, parts, model) {
+    async function callModelOnce(ai, parts, model, system) {
       if (ai.source === "user") {
-        return userProviders.generate({ provider: ai.provider, key: ai.key, model: ai.model, baseUrl: ai.baseUrl, system: SYSTEM, parts, json: true });
+        return userProviders.generate({ provider: ai.provider, key: ai.key, model: ai.model, baseUrl: ai.baseUrl, system, parts, json: true });
       }
       return platform.generate({
-        system: SYSTEM,
+        system,
         parts,
         json: true,
         maxTokens: 32768,
@@ -21449,6 +21512,19 @@ var require_agent = __commonJS({
         if (j && Array.isArray(j.rows)) return j;
       }
       throw new StatementError("STATEMENT_UNREADABLE", "The AI did not return the statement rows. Try again, or upload a clearer file.", 502);
+    }
+    async function lookAgain(ai, file, usage) {
+      try {
+        const r = await callModel(ai, [file, { text: look.LOOK_ASK }], { vision: true, system: LOOK_SYSTEM });
+        usage.calls += 1;
+        if (r.usage) {
+          usage.input += r.usage.input || 0;
+          usage.output += r.usage.output || 0;
+        }
+        return look.normalizeLook(parseJson(r.text));
+      } catch (e) {
+        return null;
+      }
     }
     function ground(rows, pageAmounts) {
       if (!pageAmounts) return [];
@@ -21523,6 +21599,24 @@ var require_agent = __commonJS({
       p.phantom_rows = phantom;
       return { rows: d.rows, proof: p };
     }
+    function applyLook(c, lookRows) {
+      const p = c.proof;
+      p.unsure_rows = lookRows ? look.markUnsure(c.rows, lookRows) : null;
+      if (!p.unsure_rows) {
+        addNote(p, "amounts were not checked a second time; compare them with the paper");
+        return;
+      }
+      if (p.unsure_rows.length) {
+        addNote(p, `${p.unsure_rows.length} amount(s) are covered or hard to read in the file; compare them with the paper`);
+      }
+    }
+    function addNote(p, text) {
+      const tail = p.notes.length ? ` (${p.notes.join("; ")})` : "";
+      p.notes.push(text);
+      if (p.status !== "proven") return;
+      if (tail && p.line.endsWith(tail)) p.line = p.line.slice(0, -tail.length);
+      p.line += ` (${p.notes.join("; ")})`;
+    }
     function score(c) {
       const p = c.proof;
       if (p.status === "proven") return 0;
@@ -21573,6 +21667,7 @@ ${body}` }];
         return [{ mime: k.mime, data: b64 }, { text: extra || "Read this statement." }];
       };
       const vision = { vision: mode !== "text" };
+      const lookRun = mode === "text" ? null : lookAgain(ai, { mime: k.mime, data: b64 }, usage);
       const first = await readOnce(ai, wholeParts(), usage, vision);
       const m = meta(first);
       let best = check(m, normalizeRows(first.rows), pageAmounts);
@@ -21623,6 +21718,7 @@ ${pg ? pg.text : ""}` }];
           Object.assign(m, m2);
         }
       }
+      if (mode !== "text") applyLook(best, await lookRun);
       return {
         meta: m,
         rows: best.rows,
@@ -21642,7 +21738,7 @@ ${pg ? pg.text : ""}` }];
       const p = proof.prove({ opening_cents: m2.opening_cents, closing_cents: m2.closing_cents, rows, kind: m2.statement_type });
       return { meta: m2, proof: p };
     }
-    module2.exports = { _setRetryDelay, read, reprove, detectKind, parseJson, normalizeRows, meta, check, dateIssues, SYSTEM, StatementError, MAX_REREADS };
+    module2.exports = { _setRetryDelay, applyLook, read, reprove, detectKind, parseJson, normalizeRows, meta, check, dateIssues, SYSTEM, StatementError, MAX_REREADS };
   }
 });
 
@@ -21944,6 +22040,7 @@ var require_service2 = __commonJS({
         unclear: !!r.unclear,
         derived: !!r.derived,
         ungrounded: !!r.ungrounded,
+        unsure: r.unsure || null,
         category: Number.isInteger(r.cents) ? categorizeByDescription(r.description) || "Other" : null
       }));
     }
@@ -22032,8 +22129,20 @@ var require_service2 = __commonJS({
       const rows = parse(t.rows_json, []);
       const m = { statement_type: t.statement_type, opening_cents: t.opening_cents, closing_cents: t.closing_cents };
       const r = agent.reprove({ meta: m, rows, opening_cents: oc, closing_cents: cc });
-      r.proof.typed = { opening: oc !== null, closing: cc !== null };
-      if (r.proof.status === "proven") r.proof.line += " (balance typed by you)";
+      const before = parse(t.proof_json, {});
+      const was = before.typed || {};
+      const same = (typed, kept) => typed === null || typed === kept;
+      r.proof.typed = {
+        opening: !!was.opening || !same(oc, t.opening_cents),
+        closing: !!was.closing || !same(cc, t.closing_cents)
+      };
+      if (before.unsure_rows !== void 0) r.proof.unsure_rows = before.unsure_rows;
+      if (Array.isArray(before.notes)) r.proof.notes = before.notes;
+      if (r.proof.typed.closing && r.proof.status === "gap") r.proof.line = r.proof.line.replace("printed closing is", "the closing balance you typed is");
+      if (r.proof.status === "proven") {
+        if (r.proof.typed.closing) r.proof.line = r.proof.line.replace("the printed closing", "the closing balance");
+        r.proof.line += " (balance typed by you)";
+      }
       await run(
         "UPDATE statement_tasks SET status = ?, opening_cents = ?, closing_cents = ?, balances_typed = 1, proof_json = ? WHERE id = ?",
         [r.proof.status, r.proof.opening_cents, r.meta.closing_cents, JSON.stringify(r.proof), t.id]
@@ -22160,7 +22269,7 @@ var require_statementTools = __commonJS({
             first_break: b ? { row: b.index + 1, page: b.page, printed_balance: money(b.printed_balance_cents, v.currency), balance_from_rows: money(b.expected_balance_cents, v.currency) } : null,
             gap: money(v.proof && v.proof.gap_cents, v.currency),
             reads: v.attempts,
-            rows_sample: v.rows.slice(0, 60).map((r) => ({ row: r.index + 1, date: r.date, description: r.description, amount: r.amount, page: r.page, unreadable: r.unclear || void 0, derived_from_balances: r.derived || void 0 })),
+            rows_sample: v.rows.slice(0, 60).map((r) => ({ row: r.index + 1, date: r.date, description: r.description, amount: r.amount, page: r.page, unreadable: r.unclear || void 0, derived_from_balances: r.derived || void 0, unsure_amount: r.unsure || void 0 })),
             next_30_days: planOut(v.plan, v.currency)
           };
         }

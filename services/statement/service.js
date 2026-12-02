@@ -176,6 +176,7 @@ function rowsOf(t) {
     unclear: !!r.unclear,
     derived: !!r.derived,
     ungrounded: !!r.ungrounded,
+    unsure: r.unsure || null,
     category: Number.isInteger(r.cents) ? categorizeByDescription(r.description) || 'Other' : null,
   }));
 }
@@ -258,8 +259,21 @@ async function setBalances(userId, id, { opening_balance: o, closing_balance: c 
   const rows = parse(t.rows_json, []);
   const m = { statement_type: t.statement_type, opening_cents: t.opening_cents, closing_cents: t.closing_cents };
   const r = agent.reprove({ meta: m, rows, opening_cents: oc, closing_cents: cc });
-  r.proof.typed = { opening: oc !== null, closing: cc !== null };
-  if (r.proof.status === 'proven') r.proof.line += ' (balance typed by you)';
+  // What the second look found belongs to the rows, not to the balances: it stays.
+  const before = parse(t.proof_json, {});
+  const was = before.typed || {};
+  const same = (typed, kept) => typed === null || typed === kept;
+  r.proof.typed = {
+    opening: !!was.opening || !same(oc, t.opening_cents),
+    closing: !!was.closing || !same(cc, t.closing_cents),
+  };
+  if (before.unsure_rows !== undefined) r.proof.unsure_rows = before.unsure_rows;
+  if (Array.isArray(before.notes)) r.proof.notes = before.notes;
+  if (r.proof.typed.closing && r.proof.status === 'gap') r.proof.line = r.proof.line.replace('printed closing is', 'the closing balance you typed is');
+  if (r.proof.status === 'proven') {
+    if (r.proof.typed.closing) r.proof.line = r.proof.line.replace('the printed closing', 'the closing balance');
+    r.proof.line += ' (balance typed by you)';
+  }
   await run(
     'UPDATE statement_tasks SET status = ?, opening_cents = ?, closing_cents = ?, balances_typed = 1, proof_json = ? WHERE id = ?',
     [r.proof.status, r.proof.opening_cents, r.meta.closing_cents, JSON.stringify(r.proof), t.id]

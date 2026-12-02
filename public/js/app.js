@@ -905,8 +905,8 @@ function consumeOAuthFragment() {
     if (returnToOAuthConsent()) return false;
     console.warn('Google sign-in failed:', err);
     const msg = err === 'email_exists'
-      ? 'An account with this email already exists. Sign in with your password.'
-      : 'Google sign-in failed. Try again or use your password.';
+      ? t('auth.err.googleEmailExists')
+      : t('auth.err.googleFailed');
     // Login page renders after this call; show the message once it exists.
     setTimeout(() => { try { showNotification(msg, 'error'); } catch (_) {} }, 0);
   }
@@ -926,26 +926,28 @@ function renderLoginPage() {
   const wantsSignup = /[?&#](signup|register)\b/.test(window.location.search + window.location.hash);
   const startTab = (wantsSignup || !returning) ? 'register' : 'login';
 
+  const at = (key) => escapeHtmlShell(t(key));
+
   app.innerHTML = `
     <div class="auth-container auth-split">
       <aside class="auth-visual">
         <div class="auth-visual-copy">
-          <p class="auth-visual-eyebrow">Personal finance · AI CFO</p>
-          <h2 class="auth-visual-title">Drop a bank statement. See where your money goes in a minute.</h2>
+          <p class="auth-visual-eyebrow">${at('auth.page.eyebrow')}</p>
+          <h2 class="auth-visual-title">${at('auth.page.headline')}</h2>
           <ul class="auth-visual-points">
-            <li>Every transaction sorted into categories</li>
-            <li>Recurring charges found for you</li>
-            <li>An AI CFO that answers with your own numbers</li>
+            <li>${at('auth.page.point1')}</li>
+            <li>${at('auth.page.point2')}</li>
+            <li>${at('auth.page.point3')}</li>
           </ul>
         </div>
         <figure class="auth-visual-shot">
-          <img src="/img/auth-hero.webp" width="1168" height="649" alt="Finman Home: what is left this month, money in and out, recent transactions and the first steps" fetchpriority="high" decoding="async">
+          <img src="/img/auth-hero.webp" width="1168" height="649" alt="${at('auth.page.shotAlt')}" fetchpriority="high" decoding="async">
         </figure>
       </aside>
       <div class="auth-card">
         <div class="auth-header">
           <h1>Finman</h1>
-          <p>Your money, clarified.</p>
+          <p>${at('auth.page.tagline')}</p>
         </div>
 
         <div class="auth-social" id="auth-social" hidden>
@@ -956,49 +958,49 @@ function renderLoginPage() {
               <path fill="#FBBC05" d="M3.97 10.72a5.41 5.41 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1l3.01-2.33z"/>
               <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/>
             </svg>
-            <span>Continue with Google</span>
+            <span>${at('auth.page.google')}</span>
           </a>
-          <div class="auth-divider"><span>or</span></div>
+          <div class="auth-divider"><span>${at('auth.page.or')}</span></div>
         </div>
 
         <div class="auth-tabs" role="tablist">
-          <button class="auth-tab" data-tab="register" type="button" role="tab" aria-selected="false">Create account</button>
-          <button class="auth-tab" data-tab="login" type="button" role="tab" aria-selected="false">Sign in</button>
+          <button class="auth-tab" data-tab="register" type="button" role="tab" aria-selected="false">${at('auth.page.tabRegister')}</button>
+          <button class="auth-tab" data-tab="login" type="button" role="tab" aria-selected="false">${at('auth.page.signIn')}</button>
         </div>
 
         <div class="auth-form-container">
           <form id="login-form" class="auth-form hidden">
             <div class="form-group">
-              <label for="login-username" class="form-label">Email or username</label>
+              <label for="login-username" class="form-label">${at('auth.page.loginId')}</label>
               <input type="text" id="login-username" class="form-control" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required>
             </div>
 
             <div class="form-group">
-              <label for="login-password" class="form-label">Password</label>
+              <label for="login-password" class="form-label">${at('auth.page.password')}</label>
               <input type="password" id="login-password" class="form-control" autocomplete="current-password" required>
             </div>
 
             <div id="login-error" class="auth-error" role="alert"></div>
 
-            <button type="submit" class="btn btn-primary w-100">Sign in</button>
+            <button type="submit" class="btn btn-primary w-100">${at('auth.page.signIn')}</button>
           </form>
 
           <form id="register-form" class="auth-form hidden" novalidate>
             <div class="form-group">
-              <label for="register-email" class="form-label">Email</label>
+              <label for="register-email" class="form-label">${at('auth.page.email')}</label>
               <input type="email" id="register-email" class="form-control" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required>
             </div>
 
             <div class="form-group">
-              <label for="register-password" class="form-label">Password <span class="auth-hint">at least 8 characters</span></label>
+              <label for="register-password" class="form-label">${at('auth.page.password')} <span class="auth-hint">${at('auth.page.passwordHint')}</span></label>
               <div class="auth-pass">
                 <input type="password" id="register-password" class="form-control" autocomplete="new-password" minlength="8" required>
-                <button type="button" class="auth-pass-toggle" data-for="register-password" aria-label="Show password" aria-pressed="false">Show</button>
+                <button type="button" class="auth-pass-toggle" data-for="register-password" aria-label="${at('auth.page.showPassword')}" aria-pressed="false">${at('auth.page.show')}</button>
               </div>
             </div>
 
             <div class="form-group">
-              <label for="register-fullname" class="form-label">Name <span class="auth-hint">optional</span></label>
+              <label for="register-fullname" class="form-label">${at('auth.page.name')} <span class="auth-hint">${at('auth.page.optional')}</span></label>
               <input type="text" id="register-fullname" class="form-control" autocomplete="name">
             </div>
 
@@ -1010,14 +1012,14 @@ function renderLoginPage() {
 
             <div id="register-error" class="auth-error" role="alert"></div>
 
-            <button type="submit" class="btn btn-primary w-100">Create free account</button>
-            <p class="auth-fineprint">Next: import a statement or explore demo data. We will send one email to confirm your address.</p>
+            <button type="submit" class="btn btn-primary w-100">${at('auth.page.createFree')}</button>
+            <p class="auth-fineprint">${at('auth.page.fineprint')}</p>
           </form>
         </div>
 
         <p class="auth-footer">
           <i class="fas fa-lock" aria-hidden="true"></i>
-          <span>End-to-end encrypted · only you can read it</span>
+          <span>${at('auth.page.encrypted')}</span>
         </p>
       </div>
     </div>
@@ -1031,9 +1033,9 @@ function renderLoginPage() {
     tab.addEventListener('click', () => {
       const tabName = tab.dataset.tab;
 
-      authTabs.forEach((t) => {
-        t.classList.remove('active');
-        t.setAttribute('aria-selected', 'false');
+      authTabs.forEach((other) => {
+        other.classList.remove('active');
+        other.setAttribute('aria-selected', 'false');
       });
       tab.classList.add('active');
       tab.setAttribute('aria-selected', 'true');
@@ -1058,9 +1060,9 @@ function renderLoginPage() {
       if (!input) return;
       const show = input.type === 'password';
       input.type = show ? 'text' : 'password';
-      btn.textContent = show ? 'Hide' : 'Show';
+      btn.textContent = t(show ? 'auth.page.hide' : 'auth.page.show');
       btn.setAttribute('aria-pressed', String(show));
-      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      btn.setAttribute('aria-label', t(show ? 'auth.page.hidePassword' : 'auth.page.showPassword'));
     });
   });
 
@@ -1119,6 +1121,28 @@ function withBusyForm(handler) {
   };
 }
 
+// Sign-in and sign-up errors are worded here, in the language of the screen; the server's own
+// message is English (for API clients) and is never shown.
+const AUTH_ERROR_KEYS = {
+  AUTH_INVALID: 'auth.err.invalid',
+  AUTH_RATE_LIMIT: 'auth.err.tooMany',
+  SIGNUP_RATE_LIMIT: 'auth.err.tooManySignups',
+  RATE_LIMIT: 'auth.err.busy',
+  SIGNUP_FIELDS: 'auth.err.fields',
+  SIGNUP_EMAIL: 'auth.err.email',
+  SIGNUP_USERNAME: 'auth.err.email',
+  SIGNUP_PASSWORD: 'auth.err.password',
+  SIGNUP_USERNAME_TAKEN: 'auth.err.emailTaken',
+  SIGNUP_EMAIL_TAKEN: 'auth.err.emailTaken',
+};
+function authErrorText(data, status, form) {
+  const key = AUTH_ERROR_KEYS[data && data.code];
+  if (key) return t(key);
+  if (status === 401) return t('auth.err.invalid');
+  if (status === 429) return t(form === 'register' ? 'auth.err.tooManySignups' : 'auth.err.tooMany');
+  return t(form === 'register' ? 'auth.err.registerFailed' : 'auth.err.loginFailed', { status });
+}
+
 async function handleLogin(e) {
   e.preventDefault();
 
@@ -1127,7 +1151,7 @@ async function handleLogin(e) {
   const errorElement = document.getElementById('login-error');
 
   if (!username || !password) {
-    errorElement.textContent = 'Please fill in all fields';
+    errorElement.textContent = t('auth.err.fields');
     return;
   }
 
@@ -1147,7 +1171,7 @@ async function handleLogin(e) {
     try { data = await response.json(); } catch (err) { data = null; }
 
     if (!response.ok) {
-      errorElement.textContent = (data && data.message) || `Sign-in failed (HTTP ${response.status})`;
+      errorElement.textContent = authErrorText(data, response.status, 'login');
       return;
     }
 
@@ -1160,7 +1184,7 @@ async function handleLogin(e) {
     initApp();
   } catch (error) {
     console.error('Sign-in error:', error);
-    errorElement.textContent = 'Could not sign in. Please check your connection and try again.';
+    errorElement.textContent = t('auth.err.loginNetwork');
   }
 }
 
@@ -1173,13 +1197,13 @@ async function handleRegister(e) {
   const errorElement = document.getElementById('register-error');
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    errorElement.textContent = 'Enter your email address, for example name@example.com';
+    errorElement.textContent = t('auth.err.email');
     document.getElementById('register-email').focus();
     return;
   }
 
   if (password.length < 8) {
-    errorElement.textContent = 'The password needs at least 8 characters: it also locks your encrypted data';
+    errorElement.textContent = t('auth.err.password');
     document.getElementById('register-password').focus();
     return;
   }
@@ -1204,7 +1228,7 @@ async function handleRegister(e) {
     try { data = await response.json(); } catch (err) { data = null; }
 
     if (!response.ok) {
-      errorElement.textContent = (data && data.message) || `Registration failed (HTTP ${response.status})`;
+      errorElement.textContent = authErrorText(data, response.status, 'register');
       if (window.FMTrack) window.FMTrack.beacon('register_error', { status: response.status });
       return;
     }
@@ -1220,7 +1244,7 @@ async function handleRegister(e) {
     initApp();
   } catch (error) {
     console.error('Registration error:', error);
-    errorElement.textContent = 'Could not create the account. Please check your connection and try again.';
+    errorElement.textContent = t('auth.err.registerNetwork');
   }
 }
 

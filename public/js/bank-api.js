@@ -1152,6 +1152,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
     const dateIssues = new Set(p.date_issue_rows || []);
     rows.forEach((r) => { if (!r.date) dateIssues.add(r.index); });
     const unclearSet = new Set(p.unclear_rows || []);
+    const unsureRows = rows.filter((r) => r.unsure).map((r) => r.index);
     const rowNo = (i) => i + 1;
     const rowRef = (i) => {
       const r = rows[i];
@@ -1176,21 +1177,45 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
       detail = `${facts.length ? `<ul class="bank-proof-facts">${facts.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}
         ${brk ? `<button type="button" class="btn btn-sm btn-outline" id="biw-show-break"><i class="fas fa-crosshairs" aria-hidden="true"></i> Show row ${rowNo(brk.index)}</button>` : ''}
         <p class="bank-proof-hint">Check the row against the paper, or read a clearer copy (the PDF from online banking works best).</p>`;
-    } else if (t.status === 'needs_closing' || t.status === 'needs_opening') {
-      const wantOpen = t.status === 'needs_opening';
-      const typed = wantOpen ? 'opening' : 'closing';
-      detail = `
+    }
+    // ---------- typed balances ----------
+    // The form stays after a wrong balance: the typed numbers are kept, the field that does not
+    // match is marked, and the person corrects it without uploading the file again.
+    const typed = p.typed || {};
+    const ask = t.status === 'needs_closing' || t.status === 'needs_opening';
+    const wantOpen = t.status === 'needs_opening' || !!typed.opening;
+    const wantClose = ask || !!typed.closing;
+    const wrongBalance = t.status === 'gap' && (typed.opening || typed.closing);
+    const balanceForm = () => {
+      const entered = opts.entered || {};
+      const plain = (c) => (Number.isInteger(c) ? (c / 100).toFixed(2) : '');
+      const field = (id, label, kept, wrong) => {
+        const value = entered[id] !== undefined ? entered[id] : kept;
+        const err = opts.balanceError ? (opts.badFields || []).includes(id) : wrong;
+        return `<label class="bank-map-field${err ? ' has-error' : ''}"><span>${label}</span><input type="text" inputmode="decimal" class="form-control" id="${id}" autocomplete="off" placeholder="1234.56" value="${bankEsc(value)}"${err ? ' aria-invalid="true" aria-describedby="biw-balances-error"' : ''}></label>`;
+      };
+      const both = wantOpen && wantClose ? 'opening and closing balances' : wantOpen ? 'opening balance' : 'closing balance';
+      const on = wantOpen ? t.period && t.period.start : t.period && t.period.end;
+      const what = t.status === 'needs_opening' ? 'opening balance' : both;
+      const hint = wrongBalance
+        ? `The rows do not add up to what you typed. Check the ${both} and try again; the rows stay as they are.`
+        : `Type the ${what} from your banking app or the paper statement${on ? ` for ${bankEsc(bankShortDate(on, true))}` : ''}. Finman checks every row against it; no AI is used.`;
+      const message = opts.balanceError || (wrongBalance ? `${wantOpen && wantClose ? 'These balances do' : 'This balance does'} not match the rows${Number.isInteger(p.gap_cents) && p.gap_cents !== 0 ? `: the difference is ${bankCents(Math.abs(p.gap_cents), cur)}` : ''}.` : '');
+      return `
         <form class="bank-proof-form" id="biw-balances" novalidate>
-          <p class="bank-proof-hint">Type the ${typed} balance from your banking app or the paper statement${t.period && (wantOpen ? t.period.start : t.period.end) ? ` for ${bankEsc(bankShortDate(wantOpen ? t.period.start : t.period.end, true))}` : ''}. Finman checks every row against it; no AI is used.</p>
+          <p class="bank-proof-hint">${hint}</p>
           <div class="bank-proof-inputs">
-            ${wantOpen ? `<label class="bank-map-field"><span>Opening balance${cur ? ` (${bankEsc(cur)})` : ''}</span><input type="text" inputmode="decimal" class="form-control" id="biw-open" autocomplete="off" placeholder="1234.56"></label>` : ''}
-            <label class="bank-map-field"><span>Closing balance${cur ? ` (${bankEsc(cur)})` : ''}${wantOpen ? ' — if you have it' : ''}</span><input type="text" inputmode="decimal" class="form-control" id="biw-close" autocomplete="off" placeholder="1234.56" ${Number.isInteger(t.closing_cents) ? `value="${(t.closing_cents / 100).toFixed(2)}"` : ''}></label>
+            ${wantOpen ? field('biw-open', `Opening balance${cur ? ` (${bankEsc(cur)})` : ''}`, typed.opening ? plain(t.opening_cents) : '', wrongBalance && typed.opening) : ''}
+            ${wantClose ? field('biw-close', `Closing balance${cur ? ` (${bankEsc(cur)})` : ''}${t.status === 'needs_opening' ? ' — if you have it' : ''}`, plain(t.closing_cents), wrongBalance && typed.closing) : ''}
             <button type="submit" class="btn btn-primary btn-sm" id="biw-balances-go">Check the balance</button>
           </div>
           ${t.statement_type === 'card' ? '<p class="form-hint">For a credit card, type what you owe as a positive number.</p>' : ''}
-          ${opts.balanceError ? `<p class="bank-error" role="alert">${bankEsc(opts.balanceError)}</p>` : ''}
+          ${message ? `<p class="bank-error" id="biw-balances-error" role="alert">${bankEsc(message)}</p>` : ''}
         </form>`;
-    } else if (t.status === 'unclear') {
+    };
+    if (ask) detail = balanceForm();
+    else if (wrongBalance) detail = balanceForm() + detail;
+    else if (t.status === 'unclear') {
       const list = [...new Set([...unclearSet, ...dateIssues])].sort((a, b) => a - b);
       detail = list.length
         ? `<ul class="bank-proof-rows">${list.slice(0, 12).map((i) => {
@@ -1214,6 +1239,10 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
           .join('')}</ol></details>`
       : '';
 
+    const unsureHtml = unsureRows.length
+      ? `<p class="bank-proof-hint">Compare with the paper: ${unsureRows.slice(0, 12).map((i) => `<button type="button" class="bank-link" data-biw-row="${i}">${bankEsc(rowRef(i))}</button>`).join(', ')}${unsureRows.length > 12 ? `, and ${unsureRows.length - 12} more` : ''}</p>`
+      : '';
+
     const proofHtml = `
       <section class="bank-proof bank-proof-${tone}" aria-live="polite">
         <div class="bank-proof-icon" aria-hidden="true"><i class="fas ${icon}"></i></div>
@@ -1221,6 +1250,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
           <h3 class="bank-proof-title">${title}</h3>
           ${line ? `<p class="bank-proof-line">${t.status === 'proven' ? 'Balance proof: ' : ''}${bankEsc(line)}</p>` : ''}
           ${detail}
+          ${unsureHtml}
           ${notes.length || attemptsHtml ? `<div class="bank-proof-notes">${notes.map((n) => `<span><i class="fas fa-circle-info" aria-hidden="true"></i> ${bankEsc(n.charAt(0).toUpperCase() + n.slice(1))}</span>`).join('')}${attemptsHtml}</div>` : ''}
         </div>
       </section>`;
@@ -1236,6 +1266,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
         const badges = [];
         if (r.derived) badges.push('<span class="bank-status bank-status-derived" title="The amount was unreadable; it is worked out from the printed balances before and after it">from balances</span>');
         if (r.unclear || unclearSet.has(r.index)) badges.push('<span class="bank-status bank-status-error">unclear</span>');
+        if (r.unsure) badges.push('<span class="bank-status bank-status-warn" title="This amount is covered, hard to read or read differently the second time. The balance adds up, but compare it with the paper">unsure amount</span>');
         if (r.ungrounded) badges.push('<span class="bank-status bank-status-warn" title="This amount is not printed on the page the AI said it came from">not on page</span>');
         if (dateIssues.has(r.index)) badges.push('<span class="bank-status bank-status-warn" title="The date is missing, outside the statement period, or out of order">date issue</span>');
         if (r.duplicate === 'existing') badges.push('<span class="bank-status bank-status-dup">already in account</span>');
@@ -1243,7 +1274,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
           'bank-row',
           r.index === breakIndex ? 'bank-row-break' : '',
           r.duplicate ? 'bank-row-dup' : '',
-          r.unclear || unclearSet.has(r.index) ? 'bank-row-unclear' : ''
+          r.unclear || r.unsure || unclearSet.has(r.index) ? 'bank-row-unclear' : ''
         ].filter(Boolean).join(' ');
         const amount = Number.isInteger(r.cents) ? bankMoney(r.cents / 100, '') : '<span class="bank-error">unreadable</span>';
         return `
@@ -1359,29 +1390,46 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
         const clean = (el) => (el && el.value.trim() ? el.value.trim().replace(/[\s,$€£₴]/g, '') : undefined);
         const body = { opening_balance: clean(open), closing_balance: clean(close) };
         if (state.accountId && state.accountId !== '__new') body.accountId = state.accountId;
+        // What was typed survives every redraw of the step.
+        const entered = {};
+        if (open) entered['biw-open'] = open.value;
+        if (close) entered['biw-close'] = close.value;
+        const redraw = (message, bad) => {
+          renderStatement({ balanceError: message, entered, badFields: bad, keepScroll: true });
+          const el = document.getElementById(bad[0]);
+          if (el) el.focus();
+        };
+        const shown = Object.keys(entered);
         if (body.opening_balance === undefined && body.closing_balance === undefined) {
-          return renderStatement({ balanceError: 'Type the balance first, e.g. 1234.56', keepScroll: true });
+          return redraw('Type the balance first, e.g. 1234.56', shown);
         }
         const go = document.getElementById('biw-balances-go');
         go.disabled = true;
         go.textContent = 'Checking…';
         try {
           state.task = await bankStatementCall(`/api/statements/${encodeURIComponent(t.id)}/balances`, { method: 'POST', body: JSON.stringify(body) });
-          renderStatement();
         } catch (err) {
-          renderStatement({ balanceError: err.message, keepScroll: true });
+          const notNumber = shown.filter((id) => entered[id].trim() && !/^[-+(−–]?[\d.]+\)?$/.test(entered[id].trim().replace(/[\s,$€£₴]/g, '')));
+          return redraw(err.message, notNumber.length ? notNumber : shown);
         }
+        // Only the closing was typed, and the rows cannot be checked without the opening.
+        if (state.task.status === 'needs_opening') return redraw('Type the opening balance too, e.g. 1234.56', ['biw-open']);
+        renderStatement(state.task.status === 'proven' ? {} : { entered });
+        const bad = m.body.querySelector('#biw-balances [aria-invalid="true"]');
+        if (bad) bad.focus();
       });
     }
 
     document.getElementById('biw-agent-account').addEventListener('change', async (e) => {
       state.accountId = e.target.value;
+      const entered = {};
+      m.body.querySelectorAll('#biw-balances input').forEach((el) => { entered[el.id] = el.value; });
       try {
         await refreshTask();
       } catch (err) {
         showNotification(err.message, 'error');
       }
-      renderStatement({ keepScroll: true });
+      renderStatement({ entered, keepScroll: true });
     });
     document.getElementById('biw-back').addEventListener('click', () => {
       if (state.accountId === '__new') state.accountId = accounts[0] ? accounts[0].id : null;

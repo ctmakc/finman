@@ -72,7 +72,7 @@ const STATEMENT_TOOLS = [
         first_break: b ? { row: b.index + 1, page: b.page, printed_balance: money(b.printed_balance_cents, v.currency), balance_from_rows: money(b.expected_balance_cents, v.currency) } : null,
         gap: money(v.proof && v.proof.gap_cents, v.currency),
         reads: v.attempts,
-        rows_sample: v.rows.slice(0, 60).map((r) => ({ row: r.index + 1, date: r.date, description: r.description, amount: r.amount, page: r.page, unreadable: r.unclear || undefined, derived_from_balances: r.derived || undefined })),
+        rows_sample: v.rows.slice(0, 60).map((r) => ({ row: r.index + 1, date: r.date, description: r.description, amount: r.amount, page: r.page, unreadable: r.unclear || undefined, derived_from_balances: r.derived || undefined, unsure_amount: r.unsure || undefined })),
         next_30_days: planOut(v.plan, v.currency),
       };
     },

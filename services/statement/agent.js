@@ -7,6 +7,8 @@
 // 2. Read:   the model returns strict JSON: opening, closing, rows as printed (never fixed).
 // 3. Check:  every amount from a text page must be printed on that page (grounding); then the
 //            balance proof in integer cents (proof.js): opening + rows = closing, row by row.
+//            A photo or a scan gets a second, separate look at its amounts (look.js): amounts that
+//            are covered or read differently are marked `unsure`.
 // 4. Retry:  only the page where the chain breaks is read again, at most twice. The model is
 //            never told the expected number, so it cannot "make it balance".
 // 5. Stop:   proven -> the person sees one line and one button; anything else -> the gap and
@@ -18,6 +20,7 @@
 const crypto = require('crypto');
 const proof = require('./proof');
 const pdfText = require('./pdfText');
+const look = require('./look');
 const userProviders = require('../userAi/providers');
 const platform = require('../../lib/ai/provider');
 
@@ -39,6 +42,7 @@ const SYSTEM = [
   '- Credit card statements: a purchase or fee is negative, a payment to the card or a refund is positive; opening_balance = previous balance and closing_balance = new balance, as printed (amount owed, positive).',
   '- balance: the running balance printed on that row in the same format, or null when the row has none.',
   '- Never correct, round or recompute any number so that totals match. If a digit cannot be read, set amount to null and unclear to true. Do not guess.',
+  '- An amount that is covered, blacked out, whited out, smudged, folded or cut off cannot be read: amount null, unclear true, even when the running balances would let you work it out. Finman does that arithmetic itself.',
   '- opening_balance and closing_balance: only as printed; null when the statement does not print them. Never compute them.',
   '- date: YYYY-MM-DD; when a row shows only day and month, take the year from the statement period.',
   '- description: the description text of the row; join a description that wraps onto a second line.',
@@ -46,6 +50,8 @@ const SYSTEM = [
   '- A photo may be tilted or curved: follow each printed line across the page so the date, description, amount and balance of a row come from the same line.',
   '- account_ref: the account or card number as printed (masked is fine).',
 ].join('\n');
+
+const LOOK_SYSTEM = 'You check how readable a photographed or scanned bank statement is. You return JSON only and report only what can be seen.';
 
 function detectKind(buffer, mime, fileName) {
   const head = buffer.subarray(0, 8);
@@ -122,11 +128,11 @@ function platformModels(vision) {
   return vision && vis !== text ? [vis, text] : [text];
 }
 
-async function callModel(ai, parts, { vision = false } = {}) {
+async function callModel(ai, parts, { vision = false, system = SYSTEM } = {}) {
   const models = ai.source === 'user' ? [ai.model] : platformModels(vision);
   for (let attempt = 0; ; attempt += 1) {
     const model = models[Math.min(attempt, models.length - 1)];
-    try { return await callModelOnce(ai, parts, model); } catch (e) {
+    try { return await callModelOnce(ai, parts, model, system); } catch (e) {
       if (!busy(e) || attempt >= 2) throw e;
       await new Promise((ok) => setTimeout(ok, retryDelayMs * (attempt + 1)));
     }
@@ -134,12 +140,12 @@ async function callModel(ai, parts, { vision = false } = {}) {
 }
 function _setRetryDelay(ms) { retryDelayMs = ms; }
 
-async function callModelOnce(ai, parts, model) {
+async function callModelOnce(ai, parts, model, system) {
   if (ai.source === 'user') {
-    return userProviders.generate({ provider: ai.provider, key: ai.key, model: ai.model, baseUrl: ai.baseUrl, system: SYSTEM, parts, json: true });
+    return userProviders.generate({ provider: ai.provider, key: ai.key, model: ai.model, baseUrl: ai.baseUrl, system, parts, json: true });
   }
   return platform.generate({
-    system: SYSTEM, parts, json: true, maxTokens: 32768,
+    system, parts, json: true, maxTokens: 32768,
     provider: process.env.STATEMENT_AI_PROVIDER || undefined, model,
   });
 }
@@ -156,6 +162,18 @@ async function readOnce(ai, parts, usage, opts) {
     if (j && Array.isArray(j.rows)) return j;
   }
   throw new StatementError('STATEMENT_UNREADABLE', 'The AI did not return the statement rows. Try again, or upload a clearer file.', 502);
+}
+
+// Second look at a photo or a scan. Never throws: without it the reading stands, and says so.
+async function lookAgain(ai, file, usage) {
+  try {
+    const r = await callModel(ai, [file, { text: look.LOOK_ASK }], { vision: true, system: LOOK_SYSTEM });
+    usage.calls += 1;
+    if (r.usage) { usage.input += r.usage.input || 0; usage.output += r.usage.output || 0; }
+    return look.normalizeLook(parseJson(r.text));
+  } catch (e) {
+    return null;
+  }
 }
 
 // Text pages: every amount the model returns must be printed on its page.
@@ -229,6 +247,28 @@ function check(m, rows, pageAmounts) {
   return { rows: d.rows, proof: p };
 }
 
+// The result of the second look goes into the proof and, as a note, into the line of a proven one.
+function applyLook(c, lookRows) {
+  const p = c.proof;
+  p.unsure_rows = lookRows ? look.markUnsure(c.rows, lookRows) : null;
+  if (!p.unsure_rows) {
+    addNote(p, 'amounts were not checked a second time; compare them with the paper');
+    return;
+  }
+  if (p.unsure_rows.length) {
+    addNote(p, `${p.unsure_rows.length} amount(s) are covered or hard to read in the file; compare them with the paper`);
+  }
+}
+
+// Notes of a proven statement are also part of its line, in one pair of brackets at the end.
+function addNote(p, text) {
+  const tail = p.notes.length ? ` (${p.notes.join('; ')})` : '';
+  p.notes.push(text);
+  if (p.status !== 'proven') return;
+  if (tail && p.line.endsWith(tail)) p.line = p.line.slice(0, -tail.length);
+  p.line += ` (${p.notes.join('; ')})`;
+}
+
 // How bad is a reading? Lower is better: proven 0, then fewer breaks / smaller gap.
 function score(c) {
   const p = c.proof;
@@ -278,6 +318,8 @@ async function read({ buffer, mime, fileName, ai }) {
   };
 
   const vision = { vision: mode !== 'text' };
+  // Started before the reading: both run side by side, so the wait is the longer of the two.
+  const lookRun = mode === 'text' ? null : lookAgain(ai, { mime: k.mime, data: b64 }, usage);
   const first = await readOnce(ai, wholeParts(), usage, vision);
   const m = meta(first);
   let best = check(m, normalizeRows(first.rows), pageAmounts);
@@ -317,6 +359,8 @@ async function read({ buffer, mime, fileName, ai }) {
     if (score(c) < score(best)) { best = c; Object.assign(m, m2); }
   }
 
+  if (mode !== 'text') applyLook(best, await lookRun);
+
   return {
     meta: m,
     rows: best.rows,
@@ -339,4 +383,4 @@ function reprove({ meta: m, rows, opening_cents: o, closing_cents: c }) {
   return { meta: m2, proof: p };
 }
 
-module.exports = { _setRetryDelay, read, reprove, detectKind, parseJson, normalizeRows, meta, check, dateIssues, SYSTEM, StatementError, MAX_REREADS };
+module.exports = { _setRetryDelay, applyLook, read, reprove, detectKind, parseJson, normalizeRows, meta, check, dateIssues, SYSTEM, StatementError, MAX_REREADS };

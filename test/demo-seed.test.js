@@ -103,7 +103,11 @@ describe('DEMO_SEED_ON_EMPTY — in-process seed', () => {
     const again = await database.get('SELECT COUNT(*) AS n FROM users');
     expect(again.n).toBe(3); // demo, partner, judge sandbox (empty ledger)
     const txCount = await database.get('SELECT COUNT(*) AS n FROM transactions');
-    expect(txCount.n).toBe(first.counts.transactions + 2 * first.counts.transfers + 3 /* openings */ + 6 /* partner */ + 1 /* partner opening */);
+    // The partner has 6 planned rows; the seed skips those still in the future (on the 1st and 2nd of a month).
+    const partner = await database.get("SELECT COUNT(*) AS n FROM transactions t JOIN users u ON u.id = t.user_id WHERE u.username = 'demo-partner'");
+    expect(partner.n).toBeGreaterThanOrEqual(4 + 1);
+    expect(partner.n).toBeLessThanOrEqual(6 + 1 /* opening */);
+    expect(txCount.n - partner.n).toBe(first.counts.transactions + 2 * first.counts.transfers + 3 /* openings */);
   }, 180000); // seeds the household: slow on a loaded shared machine
 
   test('demo password works through the model layer', async () => {

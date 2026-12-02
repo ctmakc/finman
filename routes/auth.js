@@ -218,6 +218,7 @@ router.post('/register', async (req, res) => {
     if (!email || !password) {
       return res.status(400).json({
         error: true,
+        code: 'SIGNUP_FIELDS',
         message: 'Email and password are required'
       });
     }
@@ -226,6 +227,7 @@ router.post('/register', async (req, res) => {
     if (!config.isValidEmail(email)) {
       return res.status(400).json({
         error: true,
+        code: 'SIGNUP_EMAIL',
         message: 'Invalid email format'
       });
     }
@@ -236,6 +238,7 @@ router.post('/register', async (req, res) => {
     if (!/^[a-zA-Z0-9_]{3,30}$/.test(username)) {
       return res.status(400).json({
         error: true,
+        code: 'SIGNUP_USERNAME',
         message: 'Username must be 3-30 characters (letters, digits, underscores)'
       });
     }
@@ -258,6 +261,7 @@ router.post('/register', async (req, res) => {
     if (typeof password !== 'string' || password.length < 6) {
       return res.status(400).json({
         error: true,
+        code: 'SIGNUP_PASSWORD',
         message: 'Password must be at least 6 characters'
       });
     }
@@ -267,6 +271,7 @@ router.post('/register', async (req, res) => {
     if (existingUser) {
       return res.status(400).json({ 
         error: true, 
+        code: 'SIGNUP_USERNAME_TAKEN',
         message: 'A user with this username already exists' 
       });
     }
@@ -276,6 +281,7 @@ router.post('/register', async (req, res) => {
     if (existingEmail) {
       return res.status(400).json({ 
         error: true, 
+        code: 'SIGNUP_EMAIL_TAKEN',
         message: 'A user with this email already exists' 
       });
     }
@@ -317,7 +323,8 @@ router.post('/register', async (req, res) => {
     console.error('Registration error:', error);
     res.status(500).json({ 
       error: true, 
-      message: 'Registration failed' 
+      code: 'SIGNUP_FAILED',
+        message: 'Registration failed' 
     });
   }
 });
@@ -332,7 +339,8 @@ router.post('/login', (req, res, next) => {
     if (!user) {
       return res.status(401).json({ 
         error: true, 
-        message: info.message || 'Invalid username or password' 
+        code: 'AUTH_INVALID',
+        message: (info && info.message) || 'Invalid username or password'
       });
     }
     

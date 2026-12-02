@@ -173,6 +173,8 @@
 .bank-proof-inputs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); margin-top: var(--space-2); }
 .bank-proof-inputs .bank-map-field { flex: 1 1 180px; max-width: 260px; color: var(--fm-ink-2); }
 .bank-proof-inputs .form-control { font-variant-numeric: tabular-nums; background: var(--fm-surface); }
+.bank-proof-inputs .has-error span { color: var(--fm-negative); }
+:root .bank-proof-form .bank-proof-inputs .has-error .form-control[aria-invalid="true"] { border-color: var(--fm-negative); box-shadow: 0 0 0 1px var(--fm-negative); }
 .bank-proof-form .bank-error { display: block; margin-top: var(--space-2); font-size: 0.85rem; }
 .bank-proof-notes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-3); margin-top: var(--space-2); font-size: 0.78rem; color: var(--fm-ink-2); }
 .bank-proof-notes i { color: var(--fm-ink-3); font-size: 0.9em; }
