@@ -67,4 +67,19 @@ describe('agent audit log', () => {
     const rows = await dbAll(ctx.db, 'SELECT tool, outcome FROM agent_audit ORDER BY seq');
     expect(rows).toEqual([{ tool: 'list_accounts', outcome: 'ok' }]);
   });
+
+  test('deleting an account removes its records and keeps those of other people', async () => {
+    const db = require('../db/database');
+    const { deleteUserData } = require('../services/accountDeletion');
+    const u = await db.run('INSERT INTO users (username, email, password) VALUES (?, ?, ?)', ['audit-leaver', 'audit-leaver@example.com', 'x']);
+    for (const id of [u.id, ctx.userId]) {
+      await log.record(id, 'list_accounts', {}, 'ok');
+      const h = await log.head(id);
+      await dbRun(ctx.db, 'INSERT INTO agent_anchors (user_id, seq, hash, network, tx_hash) VALUES (?,?,?,?,?)', [id, h.seq, h.hash, 'testnet', 'tx']);
+    }
+    await deleteUserData(u.id);
+    for (const t of ['agent_audit', 'agent_anchors']) {
+      expect(await dbAll(ctx.db, `SELECT user_id FROM ${t}`)).toEqual([{ user_id: ctx.userId }]);
+    }
+  });
 });
