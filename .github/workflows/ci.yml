@@ -3,7 +3,7 @@ name: CI
 # Run on pushes and PRs targeting the main feature branches.
 on:
   push:
-    branches: [main, master, feat/finman-overhaul]
+    branches: [main, master, feat/finman-overhaul, feat/concordium-testnet-1202]
   pull_request:
 
 # Cancel superseded runs on the same ref to save CI minutes.
