@@ -17,6 +17,7 @@ const rateLimit = require('express-rate-limit');
 const oauth = require('../services/mcp/oauth');
 const tracker = require('../services/tracker');
 const vaultGrant = require('../services/mcp/vaultGrant');
+const agentCard = require('../services/concordium/agentCard');
 
 const router = express.Router();
 const limiter = (max) => rateLimit({ windowMs: 15 * 60 * 1000, max, standardHeaders: true, legacyHeaders: false,
@@ -26,6 +27,12 @@ const meta = (fn) => (req, res) => { res.set('Cache-Control', 'public, max-age=3
 router.get(['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp'], meta(oauth.protectedResourceMetadata));
 router.get(['/.well-known/oauth-authorization-server', '/.well-known/oauth-authorization-server/mcp',
   '/.well-known/openid-configuration', '/.well-known/openid-configuration/mcp'], meta(oauth.authorizationServerMetadata));
+router.get('/.well-known/agent-card.json', (req, res, next) => {
+  const card = agentCard.build();
+  if (!card) return next();
+  res.set('Cache-Control', 'public, max-age=300');
+  return res.type('application/json').send(card);
+});
 // Anything else under /.well-known is a real 404, never the app's HTML.
 router.all('/.well-known/*', (req, res) => res.status(404).json({ error: 'not_found' }));
 
