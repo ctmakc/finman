@@ -17,6 +17,7 @@ const tools = require('../services/mcp/tools');
 const vaultGrant = require('../services/mcp/vaultGrant');
 const patService = require('../services/patService');
 const svc = require('../services/invoice/service');
+const auditLog = require('../services/concordium/auditLog');
 const pkg = require('../package.json');
 
 const router = express.Router();
@@ -73,6 +74,11 @@ async function callTool(auth, name, args) {
   }
 }
 
+// A failed record must never hide a money action that already happened, so it only goes to the log.
+async function audit(auth, p, outcome) {
+  try { await auditLog.record(auth.userId, p.name, p.arguments, outcome); } catch (e) { console.error('agent audit error:', e.message); }
+}
+
 async function handle(msg, auth) {
   const userId = auth.userId;
   if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
@@ -97,8 +103,10 @@ async function handle(msg, auth) {
       return ok(msg.id, { tools: tools.listTools() });
     case 'tools/call': {
       if (typeof p.name !== 'string') return err(msg.id, -32602, 'Tool name is required');
-      const r = await callTool(auth, p.name, p.arguments);
+      let r;
+      try { r = await callTool(auth, p.name, p.arguments); } catch (e) { await audit(auth, p, 'error'); throw e; }
       if (!r) return err(msg.id, -32602, `Unknown tool: ${p.name}`);
+      await audit(auth, p, r.isError ? 'error' : 'ok');
       return ok(msg.id, r);
     }
     case 'resources/list':
