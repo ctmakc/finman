@@ -257,7 +257,11 @@
   // Смена пароля / удаление аккаунта: превращает введённые пароли в authToken
   // для пользователей fm1 и готовит новую обёртку ключа сейфа.
   async function passwordFields(current, next) {
-    const m = st.meta || (await apiJson('/api/vault/meta').catch(() => null));
+    // Fresh meta first (04.12): st.meta read right after sign-up can still say kdf «legacy», and then
+    // the raw password went to DELETE /api/auth/me → «Current password is incorrect» for a new account.
+    const fresh = await apiJson('/api/vault/meta').catch(() => null);
+    if (fresh && fresh.kdf) st.meta = fresh;
+    const m = st.meta;
     if (!m || m.kdf !== 'fm1') return { currentPassword: current, password: next };
     const curMaster = await C.deriveMaster(current, m.salt, m.params);
     const out = { currentPassword: await C.authToken(curMaster) };

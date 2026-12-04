@@ -378,6 +378,9 @@ function renderAuthenticatedUI() {
           <button id="drawer-fb-btn" class="btn btn-outline fm-fb-btn" type="button">
             <i class="fas fa-comment-dots" aria-hidden="true"></i><span>${escapeHtmlShell(trShell('fb.menu', 'Feedback'))}</span>
           </button>
+          <button id="drawer-demo-btn" class="btn btn-outline fm-demo-menu-btn" type="button" hidden>
+            <i class="fas fa-flask" aria-hidden="true"></i><span>${escapeHtmlShell(trShell('demo.strip.remove', 'Remove demo data'))}</span>
+          </button>
           ${navGroupHtml({ title: 'Main', items: NAV_PRIMARY }, 'fm-drawer-link', 'fm-drawer-group-title')}
           ${NAV_GROUPS.map((g) => navGroupHtml(g, 'fm-drawer-link', 'fm-drawer-group-title')).join('')}
         </div>
@@ -391,6 +394,7 @@ function renderAuthenticatedUI() {
     </div>
 
     <main class="main">
+      <div class="container fm-demo-slot" id="fm-demo-strip" hidden></div>
       <div class="container" id="main-content">${LOADING_HTML}</div>
     </main>
 
@@ -650,6 +654,11 @@ function navigateTo(page, options = {}) {
   if (window.FMSteps && typeof window.FMSteps.visited === 'function') window.FMSteps.visited(page);
   const pageTitle = document.getElementById('sd-page-title');
   if (pageTitle) pageTitle.textContent = page === 'dashboard' ? 'Home' : (title || '');
+
+  // Demo data: the strip above the page and the menu item (firstrun.js), on every page.
+  if (window.FirstRun && typeof window.FirstRun.syncDemoStrip === 'function') {
+    try { window.FirstRun.syncDemoStrip(); } catch (e) { /* the page still renders */ }
+  }
 
   try {
     const result = PAGE_RENDERERS[page]();
@@ -1883,6 +1892,8 @@ function renderSettingsPage() {
         </div>
       </div>
 
+      ${window.FirstRun && typeof window.FirstRun.settingsCardHtml === 'function' ? window.FirstRun.settingsCardHtml() : ''}
+
       <div class="card">
         <h2 class="card-title">More</h2>
         <div class="fm-link-grid">
@@ -1937,6 +1948,7 @@ function renderSettingsPage() {
   document.querySelectorAll('[data-settings-page]').forEach((btn) => {
     btn.addEventListener('click', () => navigateTo(btn.dataset.settingsPage));
   });
+  if (window.FirstRun && typeof window.FirstRun.fillSettingsCard === 'function') window.FirstRun.fillSettingsCard();
   document.querySelectorAll('[data-fb-open]').forEach((btn) => {
     btn.addEventListener('click', () => { if (window.FMFeedback) window.FMFeedback.open(btn.dataset.fbOpen, 'settings'); });
   });

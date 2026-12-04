@@ -411,6 +411,7 @@
       var r = await api('/api/onboarding/demo', { method: 'POST', body: JSON.stringify({ currency: cur }) });
       if (typeof fetchAccounts === 'function') await fetchAccounts();
       track('demo_loaded', { rows: r.transactions, sinceStart: startedAt ? Math.round((Date.now() - startedAt) / 1000) : null });
+      syncDemoStrip({ reload: true });
       await showInsight({ demo: true, source: 'demo', accountName: 'the sample household' });
     } catch (err) {
       showError((err && err.message) || 'Could not load the demo data.');
@@ -586,14 +587,146 @@
     })();
   }
 
-  async function removeDemo() {
+  // true = removed. Only accounts with is_demo = 1 and their rows go (lib/demoStarter.js removeDemo).
+  async function removeDemo(from) {
     try {
       var r = await api('/api/onboarding/demo', { method: 'DELETE' });
       if (typeof fetchAccounts === 'function') await fetchAccounts();
-      track('demo_removed', { rows: r.transactions });
-      if (typeof showNotification === 'function') showNotification('Demo data removed', 'success');
+      track('demo_removed', { rows: r && r.transactions, from: from || 'firstrun' });
+      if (FR.state) FR.state = Object.assign({}, FR.state, { demo: false, demoAccounts: 0, demoTransactions: 0 });
+      paintDemoSlots();
+      if (typeof showNotification === 'function') showNotification(tt('demo.removed', 'Demo data removed. Only your own money is on screen now.'), 'success');
+      return true;
     } catch (err) {
-      if (typeof showNotification === 'function') showNotification((err && err.message) || 'Could not remove the demo data', 'error');
+      if (typeof showNotification === 'function') showNotification((err && err.message) || tt('demo.failed', 'Could not remove the demo data. Try again.'), 'error');
+      return false;
+    }
+  }
+
+  // ---------------------------------------------------------------- demo data on every page
+  // 04.12: a person on /transactions (360 px) asked «How do I delete the demo data?» — the button
+  // lived only on Home. Now a strip above every page (#fm-demo-strip in the app shell), a menu item
+  // (#drawer-demo-btn) and the «Demo data» card in Settings (#demo-settings) remove it, with a confirm.
+
+  function tt(key, fallback, vars) {
+    try {
+      if (window.i18n && typeof window.i18n.t === 'function') {
+        var v = window.i18n.t(key, vars);
+        if (v && v !== key) return v;
+      }
+    } catch (_) { /* fall back */ }
+    var out = fallback;
+    if (vars) Object.keys(vars).forEach(function (k) { out = out.split('{' + k + '}').join(vars[k]); });
+    return out;
+  }
+
+  function demoStripHtml(onHome) {
+    return '<div class="fr-banner fr-banner-demo fm-demo-strip" role="status">' +
+      '<i class="fas fa-flask" aria-hidden="true"></i>' +
+      '<span class="fr-banner-text">' +
+        '<span class="fm-demo-long">' + esc(tt('demo.strip.text', 'You are looking at demo data: a sample household, not your money.')) + '</span>' +
+        '<span class="fm-demo-short">' + esc(tt('demo.strip.short', 'Demo data on screen')) + '</span>' +
+      '</span>' +
+      (onHome ? '<button type="button" class="btn btn-sm btn-primary" data-demo="import">' + esc(tt('demo.strip.import', 'Import my statement')) + '</button>' : '') +
+      '<button type="button" class="fri-link fm-demo-remove" data-demo="remove">' + esc(tt('demo.strip.remove', 'Remove demo data')) + '</button>' +
+    '</div>';
+  }
+
+  // Confirm, remove, repaint the page that is open (its lists and totals change).
+  async function confirmRemoveDemo(btn, from) {
+    if (!window.confirm(tt('demo.confirm', 'Remove the demo data? The sample accounts marked «Demo» and their transactions will be deleted. Your own accounts and transactions stay as they are.'))) return false;
+    var label = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = tt('demo.strip.removing', 'Removing…'); }
+    var done = await removeDemo(from);
+    if (!done) {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+      return false;
+    }
+    try { sessionStorage.removeItem('sd_mixed'); } catch (_) { /* ignore */ }
+    var page = (typeof appState !== 'undefined' && appState.currentPage) || 'dashboard';
+    if (typeof navigateTo === 'function') navigateTo(page, { replace: true });
+    return true;
+  }
+
+  // Paint the strip and the menu item from FR.state (no request).
+  function paintDemoSlots() {
+    var st = FR.state;
+    var on = Boolean(st && st.demo);
+    var slot = document.getElementById('fm-demo-strip');
+    if (slot) {
+      var page = (typeof appState !== 'undefined' && appState.currentPage) || '';
+      if (on) {
+        slot.innerHTML = demoStripHtml(page === 'dashboard');
+        slot.hidden = false;
+      } else {
+        slot.innerHTML = '';
+        slot.hidden = true;
+      }
+    }
+    var menu = document.getElementById('drawer-demo-btn');
+    if (menu) menu.hidden = !on;
+  }
+
+  var syncing = null;
+  // Called by navigateTo() on every page. The state is read once per session and after changes.
+  function syncDemoStrip(opts) {
+    if (FR.state && !(opts && opts.reload)) { paintDemoSlots(); return Promise.resolve(FR.state); }
+    if (!syncing) {
+      syncing = FR.loadState().then(function (st) { syncing = null; paintDemoSlots(); return st; },
+        function () { syncing = null; return null; });
+    }
+    return syncing;
+  }
+
+  function bindDemoSlots() {
+    if (bindDemoSlots.done) return;
+    bindDemoSlots.done = true;
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('#fm-demo-strip [data-demo], #drawer-demo-btn, #demo-settings-remove');
+      if (!b) return;
+      e.preventDefault();
+      if (b.id === 'drawer-demo-btn') {
+        if (typeof closeDrawer === 'function') closeDrawer();
+        confirmRemoveDemo(null, 'menu');
+      } else if (b.id === 'demo-settings-remove') {
+        confirmRemoveDemo(b, 'settings');
+      } else if (b.getAttribute('data-demo') === 'import') {
+        removeDemo('strip_import').then(function (ok) {
+          if (!ok) return;
+          try { localStorage.removeItem(userKey()); } catch (_) {}
+          navigateTo('dashboard', { replace: true });
+        });
+      } else {
+        confirmRemoveDemo(b, 'strip');
+      }
+    });
+    // Language switch repaints the strip in the new language.
+    try { if (window.i18n && typeof window.i18n.onChange === 'function') window.i18n.onChange(function () { paintDemoSlots(); }); } catch (_) {}
+  }
+  bindDemoSlots();
+
+  // The «Demo data» card in Settings: the answer to «How do I delete the demo data?» and the button.
+  function settingsCardHtml() {
+    return '<div class="card" id="demo-settings">' +
+      '<h2 class="card-title">' + esc(tt('demo.settings.title', 'Demo data')) + '</h2>' +
+      '<h3 class="fm-demo-q">' + esc(tt('demo.settings.q', 'How do I delete the demo data?')) + '</h3>' +
+      '<p class="fm-demo-a">' + esc(tt('demo.settings.a', 'Press «Remove demo data»: it is in the yellow strip at the top of every page, in the menu and right here. Only the sample accounts marked «Demo» and their transactions are deleted. Your own accounts and transactions stay.')) + '</p>' +
+      '<p class="form-hint" id="demo-settings-status" role="status"></p>' +
+      '<button type="button" class="btn btn-outline" id="demo-settings-remove" hidden><i class="fas fa-trash-alt" aria-hidden="true"></i> ' + esc(tt('demo.strip.remove', 'Remove demo data')) + '</button>' +
+    '</div>';
+  }
+
+  async function fillSettingsCard() {
+    var st = await syncDemoStrip({ reload: true });
+    var status = document.getElementById('demo-settings-status');
+    var btn = document.getElementById('demo-settings-remove');
+    if (!status || !btn) return;
+    if (st && st.demo) {
+      status.textContent = tt('demo.settings.on', 'Demo data is on: {accounts} sample accounts, {rows} transactions.', { accounts: st.demoAccounts, rows: st.demoTransactions });
+      btn.hidden = false;
+    } else {
+      status.textContent = tt('demo.settings.off', 'There is no demo data in your account. Everything on screen is your own.');
+      btn.hidden = true;
     }
   }
 
@@ -631,15 +764,6 @@
         setTimeout(function () { b.disabled = false; b.textContent = 'Send it again'; }, 8000);
       }
     });
-  }
-
-  function demoBannerHtml() {
-    return '<div class="fr-banner fr-banner-demo" id="fr-demo-banner" role="status">' +
-      '<i class="fas fa-flask" aria-hidden="true"></i>' +
-      '<span class="fr-banner-text">You are looking at <b>demo data</b>: a sample household, not your money.</span>' +
-      '<button type="button" class="btn btn-sm btn-primary" id="fr-demo-import">Import my statement</button>' +
-      '<button type="button" class="fri-link" id="fr-demo-remove">Remove demo data</button>' +
-    '</div>';
   }
 
   function emptyBannerHtml() {
@@ -708,10 +832,10 @@
       var st = this.state;
       if (!st || !main) return;
       var html = verifyBannerHtml();
-      // STATEMENT DESK: the example chip and First steps say it on Home; banners only elsewhere.
+      // Demo data: the strip above every page (#fm-demo-strip) says it, Home included (04.12).
+      paintDemoSlots();
       if (!main.querySelector('#sd-steps-holder')) {
-        if (st.demo) html += demoBannerHtml();
-        else if (st.ownTransactions === 0) html += emptyBannerHtml();
+        if (!st.demo && st.ownTransactions === 0) html += emptyBannerHtml();
       }
       if (!html) return;
       var holder = document.createElement('div');
@@ -719,15 +843,6 @@
       holder.innerHTML = html;
       main.insertBefore(holder, main.firstChild);
       bindVerifyBanner(holder);
-      var imp = holder.querySelector('#fr-demo-import');
-      if (imp) imp.addEventListener('click', function () {
-        removeDemo().then(function () {
-          try { localStorage.removeItem(userKey()); } catch (_) {}
-          navigateTo('dashboard', { replace: true });
-        });
-      });
-      var rm = holder.querySelector('#fr-demo-remove');
-      if (rm) rm.addEventListener('click', function () { removeDemo().then(function () { navigateTo('dashboard', { replace: true }); }); });
       var ei = holder.querySelector('#fr-empty-import');
       if (ei) ei.addEventListener('click', function () {
         try { localStorage.removeItem(userKey()); } catch (_) {}
@@ -742,7 +857,11 @@
 
     showInsight: showInsight,
     loadDemo: loadDemo,
-    askAi: askAi
+    askAi: askAi,
+    syncDemoStrip: syncDemoStrip,
+    settingsCardHtml: settingsCardHtml,
+    fillSettingsCard: fillSettingsCard,
+    confirmRemoveDemo: confirmRemoveDemo
   };
 
   window.FirstRun = FR;

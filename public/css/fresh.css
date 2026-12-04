@@ -567,8 +567,11 @@
   color: var(--fm-ink);
 }
 :root .fr-banner > i { color: var(--fm-primary-strong); }
-:root .fr-banner-demo { background: var(--fm-warning-tint); }
+:root :is(.fr-banner, .fr .fr-banner).fr-banner-demo { background: var(--fm-warning-tint); }
 :root .fr-banner-demo > i { color: var(--fm-warning); }
+/* Demo strip above every page (04.12): in the flow under the header, a gap before the page. */
+:root .main > #fm-demo-strip { margin-bottom: var(--space-4); }
+@media (max-width: 480px) { :root .main > #fm-demo-strip { margin-bottom: var(--space-3); } }
 
 /* ---- 9. First run: insight ------------------------------------------------ */
 :root .fri-lede b { font-family: var(--fm-font-ui); font-weight: 600; font-size: 1em; }
