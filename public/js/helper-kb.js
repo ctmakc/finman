@@ -17,8 +17,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Press “Remove demo data”. It is in the strip at the top of every page, in the menu (on a phone: “More” at the bottom) and in Settings, card “Demo data”. On Home, the “First steps” card also has “Hide the example”. Only the sample accounts marked “Demo” and their transactions are deleted; your own accounts and transactions stay.',
-      uk: 'Натисніть «Видалити демо-дані». Кнопка є в смужці вгорі кожної сторінки, у меню (на телефоні: «More» внизу) і в «Settings», картка «Демо-дані». На головній у картці «First steps» є ще «Hide the example». Видаляються лише рахунки-приклади з позначкою «Demo» та їхні операції, ваші рахунки й операції залишаються.',
-      ru: 'Нажмите «Удалить демо-данные». Кнопка есть в плашке вверху каждой страницы, в меню (на телефоне: «More» внизу) и в «Settings», карточка «Демо-данные». На главной в карточке «First steps» есть ещё «Hide the example». Удаляются только счета-примеры с пометкой «Demo» и их операции, ваши счета и операции остаются.'
+      uk: 'Натисніть «Remove demo data». Кнопка є в смужці вгорі кожної сторінки, у меню (на телефоні: «More» внизу) і в «Settings», картка «Demo data». На головній («Home») у картці «First steps» є ще «Hide the example». Видаляються лише рахунки-приклади з позначкою «Demo» та їхні операції, ваші рахунки й операції залишаються.',
+      ru: 'Нажмите «Remove demo data». Кнопка есть в плашке вверху каждой страницы, в меню (на телефоне: «More» внизу) и в «Settings», карточка «Demo data». На главной («Home») в карточке «First steps» есть ещё «Hide the example». Удаляются только счета-примеры с пометкой «Demo» и их операции, ваши счета и операции остаются.'
     },
     action: { page: 'settings', anchor: '#demo-settings', label: { en: 'Open Settings', uk: 'Відкрити налаштування', ru: 'Открыть настройки' } }
   },
@@ -57,8 +57,8 @@ window.FMHelpKB = [
     },
     a: {
       en: '1. Press “Add” (the + at the bottom of a phone screen, or the button on Home), or “Add transaction” on the Transactions page.\n2. In “New transaction” choose the account, Income or Expense, then the amount, date, category and description.\n3. Press “Create”.\nYou need at least one account. Offline, the entry is kept on this device and sent when you are back online.',
-      uk: '1. Натисніть «Add» (плюс унизу екрана телефона або кнопка на головній) чи «Add transaction» на сторінці «Transactions».\n2. У формі «Нова транзакція» оберіть рахунок, «Дохід» або «Витрата», вкажіть суму, дату, категорію й опис.\n3. Натисніть «Створити».\nПотрібен хоча б один рахунок. Без інтернету запис збережеться на пристрої й надішлеться, щойно з’явиться мережа.',
-      ru: '1. Нажмите «Add» (плюс внизу экрана телефона или кнопка на главной) или «Add transaction» на странице «Transactions».\n2. В форме «Создание транзакции» выберите счёт, «Доход» или «Расход», укажите сумму, дату, категорию и описание.\n3. Нажмите «Создать».\nНужен хотя бы один счёт. Без интернета запись сохранится на устройстве и отправится, когда появится сеть.'
+      uk: '1. Натисніть «Add» (плюс унизу екрана телефона або кнопка на головній «Home») чи «Add transaction» на сторінці «Transactions».\n2. У формі «New transaction» заповніть «Account», «Transaction type» («Income» або «Expense»), «Amount», «Date», «Category» і «Description».\n3. Натисніть «Create».\nПотрібен хоча б один рахунок. Без інтернету запис збережеться на пристрої й надішлеться, щойно з’явиться мережа.',
+      ru: '1. Нажмите «Add» (плюс внизу экрана телефона или кнопка на главной «Home») или «Add transaction» на странице «Transactions».\n2. В форме «New transaction» заполните «Account», «Transaction type» («Income» или «Expense»), «Amount», «Date», «Category» и «Description».\n3. Нажмите «Create».\nНужен хотя бы один счёт. Без интернета запись сохранится на устройстве и отправится, когда появится сеть.'
     },
     action: { page: 'transactions', anchor: '#add-transaction-btn', label: { en: 'Open Transactions', uk: 'Відкрити транзакції', ru: 'Открыть транзакции' } }
   },
@@ -77,8 +77,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Open Transactions and tap the row or its pencil button: “Edit transaction” opens. Change the fields and press “Save”. To delete, press “Delete” in the same form (or the bin button in the row on a computer) and confirm. Rows in “Recent transactions” on Home open the same way. Transfers and opening balances cannot be edited, only deleted.',
-      uk: 'Відкрийте «Transactions» і натисніть на рядок або кнопку з олівцем: відкриється «Редагування транзакції». Змініть поля й натисніть «Зберегти». Щоб видалити, натисніть «Видалити» в цій самій формі (або кошик у рядку на комп’ютері) й підтвердьте. Рядки в «Recent transactions» на головній відкриваються так само. Перекази й початкові баланси не редагуються, їх можна лише видалити.',
-      ru: 'Откройте «Transactions» и нажмите на строку или кнопку с карандашом: откроется «Редактирование транзакции». Измените поля и нажмите «Сохранить». Чтобы удалить, нажмите «Удалить» в этой же форме (или корзину в строке на компьютере) и подтвердите. Строки в «Recent transactions» на главной открываются так же. Переводы и начальные балансы не редактируются, их можно только удалить.'
+      uk: 'Відкрийте «Transactions» і натисніть на рядок або кнопку з олівцем («Edit»): відкриється «Edit transaction». Змініть поля й натисніть «Save». Щоб видалити, натисніть «Delete» в цій самій формі (або кошик у рядку на комп’ютері) й підтвердьте. Рядки в «Recent transactions» на головній відкриваються так само. Перекази й початкові баланси не редагуються, їх можна лише видалити.',
+      ru: 'Откройте «Transactions» и нажмите на строку или кнопку с карандашом («Edit»): откроется «Edit transaction». Измените поля и нажмите «Save». Чтобы удалить, нажмите «Delete» в этой же форме (или корзину в строке на компьютере) и подтвердите. Строки в «Recent transactions» на главной открываются так же. Переводы и начальные балансы не редактируются, их можно только удалить.'
     },
     action: { page: 'transactions', anchor: '#transactions-list', label: { en: 'Open Transactions', uk: 'Відкрити транзакції', ru: 'Открыть транзакции' } }
   },
@@ -97,8 +97,8 @@ window.FMHelpKB = [
     },
     a: {
       en: '1. Open Accounts and press “Add account”.\n2. In “New account” enter the name, type (Chequing, Savings, Credit card, Loan), whose money (Personal or Business), bank, currency and opening balance.\n3. Press “Create”.\nImporting a PDF or photo statement can also create the account for you.',
-      uk: '1. Відкрийте «Accounts» і натисніть «Add account».\n2. У формі «Новий рахунок» вкажіть назву, тип («Поточний рахунок», «Ощадний рахунок», «Кредитна картка», «Кредит»), чиї гроші («Personal» чи «Business»), банк, валюту й початковий баланс.\n3. Натисніть «Створити».\nІмпорт PDF чи фото виписки теж може створити рахунок.',
-      ru: '1. Откройте «Accounts» и нажмите «Add account».\n2. В форме «Создание счета» укажите название, тип («Текущий счет», «Сберегательный счет», «Кредитная карта», «Кредит»), чьи деньги («Personal» или «Business»), банк, валюту и начальный баланс.\n3. Нажмите «Создать».\nИмпорт PDF или фото выписки тоже может создать счёт.'
+      uk: '1. Відкрийте «Accounts» і натисніть «Add account».\n2. У формі «New account» заповніть «Account name», «Account type» («Chequing», «Savings», «Credit card», «Loan»), «Whose money» («Personal» чи «Business»), «Bank», «Currency» і «Opening balance».\n3. Натисніть «Create».\nІмпорт PDF чи фото виписки теж може створити рахунок.',
+      ru: '1. Откройте «Accounts» и нажмите «Add account».\n2. В форме «New account» заполните «Account name», «Account type» («Chequing», «Savings», «Credit card», «Loan»), «Whose money» («Personal» или «Business»), «Bank», «Currency» и «Opening balance».\n3. Нажмите «Create».\nИмпорт PDF или фото выписки тоже может создать счёт.'
     },
     action: { page: 'accounts', anchor: '#add-account-btn', label: { en: 'Open Accounts', uk: 'Відкрити рахунки', ru: 'Открыть счета' } }
   },
@@ -117,8 +117,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'On the Transactions page press “Transfer”. Choose “From account” and “To account”, enter the amount, date and description, then press “Transfer”. Finman records both sides, so a transfer counts as neither income nor spending.',
-      uk: 'На сторінці «Transactions» натисніть «Переказ». Оберіть «З рахунку» і «На рахунок», вкажіть суму, дату й опис, натисніть «Переказати». Finman записує обидві сторони, тож переказ не рахується ні доходом, ні витратою.',
-      ru: 'На странице «Transactions» нажмите «Перевод». Выберите «Со счёта» и «На счёт», укажите сумму, дату и описание, нажмите «Перевести». Finman записывает обе стороны, поэтому перевод не считается ни доходом, ни расходом.'
+      uk: 'На сторінці «Transactions» натисніть «Transfer». У формі «Transfer between accounts» оберіть «From account» і «To account», заповніть «Amount», «Date» і «Description», натисніть «Transfer». Finman записує обидві сторони, тож переказ не рахується ні доходом, ні витратою.',
+      ru: 'На странице «Transactions» нажмите «Transfer». В форме «Transfer between accounts» выберите «From account» и «To account», заполните «Amount», «Date» и «Description», нажмите «Transfer». Finman записывает обе стороны, поэтому перевод не считается ни доходом, ни расходом.'
     },
     action: { page: 'transactions', anchor: '#transfer-btn', label: { en: 'Open Transactions', uk: 'Відкрити транзакції', ru: 'Открыть транзакции' } }
   },
@@ -137,8 +137,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'You set a category in the transaction form: pick one from the list or type a new name. Imported statements get categories by keywords. For the rest open Rules, write a rule (for example Description contains “Uber” → Transport), press “Add rule”, then “Apply rules”: expenses with no category (or in Other) get one.',
-      uk: 'Категорію ставлять у формі транзакції: оберіть зі списку або впишіть нову назву. Імпортовані виписки отримують категорії за ключовими словами. Для решти відкрийте «Rules», задайте правило (наприклад, «Опис» «містить» Uber → Транспорт), натисніть «Додати правило», потім «Застосувати правила»: витрати без категорії (або в «Other») її отримають.',
-      ru: 'Категорию ставят в форме транзакции: выберите из списка или впишите новое название. Импортированные выписки получают категории по ключевым словам. Для остальных откройте «Rules», задайте правило (например, «Описание» «содержит» Uber → Транспорт), нажмите «Добавить правило», затем «Применить правила»: расходы без категории (или в «Other») её получат.'
+      uk: 'Категорію ставлять у полі «Category» форми транзакції: оберіть зі списку або впишіть нову назву. Імпортовані виписки отримують категорії за ключовими словами. Для решти відкрийте «Rules», задайте правило (наприклад, «Description» «contains» Uber → Transport), натисніть «Add rule», потім «Apply rules»: витрати без категорії (або в «Other») її отримають.',
+      ru: 'Категорию ставят в поле «Category» формы транзакции: выберите из списка или впишите новое название. Импортированные выписки получают категории по ключевым словам. Для остальных откройте «Rules», задайте правило (например, «Description» «contains» Uber → Transport), нажмите «Add rule», затем «Apply rules»: расходы без категории (или в «Other») её получат.'
     },
     action: { page: 'rules', anchor: '#rule-value', label: { en: 'Open Rules', uk: 'Відкрити правила', ru: 'Открыть правила' } }
   },
@@ -157,8 +157,8 @@ window.FMHelpKB = [
     },
     a: {
       en: '1. Open Budgets and press “New budget”.\n2. Enter a name, amount and currency; pick a category, or leave it empty for an overall budget; choose the period (Monthly, Weekly, Daily, Yearly) and “Notify at (%)”.\n3. Press “Create”.\n“Roll over the remainder” carries what is left into the next period.',
-      uk: '1. Відкрийте «Budgets» і натисніть «Новий бюджет».\n2. Вкажіть назву, суму й валюту; оберіть категорію або залиште порожнім для загального бюджету; задайте період («Щомісячний», «Щотижневий», «Щоденний», «Річний») і «Сповіщати при досягненні (%)».\n3. Натисніть «Створити».\n«Переносити залишок (конвертний бюджет)» переносить невитрачене в наступний період.',
-      ru: '1. Откройте «Budgets» и нажмите «Новый бюджет».\n2. Укажите название, сумму и валюту; выберите категорию или оставьте пустым для общего бюджета; задайте период («Ежемесячный», «Еженедельный», «Ежедневный», «Годовой») и «Уведомлять при достижении (%)».\n3. Нажмите «Создать».\n«Переносить остаток (конвертный бюджет)» переносит непотраченное в следующий период.'
+      uk: '1. Відкрийте «Budgets» і натисніть «New budget».\n2. Заповніть «Name», «Amount» і «Currency»; у «Category» вкажіть категорію або залиште порожнім для загального бюджету; задайте «Period» («Monthly», «Weekly», «Daily», «Yearly») і «Notify at (%)».\n3. Натисніть «Create».\n«Roll over the remainder (envelope budget)» переносить невитрачене в наступний період.',
+      ru: '1. Откройте «Budgets» и нажмите «New budget».\n2. Заполните «Name», «Amount» и «Currency»; в «Category» укажите категорию или оставьте пустым для общего бюджета; задайте «Period» («Monthly», «Weekly», «Daily», «Yearly») и «Notify at (%)».\n3. Нажмите «Create».\n«Roll over the remainder (envelope budget)» переносит непотраченное в следующий период.'
     },
     action: { page: 'budgets', anchor: '#add-budget-btn', label: { en: 'Open Budgets', uk: 'Відкрити бюджети', ru: 'Открыть бюджеты' } }
   },
@@ -177,8 +177,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Open Goals and press “New goal”: name, amount, currency and target date, then “Create”. To add money, press + on the goal (“Contribute”). Progress is counted automatically, and Weekly review shows how much to set aside each month.',
-      uk: 'Відкрийте «Goals» і натисніть «Нова ціль»: назва, сума, валюта й дата, потім «Створити». Щоб додати гроші, натисніть + на цілі («Поповнити»). Прогрес рахується автоматично, а «Weekly review» показує, скільки відкладати щомісяця.',
-      ru: 'Откройте «Goals» и нажмите «Новая цель»: название, сумма, валюта и дата, затем «Создать». Чтобы добавить деньги, нажмите + на цели («Пополнить»). Прогресс считается автоматически, а «Weekly review» показывает, сколько откладывать каждый месяц.'
+      uk: 'Відкрийте «Goals» і натисніть «New goal»: «Name», «Amount», «Currency» і «Date», потім «Create». Щоб додати гроші, натисніть + на цілі («Contribute»). Прогрес рахується автоматично, а «Weekly review» показує, скільки відкладати щомісяця.',
+      ru: 'Откройте «Goals» и нажмите «New goal»: «Name», «Amount», «Currency» и «Date», затем «Create». Чтобы добавить деньги, нажмите + на цели («Contribute»). Прогресс считается автоматически, а «Weekly review» показывает, сколько откладывать каждый месяц.'
     },
     action: { page: 'goals', anchor: '[data-action="goals:add"]', label: { en: 'Open Goals', uk: 'Відкрити цілі', ru: 'Открыть цели' } }
   },
@@ -197,8 +197,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Open Debts and press “Add”. Choose the type (I owe, Owed to me, Credit, Loan, Mortgage), the counterparty, amount, interest rate and dates, then “Create”. For each payment press the money button on the debt (“Record payment”), enter the amount and press “Pay”.',
-      uk: 'Відкрийте «Debts» і натисніть «Додати». Оберіть тип («Я винен», «Мені винні», «Кредит», «Позика», «Іпотека»), «Кому / від кого», суму, ставку й дати, потім «Створити». Для кожного платежу натисніть кнопку з купюрою на борзі («Записати платіж»), вкажіть суму й натисніть «Сплатити».',
-      ru: 'Откройте «Debts» и нажмите «Добавить». Выберите тип («Я должен», «Мне должны», «Кредит», «Займ», «Ипотека»), «Кому/от кого», сумму, процент и даты, затем «Создать». Для каждого платежа нажмите кнопку с купюрой на долге («Записать платёж»), укажите сумму и нажмите «Оплатить».'
+      uk: 'Відкрийте «Debts» і натисніть «Add». У формі «New debt» оберіть «Type» («I owe», «Owed to me», «Credit», «Loan», «Mortgage»), заповніть «Counterparty», «Amount», «Interest rate, %» і дати, потім «Create». Для кожного платежу натисніть кнопку з купюрою на борзі («Record payment»), вкажіть суму й натисніть «Pay».',
+      ru: 'Откройте «Debts» и нажмите «Add». В форме «New debt» выберите «Type» («I owe», «Owed to me», «Credit», «Loan», «Mortgage»), заполните «Counterparty», «Amount», «Interest rate, %» и даты, затем «Create». Для каждого платежа нажмите кнопку с купюрой на долге («Record payment»), укажите сумму и нажмите «Pay».'
     },
     action: { page: 'debts', anchor: '[data-action="debts:add"]', label: { en: 'Open Debts', uk: 'Відкрити борги', ru: 'Открыть долги' } }
   },
@@ -217,8 +217,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Open Subscriptions. “Find subscriptions in transactions” looks for charges that repeat (the same charge at least twice) and lets you add each with “Add”. Or press “Add” to enter one yourself. On a subscription you can mark it “Paid”, edit it or press “Cancel subscription” (this marks it in Finman only).',
-      uk: 'Відкрийте «Subscriptions». «Знайти підписки у витратах» шукає списання, що повторюються (те саме щонайменше двічі), і кожне можна додати кнопкою «Додати». Або натисніть «Додати» й внесіть підписку самі. На підписці можна позначити «Сплачено», змінити її або натиснути «Скасувати підписку» (це позначка лише у Finman).',
-      ru: 'Откройте «Subscriptions». «Найти подписки в тратах» ищет повторяющиеся списания (одно и то же минимум дважды), каждое можно добавить кнопкой «Добавить». Или нажмите «Добавить» и внесите подписку сами. На подписке можно отметить «Оплачено», изменить её или нажать «Отменить подписку» (это пометка только в Finman).'
+      uk: 'Відкрийте «Subscriptions». «Find subscriptions in transactions» шукає списання, що повторюються (те саме щонайменше двічі), і кожне можна додати кнопкою «Add». Або натисніть «Add» і внесіть підписку самі. На підписці можна позначити «Paid», змінити її («Edit») або натиснути «Cancel subscription» (це позначка лише у Finman).',
+      ru: 'Откройте «Subscriptions». «Find subscriptions in transactions» ищет повторяющиеся списания (одно и то же минимум дважды), каждое можно добавить кнопкой «Add». Или нажмите «Add» и внесите подписку сами. На подписке можно отметить «Paid», изменить её («Edit») или нажать «Cancel subscription» (это пометка только в Finman).'
     },
     action: { page: 'subscriptions', label: { en: 'Open Subscriptions', uk: 'Відкрити підписки', ru: 'Открыть подписки' } }
   },
@@ -237,8 +237,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Open Recurring and press “Add payment”: type, amount, category, description, frequency (daily to yearly), start date and how many days before to remind you. Tick “Create transactions automatically” if Finman should add the transaction on each date. Each payment can be marked paid, skipped, paused or edited.',
-      uk: 'Відкрийте «Recurring» і натисніть «Додати платіж»: тип, сума, категорія, опис, «Частота» (від щоденної до річної), дата початку й «Нагадувати за (днів)». Позначте «Автоматично створювати транзакції», якщо Finman має сам додавати транзакцію в кожну дату. Кожен платіж можна «Оплатити», «Пропустити», «Призупинити» чи змінити.',
-      ru: 'Откройте «Recurring» и нажмите «Добавить платеж»: тип, сумма, категория, описание, «Частота» (от ежедневной до годовой), дата начала и «Напоминать за (дней)». Отметьте «Автоматически создавать транзакции», если Finman должен сам добавлять транзакцию в каждую дату. Каждый платёж можно «Оплатить», «Пропустить», «Приостановить» или изменить.'
+      uk: 'Відкрийте «Recurring» і натисніть «Add payment»: «Type», «Amount», «Category», «Description», «Frequency» (від «Daily» до «Yearly»), «Start date» і «Remind (days before)». Позначте «Create transactions automatically», якщо Finman має сам додавати транзакцію в кожну дату. Кожен платіж можна позначити «Mark as paid», «Skip», «Pause» чи змінити («Edit»).',
+      ru: 'Откройте «Recurring» и нажмите «Add payment»: «Type», «Amount», «Category», «Description», «Frequency» (от «Daily» до «Yearly»), «Start date» и «Remind (days before)». Отметьте «Create transactions automatically», если Finman должен сам добавлять транзакцию в каждую дату. Каждый платёж можно отметить «Mark as paid», «Skip», «Pause» или изменить («Edit»).'
     },
     action: { page: 'recurring', anchor: '[data-action="recurring:add"]', label: { en: 'Open Recurring', uk: 'Відкрити регулярні платежі', ru: 'Открыть регулярные платежи' } }
   },
@@ -257,8 +257,8 @@ window.FMHelpKB = [
     },
     a: {
       en: '1. Open Invoices. The first time, pick a template and enter your company and bank details once.\n2. Press “New invoice”, fill in the client and the lines (“Add line”) and save.\n3. Send it: “Download PDF” or “Client link” (the client opens it in a browser without an account).\n4. When the money arrives, press “Record payment” or “Mark as paid”; Finman offers to add it as income to an account.',
-      uk: '1. Відкрийте «Invoices» (сторінка «Рахунки»). Першого разу оберіть шаблон і один раз вкажіть реквізити компанії й банку.\n2. Натисніть «Новий рахунок», заповніть клієнта й рядки («Додати рядок») і збережіть.\n3. Надішліть: «Завантажити PDF» або «Посилання для клієнта» (клієнт відкриє рахунок у браузері без реєстрації).\n4. Коли гроші надійшли, натисніть «Записати оплату» або «Позначити сплаченим», Finman запропонує записати оплату як дохід на рахунок.',
-      ru: '1. Откройте «Invoices» (страница «Счета»). В первый раз выберите шаблон и один раз укажите реквизиты компании и банка.\n2. Нажмите «Новый счёт», заполните клиента и строки («Добавить строку») и сохраните.\n3. Отправьте: «Скачать PDF» или «Ссылка для клиента» (клиент откроет счёт в браузере без регистрации).\n4. Когда деньги пришли, нажмите «Записать оплату» или «Отметить оплаченным», Finman предложит записать оплату как доход на счёт.'
+      uk: '1. Відкрийте «Invoices». Першого разу оберіть шаблон і один раз вкажіть реквізити компанії й банку.\n2. Натисніть «New invoice», заповніть клієнта («Bill to») і рядки («Add line») і збережіть.\n3. Надішліть: «Download PDF» або «Client link» (клієнт відкриє рахунок у браузері без реєстрації).\n4. Коли гроші надійшли, натисніть «Record payment» або «Mark as paid», Finman запропонує записати оплату як дохід на рахунок.',
+      ru: '1. Откройте «Invoices». В первый раз выберите шаблон и один раз укажите реквизиты компании и банка.\n2. Нажмите «New invoice», заполните клиента («Bill to») и строки («Add line») и сохраните.\n3. Отправьте: «Download PDF» или «Client link» (клиент откроет счёт в браузере без регистрации).\n4. Когда деньги пришли, нажмите «Record payment» или «Mark as paid», Finman предложит записать оплату как доход на счёт.'
     },
     action: { page: 'invoices', label: { en: 'Open Invoices', uk: 'Відкрити рахунки клієнтам', ru: 'Открыть счета клиентам' } }
   },
@@ -277,8 +277,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Open Family and press “Create family”, then give the “Invite code” to the other person: they press “Join” on their Family page and enter it. In “Permissions” you choose which accounts each member can view, add to, edit or delete. With end-to-end encryption on (the “Encryption” card in Settings), sharing with other people is not available yet: everyone sees only their own data.',
-      uk: 'Відкрийте «Family» і натисніть «Створити сім’ю», потім передайте «Код запрошення» іншій людині: вона натискає «Приєднатися» на своїй сторінці «Family» і вводить код. У «Права доступу» ви обираєте, які рахунки учасник може переглядати, поповнювати, редагувати чи видаляти. Коли увімкнено наскрізне шифрування (картка «Шифрування» в «Settings»), спільний доступ з іншими людьми поки недоступний: кожен бачить лише свої дані.',
-      ru: 'Откройте «Family» и нажмите «Создать семью», затем передайте «Код приглашения» другому человеку: он нажимает «Присоединиться» на своей странице «Family» и вводит код. В «Права доступа» вы выбираете, какие счета участник может просматривать, пополнять, редактировать или удалять. Когда включено сквозное шифрование (карточка «Шифрование» в «Settings»), общий доступ с другими людьми пока недоступен: каждый видит только свои данные.'
+      uk: 'Відкрийте «Family» (сторінка «Family access») і натисніть «Create family», потім передайте «Invite code» іншій людині: вона натискає «Join» на своїй сторінці «Family» і вводить код. У «Permissions» ви обираєте, які рахунки учасник може «View», «Add transactions», «Edit» чи «Delete». Коли увімкнено наскрізне шифрування (картка «Encryption» в «Settings»), спільний доступ з іншими людьми поки недоступний: кожен бачить лише свої дані.',
+      ru: 'Откройте «Family» (страница «Family access») и нажмите «Create family», затем передайте «Invite code» другому человеку: он нажимает «Join» на своей странице «Family» и вводит код. В «Permissions» вы выбираете, какие счета участник может «View», «Add transactions», «Edit» или «Delete». Когда включено сквозное шифрование (карточка «Encryption» в «Settings»), общий доступ с другими людьми пока недоступен: каждый видит только свои данные.'
     },
     action: { page: 'family', anchor: '[data-action="family:create"]', label: { en: 'Open Family', uk: 'Відкрити «Family»', ru: 'Открыть «Family»' } }
   },
@@ -317,8 +317,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Open Data export (or Settings → “Backups and data export”). “Download backup (JSON)” saves everything, “Export everything to CSV” opens in Excel or Google Sheets, “Export to Beancount” is for plain-text accounting. “Restore” loads a JSON backup back. Transactions for one period: Settings, card “Export transactions”, “Export CSV”.',
-      uk: 'Відкрийте «Data export» (або «Settings» → «Backups and data export»). «Завантажити резервну копію (JSON)» зберігає все, «Вивантажити все в CSV» відкривається в Excel чи Google Sheets, «Експорт у Beancount» для текстової бухгалтерії. «Відновити» завантажує резервну копію JSON назад. Транзакції за період: «Settings», картка «Export transactions», «Export CSV».',
-      ru: 'Откройте «Data export» (или «Settings» → «Backups and data export»). «Скачать резервную копию (JSON)» сохраняет всё, «Выгрузить всё в CSV» открывается в Excel или Google Sheets, «Экспорт в Beancount» для текстовой бухгалтерии. «Восстановить» загружает резервную копию JSON обратно. Транзакции за период: «Settings», карточка «Export transactions», «Export CSV».'
+      uk: 'Відкрийте «Data export» (або «Settings» → «Backups and data export»), сторінка «Export & backups». «Download backup (JSON)» зберігає все, «Export everything to CSV» відкривається в Excel чи Google Sheets, «Export to Beancount» для текстової бухгалтерії. «Restore» завантажує резервну копію JSON назад. Транзакції за період: «Settings», картка «Export transactions», «Export CSV».',
+      ru: 'Откройте «Data export» (или «Settings» → «Backups and data export»), страница «Export & backups». «Download backup (JSON)» сохраняет всё, «Export everything to CSV» открывается в Excel или Google Sheets, «Export to Beancount» для текстовой бухгалтерии. «Restore» загружает резервную копию JSON обратно. Транзакции за период: «Settings», карточка «Export transactions», «Export CSV».'
     },
     action: { page: 'data-export', anchor: '#btn-backup-json', label: { en: 'Open Data export', uk: 'Відкрити експорт', ru: 'Открыть экспорт' } }
   },
@@ -337,8 +337,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Open Currency (or Settings → “Base currency”), tab “Settings”: choose the “Base currency”, the main one for balances and totals, and press “Save settings”. Each account keeps its own currency, set when you create it. The same page has a “Converter” and “Rates”.',
-      uk: 'Відкрийте «Currency» (або «Settings» → «Base currency»), вкладка «Налаштування»: оберіть «Базова валюта», основну для балансу й підсумків, і натисніть «Зберегти налаштування». Кожен рахунок має свою валюту, її задають під час створення. Там само є «Конвертер» і «Курси».',
-      ru: 'Откройте «Currency» (или «Settings» → «Base currency»), вкладка «Настройки»: выберите «Базовая валюта», основную для баланса и итогов, и нажмите «Сохранить настройки». У каждого счёта своя валюта, её задают при создании. Там же есть «Конвертер» и «Курсы».'
+      uk: 'Відкрийте «Currency» (або «Settings» → «Base currency»), сторінка «Currencies & tags», вкладка «Settings»: оберіть «Base currency», основну для балансу й підсумків, і натисніть «Save settings». Кожен рахунок має свою валюту («Currency»), її задають під час створення. Там само є «Converter» і «Rates».',
+      ru: 'Откройте «Currency» (или «Settings» → «Base currency»), страница «Currencies & tags», вкладка «Settings»: выберите «Base currency», основную для баланса и итогов, и нажмите «Save settings». У каждого счёта своя валюта («Currency»), её задают при создании. Там же есть «Converter» и «Rates».'
     },
     action: { page: 'currency', anchor: '[data-tab="settings"]', label: { en: 'Open Currency', uk: 'Відкрити валюти', ru: 'Открыть валюты' } }
   },
@@ -357,8 +357,8 @@ window.FMHelpKB = [
     },
     a: {
       en: '1. Open Your AI (in the menu or Settings → “Your AI”).\n2. Choose your AI: ChatGPT (OpenAI), Claude (Anthropic), Gemini (Google), OpenRouter, DeepSeek, Mistral, Groq, Grok (xAI) or any OpenAI-compatible service.\n3. Paste the API key (there is a link to get one) and press “Check and save”.\nYou pay the provider directly, many have a free tier. Then chat about your money on that page; every change waits for your “Confirm”. To use Finman from inside ChatGPT or Claude instead, open Connect to AI.',
-      uk: '1. Відкрийте «Your AI» (у меню або «Settings» → «Your AI»), сторінка «Ваш ШІ».\n2. Оберіть свій ШІ: ChatGPT (OpenAI), Claude (Anthropic), Gemini (Google), OpenRouter, DeepSeek, Mistral, Groq, Grok (xAI) або «Інший сервіс», сумісний з OpenAI.\n3. Вставте API-ключ (там є посилання, де його взяти) і натисніть «Перевірити й зберегти».\nВи платите постачальнику напряму, у багатьох є безплатний тариф. Далі питайте про гроші на цій сторінці; кожна зміна чекає вашого «Підтвердити». Щоб користуватися Finman прямо з ChatGPT чи Claude, відкрийте «Connect to AI».',
-      ru: '1. Откройте «Your AI» (в меню или «Settings» → «Your AI»), страница «Ваш ИИ».\n2. Выберите свой ИИ: ChatGPT (OpenAI), Claude (Anthropic), Gemini (Google), OpenRouter, DeepSeek, Mistral, Groq, Grok (xAI) или «Другой сервис», совместимый с OpenAI.\n3. Вставьте API-ключ (там есть ссылка, где его взять) и нажмите «Проверить и сохранить».\nВы платите поставщику напрямую, у многих есть бесплатный тариф. Дальше спрашивайте о деньгах на этой странице; каждое изменение ждёт вашего «Подтвердить». Чтобы пользоваться Finman прямо из ChatGPT или Claude, откройте «Connect to AI».'
+      uk: '1. Відкрийте «Your AI» (у меню або «Settings» → «Your AI»).\n2. У «Choose your AI» оберіть ChatGPT (OpenAI), Claude (Anthropic), Gemini (Google), OpenRouter, DeepSeek, Mistral, Groq, Grok (xAI) або «Other service», сумісний з OpenAI.\n3. Вставте ключ у поле «API key» (поруч є «Get a key here:» з посиланням) і натисніть «Check and save».\nВи платите постачальнику напряму, у багатьох є безплатний тариф. Далі питайте про гроші на цій сторінці; кожна зміна чекає вашого «Confirm». Щоб користуватися Finman прямо з ChatGPT чи Claude, відкрийте «Connect to AI».',
+      ru: '1. Откройте «Your AI» (в меню или «Settings» → «Your AI»).\n2. В «Choose your AI» выберите ChatGPT (OpenAI), Claude (Anthropic), Gemini (Google), OpenRouter, DeepSeek, Mistral, Groq, Grok (xAI) или «Other service», совместимый с OpenAI.\n3. Вставьте ключ в поле «API key» (рядом есть «Get a key here:» со ссылкой) и нажмите «Check and save».\nВы платите поставщику напрямую, у многих есть бесплатный тариф. Дальше спрашивайте о деньгах на этой странице; каждое изменение ждёт вашего «Confirm». Чтобы пользоваться Finman прямо из ChatGPT или Claude, откройте «Connect to AI».'
     },
     action: { page: 'my-ai', label: { en: 'Open Your AI', uk: 'Відкрити «Ваш ШІ»', ru: 'Открыть «Ваш ИИ»' } }
   },
@@ -377,8 +377,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Open Connect to AI and copy the address https://app.finman.money/mcp.\nChatGPT (paid plans, in a browser): Plugins → Add → Add custom MCP server, name it Finman, paste the address, choose OAuth, Create, then Connect Finman.\nClaude: Customize → Connectors → Add → Add custom connector, paste the address, Continue → Add → Connect.\nThen sign in to Finman and press Allow. The page also has steps for Gemini, Cursor, VS Code and Claude Code, and the list of connected apps with “Disconnect”.',
-      uk: 'Відкрийте «Connect to AI» (сторінка «Підключити до ШІ») і скопіюйте адресу https://app.finman.money/mcp.\nChatGPT (платні тарифи, у браузері): Plugins → Add → Add custom MCP server, назвіть Finman, вставте адресу, оберіть OAuth, Create, потім Connect Finman.\nClaude: Customize → Connectors → Add → Add custom connector, вставте адресу, Continue → Add → Connect.\nДалі увійдіть у Finman і натисніть Allow. На сторінці є кроки й для Gemini, Cursor, VS Code та Claude Code, а також список підключених застосунків з кнопкою «Відключити».',
-      ru: 'Откройте «Connect to AI» (страница «Подключить к ИИ») и скопируйте адрес https://app.finman.money/mcp.\nChatGPT (платные тарифы, в браузере): Plugins → Add → Add custom MCP server, назовите Finman, вставьте адрес, выберите OAuth, Create, затем Connect Finman.\nClaude: Customize → Connectors → Add → Add custom connector, вставьте адрес, Continue → Add → Connect.\nДальше войдите в Finman и нажмите Allow. На странице есть шаги и для Gemini, Cursor, VS Code и Claude Code, а также список подключённых приложений с кнопкой «Отключить».'
+      uk: 'Відкрийте «Connect to AI» і скопіюйте адресу https://app.finman.money/mcp (кнопка з іконкою копіювання).\nChatGPT (платні тарифи, у браузері): Plugins → Add → Add custom MCP server, назвіть Finman, вставте адресу, оберіть OAuth, Create, потім Connect Finman.\nClaude: Customize → Connectors → Add → Add custom connector, вставте адресу, Continue → Add → Connect.\nДалі увійдіть у Finman і натисніть «Allow». На сторінці є кроки й для Gemini, Cursor, VS Code та Claude Code, а в «Connected apps» кожен застосунок можна відключити кнопкою «Disconnect».',
+      ru: 'Откройте «Connect to AI» и скопируйте адрес https://app.finman.money/mcp (кнопка с иконкой копирования).\nChatGPT (платные тарифы, в браузере): Plugins → Add → Add custom MCP server, назовите Finman, вставьте адрес, выберите OAuth, Create, затем Connect Finman.\nClaude: Customize → Connectors → Add → Add custom connector, вставьте адрес, Continue → Add → Connect.\nДальше войдите в Finman и нажмите «Allow». На странице есть шаги и для Gemini, Cursor, VS Code и Claude Code, а в «Connected apps» каждое приложение можно отключить кнопкой «Disconnect».'
     },
     action: { page: 'connect-ai', label: { en: 'Open Connect to AI', uk: 'Відкрити «Підключити до ШІ»', ru: 'Открыть «Подключить к ИИ»' } }
   },
@@ -397,8 +397,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Open API tokens, enter a token name and press “Create token”. Copy it at once: it is shown only once. Send it in the header Authorization: Bearer followed by the token. “Revoke” cuts access right away. With end-to-end encryption on, the REST API cannot read your data; connect AI apps through Connect to AI with sign-in instead.',
-      uk: 'Відкрийте «API tokens», вкажіть назву токена й натисніть «Створити токен». Скопіюйте його одразу: більше він не показуватиметься. Передавайте його в заголовку Authorization: Bearer і токен після пробілу. «Відкликати» одразу закриває доступ. Коли увімкнено наскрізне шифрування, REST API не може прочитати ваші дані; ШІ-застосунки підключайте через «Connect to AI» із входом.',
-      ru: 'Откройте «API tokens», укажите название токена и нажмите «Создать токен». Скопируйте его сразу: больше он не будет показан. Передавайте его в заголовке Authorization: Bearer и токен через пробел. «Отозвать» сразу закрывает доступ. Когда включено сквозное шифрование, REST API не может прочитать ваши данные; ИИ-приложения подключайте через «Connect to AI» со входом.'
+      uk: 'Відкрийте «API tokens», вкажіть назву токена й натисніть «Create token». Скопіюйте його одразу («Copy»): більше він не показуватиметься. Передавайте його в заголовку Authorization: Bearer і токен після пробілу. «Revoke» одразу закриває доступ. Коли увімкнено наскрізне шифрування, REST API не може прочитати ваші дані; ШІ-застосунки підключайте через «Connect to AI» із входом.',
+      ru: 'Откройте «API tokens», укажите название токена и нажмите «Create token». Скопируйте его сразу («Copy»): больше он не будет показан. Передавайте его в заголовке Authorization: Bearer и токен через пробел. «Revoke» сразу закрывает доступ. Когда включено сквозное шифрование, REST API не может прочитать ваши данные; ИИ-приложения подключайте через «Connect to AI» со входом.'
     },
     action: { page: 'api-tokens', label: { en: 'Open API tokens', uk: 'Відкрити API-токени', ru: 'Открыть API-токены' } }
   },
@@ -417,8 +417,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Your data is end-to-end encrypted: it is encrypted on this device before it reaches our server, and only you hold the key. Finman staff cannot read it. Data leaves the encryption only when you allow it: a PDF or photo statement you give to Finman AI, a client link to an invoice, or an AI app you connect. Settings, card “Encryption”, shows this, with “New recovery key” and “Lock on this device”.',
-      uk: 'Ваші дані під наскрізним шифруванням: вони шифруються на цьому пристрої ще до нашого сервера, і ключ є лише у вас. Співробітники Finman їх не прочитають. Дані виходять з-під шифрування лише з вашого дозволу: PDF чи фото виписки, яку ви даєте Finman AI, посилання для клієнта на рахунок або ШІ-застосунок, який ви підключили. У «Settings», картка «Шифрування», це видно, там є «Новий ключ відновлення» і «Закрити на цьому пристрої».',
-      ru: 'Ваши данные под сквозным шифрованием: они шифруются на этом устройстве ещё до нашего сервера, и ключ есть только у вас. Сотрудники Finman их не прочитают. Данные выходят из-под шифрования только с вашего разрешения: PDF или фото выписки, которую вы даёте Finman AI, ссылка для клиента на счёт или ИИ-приложение, которое вы подключили. В «Settings», карточка «Шифрование», это видно, там есть «Новый ключ восстановления» и «Закрыть на этом устройстве».'
+      uk: 'Ваші дані під наскрізним шифруванням: вони шифруються на цьому пристрої ще до нашого сервера, і ключ є лише у вас. Співробітники Finman їх не прочитають. Дані виходять з-під шифрування лише з вашого дозволу: PDF чи фото виписки, яку ви даєте Finman AI («Read statement»), «Client link» до інвойсу або ШІ-застосунок, який ви підключили. У «Settings», картка «Encryption», це видно, там є «New recovery key» і «Lock on this device».',
+      ru: 'Ваши данные под сквозным шифрованием: они шифруются на этом устройстве ещё до нашего сервера, и ключ есть только у вас. Сотрудники Finman их не прочитают. Данные выходят из-под шифрования только с вашего разрешения: PDF или фото выписки, которую вы даёте Finman AI («Read statement»), «Client link» к инвойсу или ИИ-приложение, которое вы подключили. В «Settings», карточка «Encryption», это видно, там есть «New recovery key» и «Lock on this device».'
     },
     action: { page: 'settings', anchor: '#vault-card', label: { en: 'Open Settings', uk: 'Відкрити налаштування', ru: 'Открыть настройки' } }
   },
@@ -437,8 +437,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Your data opens with your password, or with a vault password or passkey if you sign in with Google or Apple. On the “Unlock your data” screen press “Use recovery key instead” and paste the key (it looks like FM1-XXXX-…); with Google or Apple you then set a new vault password. Finman never sees your password or key, so without them it cannot open your data. Settings → “Encryption” → “New recovery key” makes a new key (the old one stops working). Signed in with Google or Apple? Press “Protect my data” in “First steps” on Home so your data opens on other devices too.',
-      uk: 'Дані відкриваються вашим паролем, а якщо ви входите через Google чи Apple, то паролем сейфа або ключем доступу. На екрані «Відкрийте свої дані» натисніть «Відкрити ключем відновлення» і вставте ключ (вигляд FM1-XXXX-…); з Google чи Apple далі задасте новий пароль сейфа. Finman не бачить ні пароля, ні ключа, тож без них відкрити дані не зможе. «Settings» → «Шифрування» → «Новий ключ відновлення» створює новий ключ (старий перестає діяти). Входите через Google чи Apple? Натисніть «Protect my data» у «First steps» на головній, щоб дані відкривалися й на інших пристроях.',
-      ru: 'Данные открываются вашим паролем, а если вы входите через Google или Apple, то паролем сейфа или ключом доступа. На экране «Откройте свои данные» нажмите «Открыть ключом восстановления» и вставьте ключ (вид FM1-XXXX-…); с Google или Apple дальше зададите новый пароль сейфа. Finman не видит ни пароля, ни ключа, поэтому без них открыть данные не сможет. «Settings» → «Шифрование» → «Новый ключ восстановления» создаёт новый ключ (старый перестаёт действовать). Входите через Google или Apple? Нажмите «Protect my data» в «First steps» на главной, чтобы данные открывались и на других устройствах.'
+      uk: 'Дані відкриваються вашим паролем, а якщо ви входите через Google чи Apple, то паролем сейфа («Vault password») або ключем доступу («Use your passkey»). На екрані «Unlock your data» натисніть «Use recovery key instead», вставте ключ у поле «Recovery key» (вигляд FM1-XXXX-…) і натисніть «Unlock»; з Google чи Apple далі задасте новий пароль сейфа («Set a new vault password»). Finman не бачить ні пароля, ні ключа, тож без них відкрити дані не зможе. «Settings» → «Encryption» → «New recovery key» створює новий ключ (старий перестає діяти). Входите через Google чи Apple? Натисніть «Protect my data» у «First steps» на головній, щоб дані відкривалися й на інших пристроях.',
+      ru: 'Данные открываются вашим паролем, а если вы входите через Google или Apple, то паролем сейфа («Vault password») или ключом доступа («Use your passkey»). На экране «Unlock your data» нажмите «Use recovery key instead», вставьте ключ в поле «Recovery key» (вид FM1-XXXX-…) и нажмите «Unlock»; с Google или Apple дальше зададите новый пароль сейфа («Set a new vault password»). Finman не видит ни пароля, ни ключа, поэтому без них открыть данные не сможет. «Settings» → «Encryption» → «New recovery key» создаёт новый ключ (старый перестаёт действовать). Входите через Google или Apple? Нажмите «Protect my data» в «First steps» на главной, чтобы данные открывались и на других устройствах.'
     },
     action: { page: 'settings', anchor: '#vault-card', label: { en: 'Open Settings', uk: 'Відкрити налаштування', ru: 'Открыть настройки' } }
   },
@@ -457,8 +457,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Open Billing (or Settings → “Plan and billing”). It shows Free, Pro (9 USD a month) and Family (19 USD a month) with what each includes; yours is marked “Current plan”. “Upgrade to …” opens the Stripe checkout. If online payment is off, the page says so and nothing is charged. Connecting Finman to AI apps works on any plan.',
-      uk: 'Відкрийте «Billing» (або «Settings» → «Plan and billing»), сторінка «Тарифи та підписка». Там Free, Pro (9 USD на місяць) і Family (19 USD на місяць) з тим, що входить у кожен; ваш позначено «Поточний план». «Перейти на …» відкриває оплату через Stripe. Якщо онлайн-оплата вимкнена, сторінка про це пише, і гроші не списуються. Підключення Finman до ШІ-застосунків працює на будь-якому тарифі.',
-      ru: 'Откройте «Billing» (или «Settings» → «Plan and billing»), страница «Тарифы и подписка». Там Free, Pro (9 USD в месяц) и Family (19 USD в месяц) с тем, что входит в каждый; ваш отмечен «Текущий план». «Перейти на …» открывает оплату через Stripe. Если онлайн-оплата выключена, страница об этом пишет, и деньги не списываются. Подключение Finman к ИИ-приложениям работает на любом тарифе.'
+      uk: 'Відкрийте «Billing» (або «Settings» → «Plan and billing»), сторінка «Plans & subscription». Там «Free», «Pro» (9 USD на місяць) і «Family» (19 USD на місяць) з тим, що входить у кожен; ваш позначено «Current plan». «Upgrade to …» відкриває оплату через Stripe. Якщо онлайн-оплата вимкнена, сторінка про це пише, і гроші не списуються. Підключення Finman до ШІ-застосунків працює на будь-якому тарифі.',
+      ru: 'Откройте «Billing» (или «Settings» → «Plan and billing»), страница «Plans & subscription». Там «Free», «Pro» (9 USD в месяц) и «Family» (19 USD в месяц) с тем, что входит в каждый; ваш отмечен «Current plan». «Upgrade to …» открывает оплату через Stripe. Если онлайн-оплата выключена, страница об этом пишет, и деньги не списываются. Подключение Finman к ИИ-приложениям работает на любом тарифе.'
     },
     action: { page: 'billing', label: { en: 'Open Billing', uk: 'Відкрити тарифи', ru: 'Открыть тарифы' } }
   },
@@ -477,8 +477,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Press the moon / sun button at the top of the screen. Each press moves Auto (follows your device) → Light → Dark. Finman remembers the choice on this device.',
-      uk: 'Натисніть кнопку з місяцем / сонцем угорі екрана. Кожне натискання перемикає «Auto» (як на пристрої) → світла → темна. Finman запам’ятовує вибір на цьому пристрої.',
-      ru: 'Нажмите кнопку с луной / солнцем вверху экрана. Каждое нажатие переключает «Auto» (как на устройстве) → светлая → тёмная. Finman запоминает выбор на этом устройстве.'
+      uk: 'Натисніть кнопку з місяцем / сонцем угорі екрана. Кожне натискання перемикає «Auto theme» (як на пристрої) → «Light theme» → «Dark theme». Finman запам’ятовує вибір на цьому пристрої.',
+      ru: 'Нажмите кнопку с луной / солнцем вверху экрана. Каждое нажатие переключает «Auto theme» (как на устройстве) → «Light theme» → «Dark theme». Finman запоминает выбор на этом устройстве.'
     },
     action: null
   },
@@ -517,8 +517,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Press “Feedback” at the top of the screen or in the menu, or open Settings, card “Feedback”: “Rate Finman” or “Suggest an idea”. The people who build Finman read every message.',
-      uk: 'Натисніть «Відгук» угорі екрана чи в меню або відкрийте «Settings», картка «Відгук»: «Оцінити Finman» чи «Запропонувати ідею». Люди, які роблять Finman, читають кожне повідомлення.',
-      ru: 'Нажмите «Отзыв» вверху экрана или в меню либо откройте «Settings», карточка «Отзыв»: «Оценить Finman» или «Предложить идею». Люди, которые делают Finman, читают каждое сообщение.'
+      uk: 'Натисніть «Feedback» угорі екрана чи в меню або відкрийте «Settings», картка «Feedback»: «Rate Finman» чи «Suggest an idea». Люди, які роблять Finman, читають кожне повідомлення.',
+      ru: 'Нажмите «Feedback» вверху экрана или в меню либо откройте «Settings», карточка «Feedback»: «Rate Finman» или «Suggest an idea». Люди, которые делают Finman, читают каждое сообщение.'
     },
     action: { page: 'feedback', label: { en: 'Leave feedback', uk: 'Залишити відгук', ru: 'Оставить отзыв' } }
   },
@@ -537,8 +537,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Money map shows what came in and where it went by category for this month, last month, 3 months or this year; mark business accounts there to see profit apart. Analytics compares this month with last month. Reports builds monthly, yearly, category, net worth, budget, investment and tax reports for a period, with PDF. Forecast projects your balance for 7, 30 or 90 days and flags unusual charges.',
-      uk: '«Money map» показує, що надійшло і куди пішло за категоріями за цей місяць, минулий, 3 місяці чи рік; там можна позначити рахунки бізнесу, щоб бачити прибуток окремо. «Analytics» (Аналітика) порівнює цей місяць з минулим. «Reports» (Звіти) формує місячний, річний, за категоріями, чистий капітал, бюджети, інвестиції й податковий звіт за період, з PDF. «Forecast» (Прогноз) показує баланс на 7, 30 чи 90 днів і позначає незвичні списання.',
-      ru: '«Money map» показывает, что пришло и куда ушло по категориям за этот месяц, прошлый, 3 месяца или год; там можно отметить счета бизнеса, чтобы видеть прибыль отдельно. «Analytics» (Аналитика) сравнивает этот месяц с прошлым. «Reports» (Отчёты) формирует месячный, годовой, по категориям, Net Worth, бюджеты, инвестиции и налоговый отчёт за период, с PDF. «Forecast» (Прогнозирование) показывает баланс на 7, 30 или 90 дней и отмечает необычные списания.'
+      uk: '«Money map» показує, що надійшло і куди пішло за категоріями: «This month», «Last month», «3 months» чи «This year»; там можна позначити рахунки бізнесу, щоб бачити прибуток окремо. «Analytics» порівнює цей місяць з минулим («Compared with last month»). «Reports» → «Create a report»: «Monthly report», «Yearly report», «By category», «Net worth», «Budgets», «Investments» чи «Tax» за період, з PDF. «Forecast» показує баланс на «7 days», «30 days» чи «90 days» і позначає незвичні списання.',
+      ru: '«Money map» показывает, что пришло и куда ушло по категориям: «This month», «Last month», «3 months» или «This year»; там можно отметить счета бизнеса, чтобы видеть прибыль отдельно. «Analytics» сравнивает этот месяц с прошлым («Compared with last month»). «Reports» → «Create a report»: «Monthly report», «Yearly report», «By category», «Net worth», «Budgets», «Investments» или «Tax» за период, с PDF. «Forecast» показывает баланс на «7 days», «30 days» или «90 days» и отмечает необычные списания.'
     },
     action: { page: 'money-map', label: { en: 'Open Money map', uk: 'Відкрити карту грошей', ru: 'Открыть карту денег' } }
   },
@@ -557,8 +557,8 @@ window.FMHelpKB = [
     },
     a: {
       en: 'Weekly review shows “Last week” or “Last month”: spent, came in, kept, savings rate, where the money went compared with the period before, the biggest payments, budgets, goals and AI CFO tips. A weekly email comes on Mondays; turn it on or off in Settings, card “Emails” (encrypted accounts get a reminder without amounts).',
-      uk: '«Weekly review» показує «Last week» чи «Last month»: скільки витрачено, скільки надійшло, скільки залишилося, норму заощаджень, куди пішли гроші порівняно з попереднім періодом, найбільші платежі, бюджети, цілі й поради AI CFO. Щопонеділка приходить лист; вмикається й вимикається в «Settings», картка «Emails» (зашифровані акаунти отримують нагадування без сум).',
-      ru: '«Weekly review» показывает «Last week» или «Last month»: сколько потрачено, сколько пришло, сколько осталось, норму сбережений, куда ушли деньги по сравнению с прошлым периодом, самые крупные платежи, бюджеты, цели и советы AI CFO. По понедельникам приходит письмо; включается и выключается в «Settings», карточка «Emails» (зашифрованные аккаунты получают напоминание без сумм).'
+      uk: '«Weekly review» показує «Last week» чи «Last month»: «Spent», «Came in», «Kept», «Savings rate», «Where it went» порівняно з попереднім періодом, «Biggest payments», «Budgets», «Goals» і поради «AI CFO». Щопонеділка приходить лист; перемикач «Weekly email» у «Settings», картка «Emails» (зашифровані акаунти отримують нагадування без сум).',
+      ru: '«Weekly review» показывает «Last week» или «Last month»: «Spent», «Came in», «Kept», «Savings rate», «Where it went» по сравнению с прошлым периодом, «Biggest payments», «Budgets», «Goals» и советы «AI CFO». По понедельникам приходит письмо; переключатель «Weekly email» в «Settings», карточка «Emails» (зашифрованные аккаунты получают напоминание без сумм).'
     },
     action: { page: 'week', label: { en: 'Open Weekly review', uk: 'Відкрити тижневий огляд', ru: 'Открыть недельный обзор' } }
   },
