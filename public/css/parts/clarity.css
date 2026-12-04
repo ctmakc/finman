@@ -1,0 +1,56 @@
+/* Clearer screens (owner 04.12.2026: «интерфейс сделать более нативным, чтобы люди понимали, что там
+   клацать»). Loaded after desk.css. Tokens only (DESIGN.md STATEMENT DESK). */
+
+/* ---- Phone: the top bar keeps only what explains itself.
+   The unlabelled speech-bubble icon (Feedback) sat next to «Ask Finman» and read as the helper;
+   Feedback stays in More (the drawer) at the top. */
+@media (max-width: 1023px) {
+  :root .sd-shell .header #fb-header-btn { display: none; }
+}
+
+/* ---- Transactions on a phone: a native ledger row.
+   Line 1: what it was ............ amount
+   Line 2: date · category · account (one quiet line, cut with … instead of mid-word clipping)
+   The row opens its edit form on a tap (30.11), the form has Delete (04.12), so the two icon
+   buttons that took a fifth of the width go. Transfers and opening balances do not open: they
+   keep their delete icon. */
+@media (max-width: 640px) {
+  :root .transactions-table tbody tr.tx-row {
+    grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr) auto auto;
+    column-gap: 6px; row-gap: 3px; padding: 11px 2px;
+  }
+  :root .transactions-table tr.tx-row td.tx-cell-desc { grid-column: 1 / 4; }
+  :root .transactions-table tr.tx-row td.tx-cell-amount { grid-column: 4 / 6; gap: 1px; font-variant-numeric: tabular-nums; }
+  :root .transactions-table tr.tx-row td.tx-cell-date { grid-column: 1; }
+  :root .transactions-table tr.tx-row td.tx-cell-category { grid-column: 2; min-width: 0; }
+  :root .transactions-table tr.tx-row td.tx-cell-category .chip {
+    display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  :root .transactions-table tr.tx-row td.tx-cell-account { grid-column: 3 / 6; text-align: right; }
+  :root .transactions-table tr.tx-row[data-open-tx] td.tx-cell-actions { display: none !important; }
+  :root .transactions-table tr.tx-row:not([data-open-tx]) td.tx-cell-account { grid-column: 3 / 5; }
+  :root .transactions-table tr.tx-row:not([data-open-tx]) td.tx-cell-amount { grid-column: 4; }
+  :root .transactions-table tr.tx-row:not([data-open-tx]) td.tx-cell-actions { grid-column: 5; grid-row: 1 / span 2; }
+
+  /* «Transactions found: 50» on the left, Transfer and Import statement on the right, one line. */
+  :root .transactions-container .transactions-header {
+    display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; padding: 0 2px 8px;
+  }
+  :root .transactions-container .transactions-summary { font-size: 13px; color: var(--sd-ink-3); text-align: left; }
+  :root .transactions-container .transactions-actions { display: flex; gap: 6px; width: auto; margin: 0; }
+  :root .transactions-container .transactions-actions .btn { width: auto; min-height: 36px; padding: 0 10px; font-size: 13px; }
+
+  /* Filters: one slim line instead of a card with a heading. */
+  :root body.sd-shell .filters-container { padding: 8px 8px 8px 14px; }
+  :root .filters-container .filters-header { margin: 0; }
+  :root .filters-container .filters-header h2 { font-size: 14px; margin: 0; }
+  :root .filters-container .filters-header h2::before { display: none; }
+
+  /* The transaction form on a phone: Delete on its own line above Cancel / Save. */
+  :root .modal-footer .tx-modal-delete { order: -1; width: 100%; }
+}
+
+/* Delete inside the transaction form: quiet until it means it. */
+:root .modal-footer { flex-wrap: wrap; }
+:root .modal-footer .tx-modal-delete { margin-right: auto; color: var(--sd-spend); border-color: var(--sd-line-2); }
+:root .modal-footer .tx-modal-delete:hover:not(:disabled) { background: var(--sd-spend-soft); border-color: var(--sd-spend); color: var(--sd-spend); }

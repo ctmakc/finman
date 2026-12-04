@@ -80,6 +80,8 @@ const ME_EVENTS = new Set([
   'onboarding_steps_shown', 'onboarding_step_clicked', 'onboarding_first_entry', 'onboarding_example_hidden',
   // A report page opened while only the example household is on screen (no own entries yet).
   'example_report_viewed',
+  // «Ask Finman» helper (04.12): opened on which page, and what answered (money / help / own AI / not found).
+  'helper_opened', 'helper_asked',
 ]);
 const ME_PROPS = new Set(['code', 'ext', 'page', 'source', 'mode', 'bank', 'rows', 'local', 'kind', 'step', 'sinceStart', 'emailVerified', 'demo', 'done', 'total', 'current', 'from']);
 // Once per user, event and page per day: page views and summaries are

@@ -295,7 +295,7 @@ function navGroupHtml(group, cls, titleCls) {
   `;
 }
 
-const THEME_LABELS = { system: 'Auto', light: 'Light', dark: 'Dark' };
+const THEME_LABELS = { system: 'Auto theme', light: 'Light theme', dark: 'Dark theme' }; // 04.12: a bare «Auto» next to «Log out» did not say what it switches
 
 function themeToggleHtml() {
   const mode = (typeof window !== 'undefined' && window.theme) ? window.theme.getMode() : 'system';
@@ -1688,7 +1688,7 @@ async function renderTransactionsPage() {
         </div>
         <div class="transactions-actions">
           <button id="import-transactions-btn" class="btn btn-sm btn-outline">
-            <i class="fas fa-file-import"></i> Import CSV
+            <i class="fas fa-file-arrow-up" aria-hidden="true"></i> Import statement
           </button>
         </div>
       </div>
@@ -1749,7 +1749,11 @@ async function renderTransactionsPage() {
   document.getElementById('apply-filters-btn').addEventListener('click', applyTransactionFilters);
   document.getElementById('reset-filters-btn').addEventListener('click', resetTransactionFilters);
   if (window.FMEmpty) FMEmpty.bind(mainContent, { 'empty-clear-filters-btn': resetTransactionFilters });
-  document.getElementById('import-transactions-btn').addEventListener('click', showImportTransactionsModal);
+  // 04.12: the same «Import statement» as on Home (PDF, photo, CSV, OFX through the wizard); it used to open a CSV-only form here.
+  document.getElementById('import-transactions-btn').addEventListener('click', () => {
+    if (typeof showImportWizard === 'function') showImportWizard({});
+    else showImportTransactionsModal();
+  });
 
   document.querySelectorAll('.pagination-link').forEach((button) => {
     button.addEventListener('click', (e) => {

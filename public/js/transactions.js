@@ -420,6 +420,7 @@ async function fetchTransactions(filters = {}) {
             </div>
             
             <div class="modal-footer">
+              ${isEditing && !lockedType && transactionData.id != null ? `<button type="button" class="btn btn-outline tx-modal-delete" id="${modalId}-delete"><i class="fas fa-trash" aria-hidden="true"></i> ${t('btn.delete')}</button>` : ''}
               <button type="button" class="btn btn-outline" id="${modalId}-cancel">${t('btn.cancel')}</button>
               <button type="submit" class="btn btn-primary">${isEditing ? t('btn.save') : t('btn.create')}</button>
             </div>
@@ -465,6 +466,18 @@ async function fetchTransactions(filters = {}) {
     // Обработчики событий
     modalClose.addEventListener('click', closeModal);
     modalCancel.addEventListener('click', closeModal);
+    // 04.12: on a phone a tap on the row opens this form and the row's icons are hidden, so Delete lives here too.
+    const modalDelete = document.getElementById(`${modalId}-delete`);
+    if (modalDelete) modalDelete.addEventListener('click', async () => {
+      if (!confirm(t('transactions.confirmDelete'))) return;
+      modalDelete.disabled = true;
+      const ok = await deleteTransaction(transactionData.id);
+      modalDelete.disabled = false;
+      if (!ok) return;
+      closeModal();
+      if (appState.currentPage === 'transactions') renderTransactionsPage();
+      else if (appState.currentPage === 'dashboard') renderDashboard();
+    });
     modalBackdrop.addEventListener('click', (e) => {
       if (e.target === modalBackdrop) {
         closeModal();

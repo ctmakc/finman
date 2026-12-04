@@ -60,7 +60,7 @@ async function renderGoalsPage() {
           <h1><i class="fas fa-piggy-bank"></i> ${t('goals.title')}</h1>
           <button type="button" class="btn btn-primary" data-action="goals:add"><i class="fas fa-plus"></i> ${t('goals.new')}</button>
         </div>
-        <div class="stats-grid">${renderGoalStats(summary)}</div>
+        ${list.length ? `<div class="stats-grid">${renderGoalStats(summary)}</div>` : '' /* 04.12: three «0» cards above «No goals yet» said nothing; the empty state leads instead */}
         <div class="card-grid" id="goals-list">
           ${list.length === 0
             ? window.FMEmpty ? FMEmpty.html({ icon: 'fa-bullseye', title: t('empty.goals.title'), body: t('empty.goals.body'), primary: { label: t('empty.goals.create'), action: 'goals:add', icon: 'fa-plus' } })

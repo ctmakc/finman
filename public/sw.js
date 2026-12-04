@@ -18,7 +18,7 @@
 // precache); activate удаляет все НЕ-текущие кэши, включая старый finman-v3-api
 // с ответами API.
 
-const CACHE_VERSION = 'finman-v16';
+const CACHE_VERSION = 'finman-v17'; // v17 (04.12): «Ask Finman» helper
 const STATIC_CACHE = CACHE_VERSION + '-static';
 
 const STATIC_ASSETS = [
@@ -88,6 +88,10 @@ const STATIC_ASSETS = [
   '/js/api-tokens.js',
   '/js/my-ai.js',
   '/js/connect-ai.js',
+  '/js/helper-kb.js',
+  '/js/helper.js',
+  '/css/parts/helper.css',
+  '/css/parts/clarity.css',
   '/js/billing.js',
   '/js/invoices.js',
   '/js/native.js',

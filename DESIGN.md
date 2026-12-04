@@ -42,3 +42,22 @@ no survey before day 3. Demo data is labelled «Example» in one small chip, nev
 
 ## Contrast (24.11, measured)
 ink-3 on canvas 5.07 · money on surface 5.6 · spend on surface 5.16 · warn on its chip 5.36 · rail-dim on rail 6.67; dark theme all ≥5.8.
+
+## «Ask Finman» helper (04.12.2026)
+Owner 04.12: people started using the app — they need one obvious place to ask anything and get an answer at once.
+- **Button:** bottom right on every signed-in page (desktop 24px from the corner; phone 12px above the tab bar).
+  Dark rail slab `#0F1A17` with a light label and a `--sd-money-strong` question mark (light slab in the dark theme), radius 10, 44px tall —
+  deliberately not green, so it never reads as one more «Add». Hidden while the chat is open and while a survey card sits in that corner.
+- **Chat:** desktop — a 400px desk sheet over the bottom-right corner (surface, hairline, the only shadow); phone — the whole screen.
+  Header names the page you are on. Suggestions are 6px-radius chips tied to the page; a fresh chat shows them all, later one scrollable line.
+  Bot answers sit on canvas with a hairline, yours on `--sd-money-soft`; a go-button (`--sd-money`, 8px radius) opens the right page and
+  outlines the target for 2.4s. Motion: sheet 220–260ms `--sd-ease`, messages 260ms rise; nothing else moves; reduced motion = static.
+- **Answers:** money questions counted from the person's own data in the browser engine (same numbers as Home) → help base
+  (`public/js/helper-kb.js`, checked against the screens) → the person's own AI (Your AI key) with the page name. No Finman-paid AI.
+
+## Clearer phone screens (04.12.2026, `public/css/parts/clarity.css`)
+- Transactions ≤640px: two-line ledger row (what · amount / date · category · account), tap opens the form, Delete lives in the form;
+  row icons only on rows that do not open (transfers, opening balances). Count left, «Transfer» + «Import statement» right, one line.
+- «Import statement» is the same wizard everywhere (Home, Transactions, Banks): PDF, photo, CSV, OFX.
+- Phone top bar: no unlabelled Feedback bubble (it is first in More). Theme button says «Auto theme / Light theme / Dark theme».
+- Empty pages lead with the empty state (Goals no longer shows three «0» cards above «No goals yet»).
