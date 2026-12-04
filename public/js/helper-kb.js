@@ -476,7 +476,7 @@ window.FMHelpKB = [
       ru: 'Как включить тёмную тему?'
     },
     a: {
-      en: 'Press the moon / sun button at the top of the screen. Each press moves Auto (follows your device) → Light → Dark. Finman remembers the choice on this device.',
+      en: 'Press the moon / sun button at the top of the screen. Each press moves “Auto theme” (follows your device) → “Light theme” → “Dark theme”. On a phone the button is the moon or sun at the top right. Finman remembers the choice on this device.',
       uk: 'Натисніть кнопку з місяцем / сонцем угорі екрана. Кожне натискання перемикає «Auto theme» (як на пристрої) → «Light theme» → «Dark theme». Finman запам’ятовує вибір на цьому пристрої.',
       ru: 'Нажмите кнопку с луной / солнцем вверху экрана. Каждое нажатие переключает «Auto theme» (как на устройстве) → «Light theme» → «Dark theme». Finman запоминает выбор на этом устройстве.'
     },
