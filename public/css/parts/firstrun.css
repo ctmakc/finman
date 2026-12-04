@@ -374,3 +374,25 @@ section.fr + .fr-banner, .fr-banner + section.fr { margin-top: var(--space-3); }
   .auth-split .auth-header h1 { font-size: 1.5rem; }
   .auth-split .auth-header h1::before { display: none; }
 }
+
+/* ---- demo data on every page (04.12) ----
+   #fm-demo-strip sits in the app shell above #main-content: in the flow, never over the page. */
+.fm-demo-slot[hidden] { display: none; }
+.fm-demo-slot { margin-bottom: var(--space-4); }
+.fm-demo-strip { gap: var(--space-2) var(--space-3); }
+.fm-demo-strip .fm-demo-short { display: none; }
+.fm-demo-strip .fri-link { white-space: nowrap; }
+.fm-demo-menu-btn { width: 100%; min-height: 44px; justify-content: center; display: inline-flex; align-items: center; gap: 8px; }
+.fm-demo-menu-btn[hidden] { display: none; }
+.fm-demo-q { font-size: 1rem; font-weight: 600; margin: 0 0 var(--space-2); }
+.fm-demo-a { margin: 0 0 var(--space-3); line-height: 1.5; }
+#demo-settings-remove[hidden] { display: none; }
+@media (max-width: 480px) {
+  /* 360 px: one short line plus the button, so the page starts right below. */
+  .fm-demo-slot { margin-bottom: var(--space-3); }
+  .fm-demo-strip { padding: var(--space-2) var(--space-3); flex-wrap: nowrap; }
+  .fm-demo-strip .fm-demo-long { display: none; }
+  .fm-demo-strip .fm-demo-short { display: inline; }
+  .fm-demo-strip .fr-banner-text { flex: 1 1 auto; min-width: 0; }
+  .fm-demo-strip .btn-primary { display: none; }
+}

@@ -1750,7 +1750,22 @@
     'fb.exit.more': "A word on what we could do better (optional)",
     'fb.settings.title': "Feedback",
     'fb.settings.text': "Found a bug or miss something? Tell us. The people who build Finman read every message.",
-    'fb.settings.idea': "Suggest an idea"
+    'fb.settings.idea': "Suggest an idea",
+
+    // ---- demo data: remove from any page (04.12) ----
+    "demo.strip.text": "You are looking at demo data: a sample household, not your money.",
+    "demo.strip.short": "Demo data on screen",
+    "demo.strip.remove": "Remove demo data",
+    "demo.strip.import": "Import my statement",
+    "demo.strip.removing": "Removing…",
+    "demo.confirm": "Remove the demo data? The sample accounts marked «Demo» and their transactions will be deleted. Your own accounts and transactions stay as they are.",
+    "demo.removed": "Demo data removed. Only your own money is on screen now.",
+    "demo.failed": "Could not remove the demo data. Try again.",
+    "demo.settings.title": "Demo data",
+    "demo.settings.q": "How do I delete the demo data?",
+    "demo.settings.a": "Press «Remove demo data»: it is in the yellow strip at the top of every page, in the menu and right here. Only the sample accounts marked «Demo» and their transactions are deleted. Your own accounts and transactions stay.",
+    "demo.settings.on": "Demo data is on: {accounts} sample accounts, {rows} transactions.",
+    "demo.settings.off": "There is no demo data in your account. Everything on screen is your own.",
   };
 
   root.FINMAN_LOCALES = root.FINMAN_LOCALES || {};
