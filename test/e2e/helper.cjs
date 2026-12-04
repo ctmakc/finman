@@ -45,7 +45,8 @@ async function run(browser, w) {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(BASE + '/?fm_qa=1');
   if (process.env.EMAIL) {
-    await page.fill('#login-email, #login-username', process.env.EMAIL).catch(() => {});
+    await page.click('.auth-tab[data-tab="login"]').catch(() => {});
+    await page.fill('#login-username', process.env.EMAIL);
     await page.fill('#login-password', PW);
     await page.click('#login-form button[type=submit]');
   } else {
