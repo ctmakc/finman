@@ -143,7 +143,9 @@ function parseAmount(str) {
 function extractNumbers(line) {
   const out = [];
   // числа вида 1234, 1 234,56, 1.234,56, 12.50, 12,50
-  const re = /\d[\d\s .,]*\d|\d/g;
+  // Пробел склеивает цифры только как разделитель тысяч: один пробел и ровно три цифры за ним.
+  // Колонки чека («1   24,00», «89,95  179,90») остаются отдельными числами.
+  const re = /\d(?:[\d.,]|[ \u00a0\u202f](?=\d{3}(?!\d)))*\d|\d/g;
   const matches = line.match(re) || [];
   for (const m of matches) {
     const n = parseAmount(m);

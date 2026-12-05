@@ -31,7 +31,7 @@ describe('extractNumbers', () => {
   // whitespace join digit groups, so receipt columns ("qty   price", "unit  line total") are
   // glued into one number: "1   24,00" -> 124, "89,95  179,90" -> 89.95179 (-> 89.95).
   // A thousands separator is a single space; a column gap must keep the numbers apart.
-  test.skip('bug: a multi-space column gap glues quantity / unit price and line total into one amount', () => {
+  test('a multi-space column gap keeps quantity / unit price and line total apart', () => {
     expect(ocr.extractNumbers('Хліб   1   24,00')).toEqual([1, 24]);
     expect(ocr.extractNumbers('Кава мелена 2 x 89,95  179,90')).toEqual([2, 89.95, 179.9]);
     expect(ocr.detectItems(['Хліб   1   24,00'])[0].price).toBe(24);
