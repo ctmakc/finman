@@ -418,6 +418,12 @@ async function fetchTransactions(filters = {}) {
               <label for="${modalId}-description" class="form-label">${t('common.description')}</label>
               <input type="text" id="${modalId}-description" class="form-control" value="${isEditing ? escapeHtml(transactionData.description) : ''}">
             </div>
+
+            <div class="form-group tx-note-group">
+              <label for="${modalId}-note" class="form-label">${t('transactions.field.note')}</label>
+              <input type="text" id="${modalId}-note" class="form-control" maxlength="500" autocomplete="off" placeholder="${escapeHtml(t('transactions.field.notePlaceholder'))}" aria-describedby="${modalId}-note-hint" value="${isEditing ? escapeHtml(transactionData.note || '') : ''}">
+              <small id="${modalId}-note-hint" class="form-hint tx-note-hint">${t('transactions.field.noteHint')}</small>
+            </div>
             
             <div class="modal-footer">
               ${isEditing && !lockedType && transactionData.id != null ? `<button type="button" class="btn btn-outline tx-modal-delete" id="${modalId}-delete"><i class="fas fa-trash" aria-hidden="true"></i> ${t('btn.delete')}</button>` : ''}
@@ -510,7 +516,9 @@ async function fetchTransactions(filters = {}) {
         amount,
         date: document.getElementById(`${modalId}-date`).value,
         category: document.getElementById(`${modalId}-category`).value,
-        description: document.getElementById(`${modalId}-description`).value
+        description: document.getElementById(`${modalId}-description`).value,
+        // The person's own note; the bank description above stays as imported (dedupe keys on it).
+        note: document.getElementById(`${modalId}-note`).value
       };
       
       // Создание или обновление транзакции
@@ -730,7 +738,9 @@ async function fetchTransactions(filters = {}) {
         <td data-label="${t('common.date')}" class="tx-cell tx-cell-date">${escapeHtml(formatDate(transaction.date))}</td>
         <td data-label="${t('common.description')}" class="tx-cell tx-cell-desc">
           <span class="tx-direction" aria-hidden="true"><i class="fas fa-${isTransfer ? 'exchange-alt' : 'arrow-' + arrow}"></i></span>
-          <span class="tx-desc-text">${escapeHtml(description)}</span>
+          ${transaction.note
+            ? `<span class="tx-desc-stack"><span class="tx-desc-text">${escapeHtml(description)}</span><span class="tx-note-text" title="${escapeHtml(t('transactions.field.note'))}"><i class="fas fa-pen" aria-hidden="true"></i> ${escapeHtml(transaction.note)}</span></span>`
+            : `<span class="tx-desc-text">${escapeHtml(description)}</span>`}
           ${isTransfer ? `<span class="chip tx-transfer-badge">${t('transactions.transfer')}</span>` : ''}
         </td>
         <td data-label="${t('common.category')}" class="tx-cell tx-cell-category">

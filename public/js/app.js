@@ -1679,7 +1679,7 @@ async function renderTransactionsPage() {
 
           <div class="form-group">
             <label for="filter-search" class="form-label">Search</label>
-            <input type="text" id="filter-search" class="form-control" placeholder="Search by description" value="${escapeHtmlShell(appState.filters.search || '')}">
+            <input type="text" id="filter-search" class="form-control" placeholder="Description, note or category" value="${escapeHtmlShell(appState.filters.search || '')}">
           </div>
         </div>
 

@@ -1629,6 +1629,278 @@ var require_error = __commonJS({
   }
 });
 
+// lib/txNote.js
+var require_txNote = __commonJS({
+  "lib/txNote.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var NOTE_MAX = 500;
+    function cleanNote(v) {
+      if (v === void 0) return void 0;
+      if (v === null) return null;
+      const s = String(v).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, NOTE_MAX);
+      return s === "" ? null : s;
+    }
+    module2.exports = { cleanNote, NOTE_MAX };
+  }
+});
+
+// models/categoryRule.js
+var require_categoryRule = __commonJS({
+  "models/categoryRule.js"(exports2, module2) {
+    init_globals();
+    var { query, get, run } = require_database();
+    var MATCH_FIELDS = ["description", "note", "category", "amount"];
+    var MATCH_OPS = ["contains", "equals", "gt", "lt", "regex"];
+    function normalizeField(field) {
+      return MATCH_FIELDS.includes(field) ? field : "description";
+    }
+    function normalizeOp(op) {
+      return MATCH_OPS.includes(op) ? op : "contains";
+    }
+    var CategoryRule = class {
+      static get MATCH_FIELDS() {
+        return MATCH_FIELDS.slice();
+      }
+      static get MATCH_OPS() {
+        return MATCH_OPS.slice();
+      }
+      // Создать правило
+      static async create(userId, data = {}) {
+        const match_field = normalizeField(data.match_field);
+        const match_op = normalizeOp(data.match_op);
+        const match_value = data.match_value == null ? "" : String(data.match_value);
+        const set_category = data.set_category == null ? "" : String(data.set_category).trim();
+        const priority = Number.isFinite(Number(data.priority)) ? parseInt(data.priority, 10) : 100;
+        const is_active = data.is_active === void 0 ? 1 : data.is_active ? 1 : 0;
+        if (!set_category) {
+          return { error: true, message: "Category is required (set_category)" };
+        }
+        if (!match_value) {
+          return { error: true, message: "Condition value is required (match_value)" };
+        }
+        const result = await run(
+          `INSERT INTO category_rules
+         (user_id, priority, match_field, match_op, match_value, set_category, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [userId, priority, match_field, match_op, match_value, set_category, is_active]
+        );
+        return this.findById(result.id, userId);
+      }
+      // Найти правило по ID (в пределах пользователя)
+      static async findById(id, userId) {
+        return get(
+          `SELECT * FROM category_rules WHERE id = ? AND user_id = ?`,
+          [id, userId]
+        );
+      }
+      // Все правила пользователя в порядке приоритета
+      static async findByUserId(userId, { activeOnly = false } = {}) {
+        let sql = `SELECT * FROM category_rules WHERE user_id = ?`;
+        if (activeOnly) sql += ` AND is_active = 1`;
+        sql += ` ORDER BY priority ASC, id ASC`;
+        return query(sql, [userId]);
+      }
+      // Обновить правило (частичное)
+      static async update(id, userId, data = {}) {
+        const current = await this.findById(id, userId);
+        if (!current) return null;
+        const fields = [];
+        const values = [];
+        if (data.priority !== void 0) {
+          const p = parseInt(data.priority, 10);
+          fields.push("priority = ?");
+          values.push(Number.isFinite(p) ? p : current.priority);
+        }
+        if (data.match_field !== void 0) {
+          fields.push("match_field = ?");
+          values.push(normalizeField(data.match_field));
+        }
+        if (data.match_op !== void 0) {
+          fields.push("match_op = ?");
+          values.push(normalizeOp(data.match_op));
+        }
+        if (data.match_value !== void 0) {
+          fields.push("match_value = ?");
+          values.push(String(data.match_value));
+        }
+        if (data.set_category !== void 0) {
+          const cat = String(data.set_category).trim();
+          if (!cat) return { error: true, message: "Category cannot be empty" };
+          fields.push("set_category = ?");
+          values.push(cat);
+        }
+        if (data.is_active !== void 0) {
+          fields.push("is_active = ?");
+          values.push(data.is_active ? 1 : 0);
+        }
+        if (fields.length === 0) return current;
+        fields.push("updated_at = CURRENT_TIMESTAMP");
+        values.push(id, userId);
+        await run(
+          `UPDATE category_rules SET ${fields.join(", ")} WHERE id = ? AND user_id = ?`,
+          values
+        );
+        return this.findById(id, userId);
+      }
+      // Удалить правило
+      static async delete(id, userId) {
+        const result = await run(
+          `DELETE FROM category_rules WHERE id = ? AND user_id = ?`,
+          [id, userId]
+        );
+        return result.changes > 0;
+      }
+    };
+    module2.exports = CategoryRule;
+  }
+});
+
+// services/rulesEngine.js
+var require_rulesEngine = __commonJS({
+  "services/rulesEngine.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var { query, get, run, transaction } = require_database();
+    var CategoryRule = require_categoryRule();
+    var PLACEHOLDER_CATEGORIES = ["other", "uncategorized", "\u043F\u0440\u043E\u0447\u0435\u0435", "\u0431\u0435\u0437 \u043A\u0430\u0442\u0435\u0433\u043E\u0440\u0438\u0438"];
+    function isUncategorized(category) {
+      if (category == null) return true;
+      const c = String(category).trim().toLowerCase();
+      if (c === "") return true;
+      return PLACEHOLDER_CATEGORIES.includes(c);
+    }
+    function safeRegex(pattern) {
+      try {
+        return new RegExp(pattern, "i");
+      } catch (_) {
+        return null;
+      }
+    }
+    function ruleMatches(rule, tx) {
+      const field = rule.match_field;
+      const op = rule.match_op;
+      const value = rule.match_value;
+      if (field === "amount") {
+        const txAmount = Math.abs(Number(tx.amount));
+        const target = Math.abs(Number(value));
+        if (!Number.isFinite(txAmount)) return false;
+        if ((op === "gt" || op === "lt" || op === "equals") && !Number.isFinite(target)) return false;
+        switch (op) {
+          case "gt":
+            return txAmount > target;
+          case "lt":
+            return txAmount < target;
+          case "equals":
+            return txAmount === target;
+          case "contains":
+            return String(txAmount).includes(String(value));
+          case "regex": {
+            const re = safeRegex(value);
+            return re ? re.test(String(txAmount)) : false;
+          }
+          default:
+            return false;
+        }
+      }
+      const haystack = String(tx[field] == null ? "" : tx[field]).toLowerCase();
+      const needle = String(value == null ? "" : value).toLowerCase();
+      switch (op) {
+        case "contains":
+          return needle !== "" && haystack.includes(needle);
+        case "equals":
+          return haystack === needle;
+        case "regex": {
+          const re = safeRegex(value);
+          return re ? re.test(String(tx[field] == null ? "" : tx[field])) : false;
+        }
+        case "gt":
+          return Number(tx[field]) > Number(value);
+        case "lt":
+          return Number(tx[field]) < Number(value);
+        default:
+          return false;
+      }
+    }
+    function firstMatch(rules, tx) {
+      for (const rule of rules) {
+        if (ruleMatches(rule, tx)) return rule;
+      }
+      return null;
+    }
+    async function getUncategorizedExpenses(userId, limit) {
+      const rows = await query(
+        `SELECT id, date, description, note, category, amount, type
+       FROM transactions
+      WHERE user_id = ? AND type = 'expense'
+      ORDER BY date DESC, id DESC`,
+        [userId]
+      );
+      const uncats = rows.filter((r) => isUncategorized(r.category));
+      return limit ? uncats.slice(0, limit) : uncats;
+    }
+    async function applyToUncategorized(userId, opts = {}) {
+      const { dryRun = false, limit = null } = opts;
+      const rules = await CategoryRule.findByUserId(userId, { activeOnly: true });
+      const txs = await getUncategorizedExpenses(userId, limit);
+      const suggestions = [];
+      for (const tx of txs) {
+        const rule = firstMatch(rules, tx);
+        if (!rule) continue;
+        if (!isUncategorized(tx.category) && String(tx.category) === rule.set_category) {
+          continue;
+        }
+        suggestions.push({
+          transactionId: tx.id,
+          ruleId: rule.id,
+          description: tx.description,
+          from: tx.category == null ? null : tx.category,
+          to: rule.set_category
+        });
+      }
+      if (dryRun || suggestions.length === 0) {
+        return { updated: 0, suggestions };
+      }
+      let updated = 0;
+      await transaction(async () => {
+        for (const s of suggestions) {
+          const result = await run(
+            `UPDATE transactions
+            SET category = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND user_id = ?`,
+            [s.to, s.transactionId, userId]
+          );
+          if (result.changes > 0) updated += 1;
+        }
+      });
+      return { updated, suggestions };
+    }
+    async function noteRuleFor(userId, note) {
+      if (!note) return null;
+      const rules = (await CategoryRule.findByUserId(userId, { activeOnly: true })).filter((r) => r.match_field === "note");
+      return firstMatch(rules, { note });
+    }
+    function previewRules(rules, txs) {
+      const sorted = [...rules].filter((r) => r.is_active === void 0 || r.is_active).sort((a, b) => a.priority - b.priority || a.id - b.id);
+      const out = [];
+      for (const tx of txs) {
+        const rule = firstMatch(sorted, tx);
+        if (rule) out.push({ transactionId: tx.id, to: rule.set_category, ruleId: rule.id });
+      }
+      return out;
+    }
+    module2.exports = {
+      applyToUncategorized,
+      ruleMatches,
+      firstMatch,
+      noteRuleFor,
+      previewRules,
+      isUncategorized,
+      getUncategorizedExpenses
+    };
+  }
+});
+
 // engine/shims/node-net.js
 var require_node_net = __commonJS({
   "engine/shims/node-net.js"(exports2, module2) {
@@ -2652,6 +2924,8 @@ var require_transaction = __commonJS({
     var money = require_money();
     var { AppError } = require_error();
     var { cashflowOnly } = require_txFilter();
+    var { cleanNote } = require_txNote();
+    var rulesEngine = require_rulesEngine();
     function normalizeType(type, amount) {
       if (type) return type;
       return Number(amount) >= 0 ? "income" : "expense";
@@ -2667,20 +2941,27 @@ var require_transaction = __commonJS({
       static async create(transactionData) {
         const type = normalizeType(transactionData.type, transactionData.amount);
         const amount = signedAmount(transactionData.amount, type);
+        const note = cleanNote(transactionData.note) || null;
+        let category = transactionData.category || "Other";
+        if (note && rulesEngine.isUncategorized(category)) {
+          const rule = await rulesEngine.noteRuleFor(transactionData.userId, note);
+          if (rule) category = rule.set_category;
+        }
         return transaction(async () => {
           const result = await run(
             `INSERT INTO transactions
-         (account_id, user_id, date, description, category, amount, type, client_tx_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         (account_id, user_id, date, description, category, amount, type, client_tx_id, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               transactionData.accountId,
               transactionData.userId,
               transactionData.date,
               transactionData.description || "",
-              transactionData.category || "Other",
+              category,
               amount,
               type,
-              transactionData.clientTxId || null
+              transactionData.clientTxId || null,
+              note
             ]
           );
           await Account.updateBalance(
@@ -2688,7 +2969,7 @@ var require_transaction = __commonJS({
             transactionData.userId,
             amount
           );
-          return { id: result.id, ...transactionData, amount, type };
+          return { id: result.id, ...transactionData, category, note, amount, type };
         });
       }
       // Создание нескольких транзакций (импорт)
@@ -2820,9 +3101,9 @@ var require_transaction = __commonJS({
             params.push(maxAmount);
           }
           if (search) {
-            sql += ` AND (t.description LIKE ? OR t.category LIKE ?)`;
+            sql += ` AND (t.description LIKE ? OR t.category LIKE ? OR t.note LIKE ?)`;
             const searchTerm = `%${search}%`;
-            params.push(searchTerm, searchTerm);
+            params.push(searchTerm, searchTerm, searchTerm);
           }
           const validSortColumns = ["date", "amount", "category", "description", "created_at"];
           const validSortOrders = ["ASC", "DESC"];
@@ -2881,6 +3162,7 @@ var require_transaction = __commonJS({
           newAmount = signedAmount(hasAmount ? transactionData.amount : currentTransaction.amount, newType);
         }
         const balanceDifference = money.sub(newAmount, currentTransaction.amount);
+        const { note, category } = await this.noteAndCategory(currentTransaction, userId, transactionData);
         return transaction(async () => {
           const updateFields = [];
           const params = [];
@@ -2892,9 +3174,13 @@ var require_transaction = __commonJS({
             updateFields.push("description = ?");
             params.push(transactionData.description);
           }
-          if (transactionData.category) {
+          if (category) {
             updateFields.push("category = ?");
-            params.push(transactionData.category);
+            params.push(category);
+          }
+          if (note !== void 0) {
+            updateFields.push("note = ?");
+            params.push(note);
           }
           if (newAmount !== currentTransaction.amount) {
             updateFields.push("amount = ?");
@@ -2919,6 +3205,21 @@ var require_transaction = __commonJS({
           return result.changes > 0;
         });
       }
+      // Note of an edit (undefined = not sent) and the category to write. When the note changes
+      // and the person left the category as it was, the first active note rule that matches the
+      // new note sets the category (Amazon «Shopping» + note «household supplies» ->
+      // «Household supplies»). Runs before transaction(): rule reads must not nest in it.
+      static async noteAndCategory(current, userId, data) {
+        const note = cleanNote(data.note);
+        let category = data.category || void 0;
+        const noteChanged = note !== void 0 && (note || null) !== (current.note || null);
+        const categoryKept = !category || category === current.category;
+        if (noteChanged && note && categoryKept && !current.transfer_id && current.type !== "opening") {
+          const rule = await rulesEngine.noteRuleFor(userId, note);
+          if (rule) category = rule.set_category;
+        }
+        return { note, category };
+      }
       // Правка перевода через любую из его ног. Обе строки с этим transfer_id
       // меняются вместе: дата/описание/категория — одинаково; сумма — по модулю
       // (списание остаётся < 0, зачисление > 0), оба баланса сдвигаются на свои
@@ -2934,6 +3235,7 @@ var require_transaction = __commonJS({
             throw new AppError(400, "INVALID_AMOUNT", "Transfer amount must be positive");
           }
         }
+        const note = cleanNote(transactionData.note);
         return transaction(async () => {
           const legs = await query(
             `SELECT t.id, t.account_id, t.amount, a.currency
@@ -2959,6 +3261,10 @@ var require_transaction = __commonJS({
             if (transactionData.category) {
               updateFields.push("category = ?");
               params.push(transactionData.category);
+            }
+            if (note !== void 0) {
+              updateFields.push("note = ?");
+              params.push(note);
             }
             if (newAbs !== null) {
               const newAmount = row.amount < 0 ? -newAbs : newAbs;
@@ -5328,7 +5634,8 @@ var require_transactions = __commonJS({
           description,
           category,
           amount,
-          type
+          type,
+          note
         } = req.body;
         if (!accountId || !date || amount === void 0) {
           return res.status(400).json({
@@ -5386,7 +5693,8 @@ var require_transactions = __commonJS({
             category,
             amount,
             type: type || (amount >= 0 ? "income" : "expense"),
-            clientTxId
+            clientTxId,
+            note
           });
         } catch (err) {
           const dup = /UNIQUE constraint failed: .*client_tx_id/.test(err && err.message || "") && await findExisting();
@@ -5470,14 +5778,16 @@ var require_transactions = __commonJS({
           description,
           category,
           amount,
-          type
+          type,
+          note
         } = req.body;
         const success = await Transaction.update(req.params.id, req.user.id, {
           date,
           description,
           category,
           amount,
-          type
+          type,
+          note
         });
         if (success) {
           const updatedTransaction = await Transaction.findById(req.params.id, req.user.id);
@@ -14093,7 +14403,7 @@ var require_ledgerExport = __commonJS({
         [userId]
       );
       const transactions = await query(
-        `SELECT t.id, t.account_id, t.date, t.description, t.category, t.amount,
+        `SELECT t.id, t.account_id, t.date, t.description, t.note, t.category, t.amount,
             t.type, a.name AS account_name, a.bank_name AS account_bank,
             a.currency AS account_currency
        FROM transactions t
@@ -14180,6 +14490,7 @@ var require_ledgerExport = __commonJS({
         const narration = bcString(t.description || t.category || "Transaction");
         const mag = money.round(Math.abs(Number(t.amount) || 0));
         lines.push(`${date} * "${narration}"`);
+        if (t.note) lines.push(`  note: "${bcString(t.note)}"`);
         if (t.type === "income") {
           lines.push(`  ${asset}  ${amountStr(mag, ccy)}`);
           lines.push(`  ${catLeg}  ${amountStr(-mag, ccy)}`);
@@ -14271,7 +14582,7 @@ var require_export = __commonJS({
     router.get("/transactions/csv", async (req, res) => {
       try {
         const { startDate, endDate, accountId } = req.query;
-        let sql = `SELECT t.date, t.description, t.category, t.amount, t.type, a.name as account_name, a.currency
+        let sql = `SELECT t.date, t.description, t.category, t.amount, t.type, a.name as account_name, a.currency, t.note
       FROM transactions t LEFT JOIN accounts a ON t.account_id = a.id WHERE t.user_id = ?`;
         const params = [req.user.id];
         if (startDate) {
@@ -14288,7 +14599,7 @@ var require_export = __commonJS({
         }
         sql += " ORDER BY t.date DESC";
         const transactions = await query(sql, params);
-        const headers = ["Date", "Description", "Category", "Amount", "Type", "Account", "Currency"];
+        const headers = ["Date", "Description", "Category", "Amount", "Type", "Account", "Currency", "Note"];
         const rows = transactions.map((t) => [
           t.date,
           '"' + (t.description || "").replace(/"/g, '""') + '"',
@@ -14296,7 +14607,8 @@ var require_export = __commonJS({
           t.amount,
           t.type === "income" ? "Income" : "Expense",
           t.account_name || "",
-          t.currency || DEFAULT_CURRENCY
+          t.currency || DEFAULT_CURRENCY,
+          t.note ? '"' + String(t.note).replace(/"/g, '""') + '"' : ""
         ]);
         const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
         res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -20950,6 +21262,7 @@ var require_txTools = __commonJS({
         id: t.id,
         date: t.date,
         description: t.description,
+        note: t.note || void 0,
         category: t.category,
         type: t.type,
         amount: r2(t.amount),
@@ -20990,7 +21303,7 @@ var require_txTools = __commonJS({
       {
         name: "list_transactions",
         title: "List or search transactions",
-        description: "Transactions of this account, newest first. Filter by account, dates, type, category, amount range, or search in description and category. Amounts are signed: expenses negative, income positive, in the account currency.",
+        description: "Transactions of this account, newest first. Filter by account, dates, type, category, amount range, or search in the description, the person's own note and the category. Amounts are signed: expenses negative, income positive, in the account currency.",
         inputSchema: {
           type: "object",
           properties: {
@@ -20999,7 +21312,7 @@ var require_txTools = __commonJS({
             end_date: dateProp("To date YYYY-MM-DD (inclusive)"),
             type: { type: "string", enum: ["income", "expense", "transfer"] },
             category: { type: "string", description: "Exact category name, see list_categories" },
-            search: { type: "string", description: "Part of the description or category" },
+            search: { type: "string", description: "Part of the description, the person's note or the category" },
             min_amount: { type: "number", description: "Minimum absolute amount" },
             max_amount: { type: "number", description: "Maximum absolute amount" },
             limit: { type: "integer", minimum: 1, maximum: 200, description: "Default 50" },
@@ -21029,7 +21342,7 @@ var require_txTools = __commonJS({
           if (clip(a.category, 100)) add("t.category = ?", clip(a.category, 100));
           if (clip(a.search, 100)) {
             const q = `%${clip(a.search, 100)}%`;
-            add("(t.description LIKE ? OR t.category LIKE ?)", q, q);
+            add("(t.description LIKE ? OR t.category LIKE ? OR t.note LIKE ?)", q, q, q);
           }
           if (a.min_amount !== void 0 && a.min_amount !== null && a.min_amount !== "") add("ABS(t.amount) >= ?", Math.abs(num(a.min_amount, "min_amount")));
           if (a.max_amount !== void 0 && a.max_amount !== null && a.max_amount !== "") add("ABS(t.amount) <= ?", Math.abs(num(a.max_amount, "max_amount")));
@@ -21170,6 +21483,7 @@ var require_txTools = __commonJS({
             date: dateProp("Date YYYY-MM-DD, default today"),
             description: { type: "string", description: 'e.g. "Groceries, Metro"' },
             category: { type: "string", description: 'Category name, default "Other"' },
+            note: { type: "string", description: `The person's own note on what it was, e.g. "household supplies". With no category, the person's note rules may pick one` },
             client_tx_id: { type: "string", description: "Optional idempotency key: the same key never adds twice" }
           }
         },
@@ -21198,15 +21512,16 @@ var require_txTools = __commonJS({
             type: a.type,
             description: clip(a.description, 500) || "",
             category: clip(a.category, 100) || "Other",
-            clientTxId: key
+            clientTxId: key,
+            note: a.note === void 0 ? void 0 : clip(a.note, 500)
           });
-          return { transaction: txOut({ id: t.id, date, description: t.description, category: t.category, type: t.type, amount: t.amount, account_id: accountId, account_name: acc.name, currency: acc.currency }) };
+          return { transaction: txOut({ id: t.id, date, description: t.description, note: t.note, category: t.category, type: t.type, amount: t.amount, account_id: accountId, account_name: acc.name, currency: acc.currency }) };
         }
       },
       {
         name: "update_transaction",
         title: "Edit transaction",
-        description: "Changes the date, description, category, amount or type of one transaction. Only the fields given change. For a transfer both legs change together; its type stays.",
+        description: "Changes the date, description, note, category, amount or type of one transaction. Only the fields given change. Prefer the note for what was bought: the bank description is what duplicate detection on import compares. A new note with the category left as it was lets the person's note rules set the category. For a transfer both legs change together; its type stays.",
         inputSchema: {
           type: "object",
           required: ["transaction_id"],
@@ -21214,6 +21529,7 @@ var require_txTools = __commonJS({
             transaction_id: { type: "integer" },
             date: dateProp("New date YYYY-MM-DD"),
             description: { type: "string" },
+            note: { type: "string", description: "The person's own note; empty string clears it" },
             category: { type: "string" },
             amount: { type: "number", description: "New positive amount" },
             type: { type: "string", enum: ["income", "expense"] }
@@ -21227,6 +21543,7 @@ var require_txTools = __commonJS({
           const data = {};
           if (a.date !== void 0) data.date = optDate(a.date, "date");
           if (a.description !== void 0) data.description = clip(a.description, 500);
+          if (a.note !== void 0) data.note = a.note === null ? null : clip(a.note, 500);
           if (a.category !== void 0 && clip(a.category, 100)) data.category = clip(a.category, 100);
           if (a.amount !== void 0) {
             const n = Math.abs(num(a.amount, "amount"));
@@ -28038,256 +28355,6 @@ var require_engagement = __commonJS({
   }
 });
 
-// models/categoryRule.js
-var require_categoryRule = __commonJS({
-  "models/categoryRule.js"(exports2, module2) {
-    init_globals();
-    var { query, get, run } = require_database();
-    var MATCH_FIELDS = ["description", "category", "amount"];
-    var MATCH_OPS = ["contains", "equals", "gt", "lt", "regex"];
-    function normalizeField(field) {
-      return MATCH_FIELDS.includes(field) ? field : "description";
-    }
-    function normalizeOp(op) {
-      return MATCH_OPS.includes(op) ? op : "contains";
-    }
-    var CategoryRule = class {
-      static get MATCH_FIELDS() {
-        return MATCH_FIELDS.slice();
-      }
-      static get MATCH_OPS() {
-        return MATCH_OPS.slice();
-      }
-      // Создать правило
-      static async create(userId, data = {}) {
-        const match_field = normalizeField(data.match_field);
-        const match_op = normalizeOp(data.match_op);
-        const match_value = data.match_value == null ? "" : String(data.match_value);
-        const set_category = data.set_category == null ? "" : String(data.set_category).trim();
-        const priority = Number.isFinite(Number(data.priority)) ? parseInt(data.priority, 10) : 100;
-        const is_active = data.is_active === void 0 ? 1 : data.is_active ? 1 : 0;
-        if (!set_category) {
-          return { error: true, message: "Category is required (set_category)" };
-        }
-        if (!match_value) {
-          return { error: true, message: "Condition value is required (match_value)" };
-        }
-        const result = await run(
-          `INSERT INTO category_rules
-         (user_id, priority, match_field, match_op, match_value, set_category, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [userId, priority, match_field, match_op, match_value, set_category, is_active]
-        );
-        return this.findById(result.id, userId);
-      }
-      // Найти правило по ID (в пределах пользователя)
-      static async findById(id, userId) {
-        return get(
-          `SELECT * FROM category_rules WHERE id = ? AND user_id = ?`,
-          [id, userId]
-        );
-      }
-      // Все правила пользователя в порядке приоритета
-      static async findByUserId(userId, { activeOnly = false } = {}) {
-        let sql = `SELECT * FROM category_rules WHERE user_id = ?`;
-        if (activeOnly) sql += ` AND is_active = 1`;
-        sql += ` ORDER BY priority ASC, id ASC`;
-        return query(sql, [userId]);
-      }
-      // Обновить правило (частичное)
-      static async update(id, userId, data = {}) {
-        const current = await this.findById(id, userId);
-        if (!current) return null;
-        const fields = [];
-        const values = [];
-        if (data.priority !== void 0) {
-          const p = parseInt(data.priority, 10);
-          fields.push("priority = ?");
-          values.push(Number.isFinite(p) ? p : current.priority);
-        }
-        if (data.match_field !== void 0) {
-          fields.push("match_field = ?");
-          values.push(normalizeField(data.match_field));
-        }
-        if (data.match_op !== void 0) {
-          fields.push("match_op = ?");
-          values.push(normalizeOp(data.match_op));
-        }
-        if (data.match_value !== void 0) {
-          fields.push("match_value = ?");
-          values.push(String(data.match_value));
-        }
-        if (data.set_category !== void 0) {
-          const cat = String(data.set_category).trim();
-          if (!cat) return { error: true, message: "Category cannot be empty" };
-          fields.push("set_category = ?");
-          values.push(cat);
-        }
-        if (data.is_active !== void 0) {
-          fields.push("is_active = ?");
-          values.push(data.is_active ? 1 : 0);
-        }
-        if (fields.length === 0) return current;
-        fields.push("updated_at = CURRENT_TIMESTAMP");
-        values.push(id, userId);
-        await run(
-          `UPDATE category_rules SET ${fields.join(", ")} WHERE id = ? AND user_id = ?`,
-          values
-        );
-        return this.findById(id, userId);
-      }
-      // Удалить правило
-      static async delete(id, userId) {
-        const result = await run(
-          `DELETE FROM category_rules WHERE id = ? AND user_id = ?`,
-          [id, userId]
-        );
-        return result.changes > 0;
-      }
-    };
-    module2.exports = CategoryRule;
-  }
-});
-
-// services/rulesEngine.js
-var require_rulesEngine = __commonJS({
-  "services/rulesEngine.js"(exports2, module2) {
-    "use strict";
-    init_globals();
-    var { query, get, run, transaction } = require_database();
-    var CategoryRule = require_categoryRule();
-    var PLACEHOLDER_CATEGORIES = ["other", "uncategorized", "\u043F\u0440\u043E\u0447\u0435\u0435", "\u0431\u0435\u0437 \u043A\u0430\u0442\u0435\u0433\u043E\u0440\u0438\u0438"];
-    function isUncategorized(category) {
-      if (category == null) return true;
-      const c = String(category).trim().toLowerCase();
-      if (c === "") return true;
-      return PLACEHOLDER_CATEGORIES.includes(c);
-    }
-    function safeRegex(pattern) {
-      try {
-        return new RegExp(pattern, "i");
-      } catch (_) {
-        return null;
-      }
-    }
-    function ruleMatches(rule, tx) {
-      const field = rule.match_field;
-      const op = rule.match_op;
-      const value = rule.match_value;
-      if (field === "amount") {
-        const txAmount = Math.abs(Number(tx.amount));
-        const target = Math.abs(Number(value));
-        if (!Number.isFinite(txAmount)) return false;
-        if ((op === "gt" || op === "lt" || op === "equals") && !Number.isFinite(target)) return false;
-        switch (op) {
-          case "gt":
-            return txAmount > target;
-          case "lt":
-            return txAmount < target;
-          case "equals":
-            return txAmount === target;
-          case "contains":
-            return String(txAmount).includes(String(value));
-          case "regex": {
-            const re = safeRegex(value);
-            return re ? re.test(String(txAmount)) : false;
-          }
-          default:
-            return false;
-        }
-      }
-      const haystack = String(tx[field] == null ? "" : tx[field]).toLowerCase();
-      const needle = String(value == null ? "" : value).toLowerCase();
-      switch (op) {
-        case "contains":
-          return needle !== "" && haystack.includes(needle);
-        case "equals":
-          return haystack === needle;
-        case "regex": {
-          const re = safeRegex(value);
-          return re ? re.test(String(tx[field] == null ? "" : tx[field])) : false;
-        }
-        case "gt":
-          return Number(tx[field]) > Number(value);
-        case "lt":
-          return Number(tx[field]) < Number(value);
-        default:
-          return false;
-      }
-    }
-    function firstMatch(rules, tx) {
-      for (const rule of rules) {
-        if (ruleMatches(rule, tx)) return rule;
-      }
-      return null;
-    }
-    async function getUncategorizedExpenses(userId, limit) {
-      const rows = await query(
-        `SELECT id, date, description, category, amount, type
-       FROM transactions
-      WHERE user_id = ? AND type = 'expense'
-      ORDER BY date DESC, id DESC`,
-        [userId]
-      );
-      const uncats = rows.filter((r) => isUncategorized(r.category));
-      return limit ? uncats.slice(0, limit) : uncats;
-    }
-    async function applyToUncategorized(userId, opts = {}) {
-      const { dryRun = false, limit = null } = opts;
-      const rules = await CategoryRule.findByUserId(userId, { activeOnly: true });
-      const txs = await getUncategorizedExpenses(userId, limit);
-      const suggestions = [];
-      for (const tx of txs) {
-        const rule = firstMatch(rules, tx);
-        if (!rule) continue;
-        if (!isUncategorized(tx.category) && String(tx.category) === rule.set_category) {
-          continue;
-        }
-        suggestions.push({
-          transactionId: tx.id,
-          ruleId: rule.id,
-          description: tx.description,
-          from: tx.category == null ? null : tx.category,
-          to: rule.set_category
-        });
-      }
-      if (dryRun || suggestions.length === 0) {
-        return { updated: 0, suggestions };
-      }
-      let updated = 0;
-      await transaction(async () => {
-        for (const s of suggestions) {
-          const result = await run(
-            `UPDATE transactions
-            SET category = ?, updated_at = CURRENT_TIMESTAMP
-          WHERE id = ? AND user_id = ?`,
-            [s.to, s.transactionId, userId]
-          );
-          if (result.changes > 0) updated += 1;
-        }
-      });
-      return { updated, suggestions };
-    }
-    function previewRules(rules, txs) {
-      const sorted = [...rules].filter((r) => r.is_active === void 0 || r.is_active).sort((a, b) => a.priority - b.priority || a.id - b.id);
-      const out = [];
-      for (const tx of txs) {
-        const rule = firstMatch(sorted, tx);
-        if (rule) out.push({ transactionId: tx.id, to: rule.set_category, ruleId: rule.id });
-      }
-      return out;
-    }
-    module2.exports = {
-      applyToUncategorized,
-      ruleMatches,
-      firstMatch,
-      previewRules,
-      isUncategorized,
-      getUncategorizedExpenses
-    };
-  }
-});
-
 // routes/rules.js
 var require_rules = __commonJS({
   "routes/rules.js"(exports2, module2) {
@@ -28962,7 +29029,7 @@ var require_routes = __commonJS({
 var require_schema = __commonJS({
   "engine/schema.sql"(exports2, module2) {
     module2.exports = `-- engine/schema.sql \u2014 GENERATED by engine/build.js from db/database.js initDatabase() + migrations/.
--- Do not edit. 76 tables, 34 migrations.
+-- Do not edit. 76 tables, 35 migrations.
 CREATE TABLE IF NOT EXISTS users (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           username TEXT UNIQUE NOT NULL,
@@ -28998,7 +29065,7 @@ CREATE TABLE IF NOT EXISTS transactions (
           amount REAL NOT NULL,
           type TEXT NOT NULL,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, transfer_id TEXT, cleared BOOLEAN DEFAULT 0, client_tx_id TEXT,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, transfer_id TEXT, cleared BOOLEAN DEFAULT 0, client_tx_id TEXT, note TEXT,
           FOREIGN KEY (account_id) REFERENCES accounts (id),
           FOREIGN KEY (user_id) REFERENCES users (id)
         );
@@ -30180,6 +30247,8 @@ INSERT OR IGNORE INTO schema_migrations (name) VALUES ('034_invoice_repeat');
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('035_mcp_pdf_drops');
 ;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('036_vault_actions');
+;;
+INSERT OR IGNORE INTO schema_migrations (name) VALUES ('037_transaction_note');
 `;
   }
 });
@@ -31312,6 +31381,21 @@ var require_vault_actions = __commonJS({
   }
 });
 
+// migrations/037_transaction_note.js
+var require_transaction_note = __commonJS({
+  "migrations/037_transaction_note.js"(exports2, module2) {
+    init_globals();
+    module2.exports = {
+      name: "037_transaction_note",
+      async up(db2, { columnExists }) {
+        if (!await columnExists(db2, "transactions", "note")) {
+          await db2.run(`ALTER TABLE transactions ADD COLUMN note TEXT`);
+        }
+      }
+    };
+  }
+});
+
 // finman-virtual:migrations
 var require_migrations = __commonJS({
   "finman-virtual:migrations"(exports2, module2) {
@@ -31350,7 +31434,8 @@ var require_migrations = __commonJS({
       { file: "033_invoice_links.js", mod: require_invoice_links() },
       { file: "034_invoice_repeat.js", mod: require_invoice_repeat() },
       { file: "035_mcp_pdf_drops.js", mod: require_mcp_pdf_drops() },
-      { file: "036_vault_actions.js", mod: require_vault_actions() }
+      { file: "036_vault_actions.js", mod: require_vault_actions() },
+      { file: "037_transaction_note.js", mod: require_transaction_note() }
     ];
   }
 });

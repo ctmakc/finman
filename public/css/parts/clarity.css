@@ -54,3 +54,16 @@
 :root .modal-footer { flex-wrap: wrap; }
 :root .modal-footer .tx-modal-delete { margin-right: auto; color: var(--sd-spend); border-color: var(--sd-line-2); }
 :root .modal-footer .tx-modal-delete:hover:not(:disabled) { background: var(--sd-spend-soft); border-color: var(--sd-spend); color: var(--sd-spend); }
+
+/* 05.12 the person's own note under the bank description (migrations/037). Rows without a note
+   keep the old single span; with one, the description and the note stack in the same cell. */
+.tx-desc-stack { display: inline-flex; flex-direction: column; align-items: flex-start; text-align: left; min-width: 0; max-width: 100%; vertical-align: middle; gap: 1px; }
+.tx-desc-stack .tx-desc-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-note-text { font-size: 0.8125rem; font-weight: 400; line-height: 1.3; color: var(--fm-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-note-text .fa-pen { font-size: 0.68em; margin-right: 3px; opacity: 0.7; }
+.tx-note-hint { display: block; margin-top: 4px; font-size: 0.8rem; color: var(--fm-ink-3); line-height: 1.35; }
+@media (max-width: 640px) {
+  :root .transactions-table tr.tx-row td.tx-cell-desc .tx-desc-stack { display: flex; flex: 1 1 auto; align-items: stretch; }
+  :root .transactions-table tr.tx-row td.tx-cell-desc .tx-desc-stack > * { text-align: left; }
+  :root .transactions-table tr.tx-row td.tx-cell-desc .tx-note-text { font-size: 12.5px; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+}

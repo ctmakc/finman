@@ -4,6 +4,8 @@ const Account = require('./account');
 const money = require('../lib/money');
 const { AppError } = require('../middleware/error');
 const { cashflowOnly } = require('../lib/txFilter');
+const { cleanNote } = require('../lib/txNote');
+const rulesEngine = require('../services/rulesEngine');
 
 // Знак хранимой суммы задаётся типом (единое правило для всех писателей —
 // UI, импорт, чеки, регулярные платежи):
@@ -32,20 +34,29 @@ class Transaction {
     // Округляем сумму до копеек, знак — по типу.
     const type = normalizeType(transactionData.type, transactionData.amount);
     const amount = signedAmount(transactionData.amount, type);
+    const note = cleanNote(transactionData.note) || null;
+    // A note with no category picked: the person's note rules choose it (rule «household
+    // supplies» -> «Household supplies»). A category the person typed always wins.
+    let category = transactionData.category || 'Other';
+    if (note && rulesEngine.isUncategorized(category)) {
+      const rule = await rulesEngine.noteRuleFor(transactionData.userId, note);
+      if (rule) category = rule.set_category;
+    }
     return transaction(async () => {
       const result = await run(
         `INSERT INTO transactions
-         (account_id, user_id, date, description, category, amount, type, client_tx_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         (account_id, user_id, date, description, category, amount, type, client_tx_id, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           transactionData.accountId,
           transactionData.userId,
           transactionData.date,
           transactionData.description || '',
-          transactionData.category || 'Other',
+          category,
           amount,
           type,
-          transactionData.clientTxId || null
+          transactionData.clientTxId || null,
+          note
         ]
       );
       await Account.updateBalance(
@@ -53,7 +64,7 @@ class Transaction {
         transactionData.userId,
         amount
       );
-      return { id: result.id, ...transactionData, amount, type };
+      return { id: result.id, ...transactionData, category, note, amount, type };
     });
   }
   
@@ -211,9 +222,9 @@ class Transaction {
 
       // Поиск по описанию
       if (search) {
-        sql += ` AND (t.description LIKE ? OR t.category LIKE ?)`;
+        sql += ` AND (t.description LIKE ? OR t.category LIKE ? OR t.note LIKE ?)`;
         const searchTerm = `%${search}%`;
-        params.push(searchTerm, searchTerm);
+        params.push(searchTerm, searchTerm, searchTerm);
       }
 
       // Сортировка и пагинация
@@ -291,13 +302,15 @@ class Transaction {
       newAmount = signedAmount(hasAmount ? transactionData.amount : currentTransaction.amount, newType);
     }
     const balanceDifference = money.sub(newAmount, currentTransaction.amount);
+    const { note, category } = await this.noteAndCategory(currentTransaction, userId, transactionData);
 
     return transaction(async () => {
       const updateFields = [];
       const params = [];
       if (transactionData.date) { updateFields.push('date = ?'); params.push(transactionData.date); }
       if (transactionData.description !== undefined) { updateFields.push('description = ?'); params.push(transactionData.description); }
-      if (transactionData.category) { updateFields.push('category = ?'); params.push(transactionData.category); }
+      if (category) { updateFields.push('category = ?'); params.push(category); }
+      if (note !== undefined) { updateFields.push('note = ?'); params.push(note); }
       if (newAmount !== currentTransaction.amount) { updateFields.push('amount = ?'); params.push(newAmount); }
       if (newType !== currentTransaction.type) { updateFields.push('type = ?'); params.push(newType); }
       updateFields.push('updated_at = CURRENT_TIMESTAMP');
@@ -318,6 +331,22 @@ class Transaction {
     });
   }
 
+  // Note of an edit (undefined = not sent) and the category to write. When the note changes
+  // and the person left the category as it was, the first active note rule that matches the
+  // new note sets the category (Amazon «Shopping» + note «household supplies» ->
+  // «Household supplies»). Runs before transaction(): rule reads must not nest in it.
+  static async noteAndCategory(current, userId, data) {
+    const note = cleanNote(data.note);
+    let category = data.category || undefined;
+    const noteChanged = note !== undefined && (note || null) !== (current.note || null);
+    const categoryKept = !category || category === current.category;
+    if (noteChanged && note && categoryKept && !current.transfer_id && current.type !== 'opening') {
+      const rule = await rulesEngine.noteRuleFor(userId, note);
+      if (rule) category = rule.set_category;
+    }
+    return { note, category };
+  }
+
   // Правка перевода через любую из его ног. Обе строки с этим transfer_id
   // меняются вместе: дата/описание/категория — одинаково; сумма — по модулю
   // (списание остаётся < 0, зачисление > 0), оба баланса сдвигаются на свои
@@ -333,6 +362,7 @@ class Transaction {
         throw new AppError(400, 'INVALID_AMOUNT', 'Transfer amount must be positive');
       }
     }
+    const note = cleanNote(transactionData.note);
 
     return transaction(async () => {
       const legs = await query(
@@ -352,6 +382,7 @@ class Transaction {
         if (transactionData.date) { updateFields.push('date = ?'); params.push(transactionData.date); }
         if (transactionData.description !== undefined) { updateFields.push('description = ?'); params.push(transactionData.description); }
         if (transactionData.category) { updateFields.push('category = ?'); params.push(transactionData.category); }
+        if (note !== undefined) { updateFields.push('note = ?'); params.push(note); }
         if (newAbs !== null) {
           const newAmount = row.amount < 0 ? -newAbs : newAbs;
           const delta = money.sub(newAmount, row.amount);
