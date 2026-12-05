@@ -161,12 +161,25 @@
       var btn = host.querySelector('#fb-submit');
       btn.disabled = true;
       send({ kind: spec.kind, trigger: trigger, rating: rating, comment: comment })
-        .then(function () {
-          try { UI.closeTopModal(); } catch (e2) { /* ignore */ }
-          toast(t('fb.thanks', 'Thank you! We read every message.'));
-        })
+        .then(function () { thanksScreen(host); })
         .catch(function (e3) { err.textContent = e3.message; err.hidden = false; btn.disabled = false; });
     });
+  }
+
+  // Owner 05.12: right after a message the person sees a real thank-you in the dialog itself
+  // (the same words as the thank-you email), and the dialog stays until they close it.
+  function thanksScreen(host) {
+    var box = host && host.querySelector('.fb-dialog');
+    if (!box) { try { UI.closeTopModal(); } catch (e) { /* ignore */ } toast(t('fb.thanks', 'Thank you! We read every message.')); return; }
+    box.innerHTML =
+      '<div class="fb-done" role="status">' +
+        '<i class="fas fa-heart fb-done-ico" aria-hidden="true"></i>' +
+        '<p class="fb-done-h">' + esc(t('fb.sent.title', 'Thank you for making Finman better')) + '</p>' +
+        '<p class="fb-done-p">' + esc(t('fb.sent.text', 'We really appreciate it. The team will look at your message, and if we take it on, we will let you know.')) + '</p>' +
+        '<div class="form-actions"><button type="button" class="btn btn-primary" data-action="ui:close">' + esc(t('btn.close', 'Close')) + '</button></div>' +
+      '</div>';
+    var b = box.querySelector('.btn');
+    if (b) setTimeout(function () { b.focus(); }, 30);
   }
 
   // ------------------------------------------------- one-question survey card
@@ -395,8 +408,9 @@
           return '<tr data-id="' + it.id + '" class="st-' + esc(it.status) + (it.is_test ? ' is-test' : '') + '">' +
             '<td class="fba-when">' + fmtDate(it.created_at) + '</td>' +
             '<td class="fba-what"><span class="fb-kind k-' + esc(it.kind) + '">' + esc(KIND_LABEL[it.kind] || it.kind) + '</span><small>' + esc(it.trigger) + '</small></td>' +
-            '<td class="fba-msg">' + (it.rating ? '<span class="fba-score">' + it.rating + '/5</span> ' : '') + (it.answer ? '<span class="fb-admin-chip">' + esc(it.answer) + '</span> ' : '') + esc(it.comment || '') + (it.is_test ? ' <span class="fb-admin-chip">test</span>' : '') + '</td>' +
-            '<td class="fba-who">' + (it.user_id ? '#' + it.user_id : 'deleted') + '<small>' + esc([it.device, it.lang, it.page].filter(Boolean).join(' · ')) + '</small></td>' +
+            '<td class="fba-msg">' + (it.rating ? '<span class="fba-score">' + it.rating + '/5</span> ' : '') + (it.answer ? '<span class="fb-admin-chip">' + esc(it.answer) + '</span> ' : '') + esc(it.comment || '') + (it.is_test ? ' <span class="fb-admin-chip">test</span>' : '') +
+              (it.done_note ? '<small class="fba-done">Implemented: ' + esc(it.done_note) + (it.done_url ? ' · <a href="' + esc(it.done_url) + '" target="_blank" rel="noopener">link</a>' : '') + '</small>' : '') + '</td>' +
+            '<td class="fba-who">' + (it.user_id ? '#' + it.user_id + (it.user_email ? ' <span class="fba-email">' + esc(it.user_email) + '</span>' : '') : 'guest') + '<small>' + esc([it.device, it.lang, it.page].filter(Boolean).join(' · ')) + '</small></td>' +
             '<td><select class="form-control fba-status" aria-label="Status">' + ['new', 'seen', 'done'].map(function (st) { return '<option value="' + st + '"' + (st === it.status ? ' selected' : '') + '>' + st + '</option>'; }).join('') + '</select></td>' +
             '<td><button type="button" class="btn btn-sm btn-outline fba-del" aria-label="Delete"><i class="fas fa-trash-alt" aria-hidden="true"></i></button></td>' +
             '</tr>';
@@ -409,7 +423,19 @@
     document.getElementById('fba-list').addEventListener('change', function (e) {
       if (!e.target.classList.contains('fba-status')) return;
       var id = e.target.closest('tr').dataset.id;
-      fetchWithAuth('/api/feedback/admin/' + id, { method: 'PATCH', body: JSON.stringify({ status: e.target.value }) }).then(load);
+      var body = { status: e.target.value };
+      // «done» = implemented: one line on what was done (and a link) goes to the sender with a thank-you.
+      if (body.status === 'done') {
+        var what = window.prompt('Implemented? One line on what was done (empty = just mark done):', '');
+        if (what === null) { load(); return; }
+        if (what.trim()) {
+          body.doneNote = what.trim();
+          body.doneUrl = (window.prompt('Link to see it (https://…, optional):', 'https://app.finman.money/') || '').trim();
+        }
+      }
+      fetchWithAuth('/api/feedback/admin/' + id, { method: 'PATCH', body: JSON.stringify(body) })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok) window.alert(j.message || 'Could not save'); }); })
+        .then(load, load);
     });
     document.getElementById('fba-list').addEventListener('click', function (e) {
       var b = e.target.closest('.fba-del');
