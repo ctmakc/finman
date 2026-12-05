@@ -594,7 +594,8 @@ var require_money = __commonJS({
     function round(n) {
       const num = Number(n);
       if (!Number.isFinite(num)) return 0;
-      return Math.round((num + Number.EPSILON) * 100) / 100;
+      const sign = num < 0 || Object.is(num, -0) ? -1 : 1;
+      return sign * Math.round((Math.abs(num) + Number.EPSILON) * 100) / 100;
     }
     function add(...nums) {
       return round(nums.reduce((acc, n) => acc + Number(n || 0), 0));
@@ -1837,7 +1838,13 @@ var require_currency = __commonJS({
             https.get("https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json", (res) => {
               let data = "";
               res.on("data", (chunk) => data += chunk);
-              res.on("end", () => resolve(JSON.parse(data)));
+              res.on("end", () => {
+                try {
+                  resolve(JSON.parse(data));
+                } catch (e) {
+                  reject(e);
+                }
+              });
               res.on("error", reject);
             }).on("error", reject);
           });
@@ -2993,7 +3000,7 @@ var require_transaction = __commonJS({
               [leg.id, userId]
             );
             changes += result.changes;
-            await Account.updateBalance(leg.account_id, userId, -leg.amount);
+            if (result.changes > 0) await Account.updateBalance(leg.account_id, userId, -leg.amount);
           }
           return changes > 0;
         });
@@ -6772,7 +6779,8 @@ var require_importCommit = __commonJS({
           errors.push({ index: i, message: `Row ${i + 1}: invalid date "${r.date}"` });
           return;
         }
-        if (!Number.isFinite(amount)) {
+        const blank = r.amount === null || r.amount === void 0 || String(r.amount).trim() === "";
+        if (blank || !Number.isFinite(amount)) {
           errors.push({ index: i, message: `Row ${i + 1}: invalid amount "${r.amount}"` });
           return;
         }
@@ -9197,9 +9205,10 @@ var require_recurring = __commonJS({
     });
     router.put("/:id", authenticate, async (req, res) => {
       try {
-        const newAccountId = req.body.accountId ?? req.body.account_id;
-        if (newAccountId !== void 0 && !await Account.findById(newAccountId, req.user.id)) {
-          return res.status(404).json({ error: true, message: "Account not found" });
+        for (const newAccountId of [req.body.accountId, req.body.account_id]) {
+          if (newAccountId !== void 0 && !await Account.findById(newAccountId, req.user.id)) {
+            return res.status(404).json({ error: true, message: "Account not found" });
+          }
         }
         const success = await RecurringPayment.update(
           req.params.id,
@@ -12019,7 +12028,7 @@ var require_notifications = __commonJS({
     });
     router.get("/unread-count", async (req, res) => {
       try {
-        const count = await Notification.getUnreadCount(req.user.id);
+        const count = await Notification.countUnread(req.user.id);
         res.json({ count });
       } catch (error) {
         console.error("Error:", error);
@@ -12082,7 +12091,7 @@ var require_notifications = __commonJS({
     router.delete("/old", async (req, res) => {
       try {
         const days = parseInt(req.query.days) || 30;
-        await Notification.deleteOld(req.user.id, days);
+        await Notification.clearOld(req.user.id, days);
         res.json({ message: "Old notifications deleted" });
       } catch (error) {
         console.error("Error:", error);
@@ -15054,9 +15063,32 @@ var require_providers = __commonJS({
         const [a, b] = ip.split(".").map(Number);
         return a === 0 || a === 10 || a === 127 || a === 100 && b >= 64 && b <= 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 198 && (b === 18 || b === 19) || a >= 224;
       }
-      const v = ip.toLowerCase();
-      if (v.startsWith("::ffff:")) return privateIp(v.slice(7));
-      return v === "::" || v === "::1" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80") || v.startsWith("ff");
+      const g = v6Groups(ip);
+      if (!g) return true;
+      const v4 = (hi, lo) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+      if (g.slice(0, 5).every((x) => x === 0) && (g[5] === 0 || g[5] === 65535)) return privateIp(v4(g[6], g[7]));
+      if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 65535 && g[5] === 0) return privateIp(v4(g[6], g[7]));
+      if (g[0] === 100 && g[1] === 65435 && g.slice(2, 6).every((x) => x === 0)) return privateIp(v4(g[6], g[7]));
+      if (g[0] === 8194) return privateIp(v4(g[1], g[2]));
+      return (g[0] & 65024) === 64512 || (g[0] & 65472) === 65152 || (g[0] & 65472) === 65216 || (g[0] & 65280) === 65280;
+    }
+    function v6Groups(ip) {
+      let s = String(ip).toLowerCase().split("%")[0];
+      const dotted = s.match(/^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/);
+      if (dotted) {
+        if (!net.isIPv4(dotted[2])) return null;
+        const [a, b, c, d] = dotted[2].split(".").map(Number);
+        s = `${dotted[1]}${(a << 8 | b).toString(16)}:${(c << 8 | d).toString(16)}`;
+      }
+      const halves = s.split("::");
+      if (halves.length > 2) return null;
+      const head = halves[0] ? halves[0].split(":") : [];
+      const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+      const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
+      if (fill < 0) return null;
+      const parts = [...head, ...Array(fill).fill("0"), ...tail];
+      if (parts.length !== 8 || !parts.every((x) => /^[0-9a-f]{1,4}$/.test(x))) return null;
+      return parts.map((x) => parseInt(x, 16));
     }
     function guardedLookup(hostname, options, cb) {
       dns.lookup(hostname, { ...options, all: true }, (err, addrs) => {
@@ -15732,6 +15764,7 @@ var require_ocrService = __commonJS({
       "\u0440\u0430\u0437\u043E\u043C"
     ];
     var TOTAL_NEGATIVE = ["\u0431\u0435\u0437 \u043F\u0434\u0432", "\u0431\u0435\u0437 \u043D\u0434\u0441", "\u043F\u0434\u0432", "\u043D\u0434\u0441", "vat", "tax", "subtotal", "\u0441\u0434\u0430\u0447\u0430", "\u0440\u0435\u0448\u0442\u0430", "\u0433\u043E\u0442\u0456\u0432\u043A\u0430", "\u043D\u0430\u043B\u0438\u0447\u043D", "\u043A\u0430\u0440\u0442"];
+    var CA_TAX_RE = /\b(gst|hst|pst|qst|tps|tvq)\b/i;
     var CURRENCY_SYMBOLS = [
       { re: /грн|₴|uah/i, code: "UAH" },
       { re: /руб|₽|rub/i, code: "RUB" },
@@ -15793,7 +15826,7 @@ var require_ocrService = __commonJS({
     }
     function extractNumbers(line) {
       const out = [];
-      const re = /\d[\d\s .,]*\d|\d/g;
+      const re = /\d(?:[\d.,]|[ \u00a0\u202f](?=\d{3}(?!\d)))*\d|\d/g;
       const matches = line.match(re) || [];
       for (const m of matches) {
         const n = parseAmount(m);
@@ -15855,7 +15888,7 @@ var require_ocrService = __commonJS({
         const line = raw.trim();
         const lower = line.toLowerCase();
         if (!TOTAL_KEYWORDS.some((k) => lower.includes(k))) continue;
-        if (TOTAL_NEGATIVE.some((k) => lower.includes(k))) continue;
+        if (TOTAL_NEGATIVE.some((k) => lower.includes(k)) || CA_TAX_RE.test(lower)) continue;
         const nums = extractNumbers(line);
         if (nums.length) {
           const candidate = Math.max(...nums);
@@ -15880,7 +15913,7 @@ var require_ocrService = __commonJS({
         if (!line) continue;
         const lower = line.toLowerCase();
         if (TOTAL_KEYWORDS.some((k) => lower.includes(k))) continue;
-        if (TOTAL_NEGATIVE.some((k) => lower.includes(k))) continue;
+        if (TOTAL_NEGATIVE.some((k) => lower.includes(k)) || CA_TAX_RE.test(lower)) continue;
         const nums = extractNumbers(line);
         if (!nums.length) continue;
         const nameMatch = line.match(/^[^\d]*[A-Za-zА-Яа-яЁёІіЇїЄєҐґ][^\d]*/);
@@ -21944,7 +21977,7 @@ var require_plan = __commonJS({
     "use strict";
     init_globals();
     var BILL_WORDS = /\b(rent|mortgage|hydro|electric|utility|utilities|water|gas bill|insurance|rogers|bell|telus|fido|koodo|freedom|virgin|internet|wireless|mobile|phone|netflix|spotify|disney|apple\.com|icloud|google \*|youtube|amazon prime|prime video|crave|gym|fitness|membership|subscription|loan|lease|tuition|daycare|pad|pre-?authorized|monthly (account )?fee|account fee|plan fee)\b/i;
-    var payee = (d) => String(d || "").toLowerCase().replace(/[#*]?\d[\d\-/.]*/g, " ").replace(/[^a-z&' ]+/g, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 3).join(" ");
+    var payee = (d) => String(d || "").toLowerCase().replace(/[#*]?\d[\d\-/.]*/g, " ").replace(/[^\p{L}&' ]+/gu, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 3).join(" ");
     function days(start, end, rows) {
       const ds = rows.map((r) => r.date).filter(Boolean).sort();
       const a = start || ds[0];
@@ -21980,7 +22013,7 @@ var require_plan = __commonJS({
         const amounts = g.map((r) => -r.cents);
         const min = Math.min(...amounts);
         const max = Math.max(...amounts);
-        const steady = g.length >= 2 && max - min <= Math.max(100, Math.round(max * 0.05));
+        const steady = k !== "" && g.length >= 2 && max - min <= Math.max(100, Math.round(max * 0.05));
         if (!word && !steady) continue;
         if (!word && /uber|tim hortons|starbucks|coffee|grocery|metro|loblaws|walmart|costco|amazon|dollarama|petro|shell|esso/i.test(k)) continue;
         const monthly = scale(amounts.reduce((a, b) => a + b, 0));
@@ -26848,7 +26881,7 @@ var require_track = __commonJS({
     async function unsubscribe(req, res) {
       const id = parseInt(req.query.u, 10);
       const t = String(req.query.t || "");
-      const ok = Number.isInteger(id) && id > 0 && t.length === 32 && crypto.timingSafeEqual(import_buffer.Buffer.from(t), import_buffer.Buffer.from(unsubToken(id)));
+      const ok = Number.isInteger(id) && id > 0 && /^[0-9a-f]{32}$/.test(t) && crypto.timingSafeEqual(import_buffer.Buffer.from(t), import_buffer.Buffer.from(unsubToken(id)));
       if (!ok) return res.status(400).type("html").send('<p style="font-family:sans-serif">Link is invalid.</p>');
       try {
         await run("UPDATE users SET lifecycle_opt_out = 1 WHERE id = ?", [id]);
@@ -28144,7 +28177,8 @@ var require_rulesEngine = __commonJS({
       if (field === "amount") {
         const txAmount = Math.abs(Number(tx.amount));
         const target = Math.abs(Number(value));
-        if (!Number.isFinite(txAmount) || !Number.isFinite(target)) return false;
+        if (!Number.isFinite(txAmount)) return false;
+        if ((op === "gt" || op === "lt" || op === "equals") && !Number.isFinite(target)) return false;
         switch (op) {
           case "gt":
             return txAmount > target;
