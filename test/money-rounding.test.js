@@ -32,7 +32,7 @@ describe('lib/money round', () => {
   // +Infinity. Positive half-cents round away from zero, negative ones toward zero,
   // so an expense (stored negative) of 12.345 becomes -12.34 while the same income
   // becomes +12.35. Expected: round(-x) === -round(x).
-  test.skip('bug: round() is sign-asymmetric on half-cents (expense rounds differently from income)', () => {
+  test('round() is sign-symmetric on half-cents (expense rounds like income)', () => {
     expect(money.round(-12.345)).toBe(-12.35);
     expect(money.round(-1.005)).toBe(-1.01);
     expect(money.round(-0.125)).toBe(-0.13);

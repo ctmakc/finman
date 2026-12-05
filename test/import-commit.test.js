@@ -144,7 +144,7 @@ describe('prepareRows', () => {
   // round(-12.345) = -12.34). The same expense of 12.345 gives -12.34 when sent signed and
   // -12.35 when sent as a positive amount with type "expense", so the two forms get different
   // amounts and different fingerprints, and dedupe misses the duplicate.
-  test.skip('bug: signed and typed forms of the same half-cent expense round differently', () => {
+  test('signed and typed forms of the same half-cent expense round the same', () => {
     const { prepared } = ic.prepareRows([
       { date: '2026-03-01', amount: -12.345, description: 'x' },
       { date: '2026-03-01', amount: 12.345, type: 'expense', description: 'x' },
