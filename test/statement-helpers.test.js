@@ -229,8 +229,11 @@ describe('plan.plan30', () => {
   // description (Ukrainian / Russian statements) becomes the same empty payee "". Two
   // different shops with a similar amount then pass the "same payee twice" test and are
   // reported as one repeating bill named after the first shop.
-  test.skip('bug: different Cyrillic payees collapse into one "repeating bill"', () => {
+  test('different Cyrillic payees stay apart; an empty payee is not "the same payee"', () => {
     expect(payee('АТБ-Маркет 1234')).not.toBe(payee('Сільпо'));
+    expect(payee('Сільпо #0042 Київ')).toBe('сільпо київ');
+    expect(plan30([{ date: '2026-10-01', description: '#1234', cents: -10000 }, { date: '2026-10-15', description: '5678-90', cents: -10000 }],
+      { period_start: '2026-10-01', period_end: '2026-10-30' }).bills).toEqual([]);
     const p = plan30(
       [
         { date: '2026-10-01', description: 'АТБ-Маркет', cents: -10000 },
