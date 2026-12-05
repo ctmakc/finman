@@ -132,7 +132,7 @@ describe('detectItems', () => {
   // Bug: services/ocrService.js:44 — TOTAL_NEGATIVE excludes tax lines ('tax', 'vat', 'пдв',
   // 'ндс') but not the Canadian sales taxes GST / HST / PST / QST, although "$" defaults to
   // CAD. On a Canadian receipt the tax line becomes a purchased "item".
-  test.skip('bug: Canadian GST/HST/PST/QST tax lines are listed as receipt items', () => {
+  test('Canadian GST/HST/PST/QST tax lines are not receipt items', () => {
     const items = ocr.detectItems(['Bagel 2.49', 'Coffee 1.99', 'SUBTOTAL 4.48', 'GST 5% 0.22', 'PST 7% 0.31', 'HST 13% 0.58', 'QST 9.975% 0.45', 'TOTAL 5.01']);
     expect(items.map((i) => i.name)).toEqual(['Bagel', 'Coffee']);
   });
