@@ -67,7 +67,7 @@ describe('validRedirectUri', () => {
   // hash === '' — so "https://…/cb#" is accepted although the comment says "Never fragments"
   // and RFC 6749 §3.1.2 says the redirect URI MUST NOT include a fragment component.
   // Redirects then go to "…/cb?code=…#". Fix idea: also refuse u.includes('#').
-  test.skip('bug: empty fragment "#" in redirect_uri is accepted', () => {
+  test('an empty fragment "#" in redirect_uri is refused', () => {
     expect(oauth.validRedirectUri('https://claude.ai/cb#')).toBe(false);
     expect(oauth.validRedirectUri('http://localhost:1234/cb#')).toBe(false);
   });

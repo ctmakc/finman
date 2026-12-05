@@ -70,7 +70,7 @@ function validRedirectUri(u) {
   if (typeof u !== 'string' || u.length > 2000) return false;
   let url;
   try { url = new URL(u); } catch (_) { return false; }
-  if (url.hash) return false;
+  if (url.hash || u.includes('#')) return false; // an empty '#' leaves url.hash === ''
   if (url.protocol === 'https:') return true;
   if (url.protocol === 'http:') return ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (/^(javascript|data|file|vbscript|blob):$/i.test(url.protocol)) return false;
