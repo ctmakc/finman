@@ -7,7 +7,7 @@
 
 const BILL_WORDS = /\b(rent|mortgage|hydro|electric|utility|utilities|water|gas bill|insurance|rogers|bell|telus|fido|koodo|freedom|virgin|internet|wireless|mobile|phone|netflix|spotify|disney|apple\.com|icloud|google \*|youtube|amazon prime|prime video|crave|gym|fitness|membership|subscription|loan|lease|tuition|daycare|pad|pre-?authorized|monthly (account )?fee|account fee|plan fee)\b/i;
 
-const payee = (d) => String(d || '').toLowerCase().replace(/[#*]?\d[\d\-/.]*/g, ' ').replace(/[^a-z&' ]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' ');
+const payee = (d) => String(d || '').toLowerCase().replace(/[#*]?\d[\d\-/.]*/g, ' ').replace(/[^\p{L}&' ]+/gu, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' ');
 
 function days(start, end, rows) {
   const ds = rows.map((r) => r.date).filter(Boolean).sort();
@@ -46,7 +46,8 @@ function plan30(rows, { closing_cents: closing, period_start: ps, period_end: pe
     const amounts = g.map((r) => -r.cents);
     const min = Math.min(...amounts);
     const max = Math.max(...amounts);
-    const steady = g.length >= 2 && max - min <= Math.max(100, Math.round(max * 0.05));
+    // An empty payee (description of digits / symbols only) is no evidence of «the same payee».
+    const steady = k !== '' && g.length >= 2 && max - min <= Math.max(100, Math.round(max * 0.05));
     if (!word && !steady) continue;
     if (!word && /uber|tim hortons|starbucks|coffee|grocery|metro|loblaws|walmart|costco|amazon|dollarama|petro|shell|esso/i.test(k)) continue;
     const monthly = scale(amounts.reduce((a, b) => a + b, 0));

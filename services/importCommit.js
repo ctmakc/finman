@@ -46,7 +46,8 @@ function prepareRows(rows) {
       errors.push({ index: i, message: `Row ${i + 1}: invalid date "${r.date}"` });
       return;
     }
-    if (!Number.isFinite(amount)) {
+    const blank = r.amount === null || r.amount === undefined || String(r.amount).trim() === '';
+    if (blank || !Number.isFinite(amount)) {
       errors.push({ index: i, message: `Row ${i + 1}: invalid amount "${r.amount}"` });
       return;
     }

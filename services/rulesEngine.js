@@ -46,7 +46,9 @@ function ruleMatches(rule, tx) {
   if (field === 'amount') {
     const txAmount = Math.abs(Number(tx.amount));
     const target = Math.abs(Number(value));
-    if (!Number.isFinite(txAmount) || !Number.isFinite(target)) return false;
+    if (!Number.isFinite(txAmount)) return false;
+    // Число нужно только для сравнений; regex и contains работают с текстом шаблона.
+    if ((op === 'gt' || op === 'lt' || op === 'equals') && !Number.isFinite(target)) return false;
     switch (op) {
       case 'gt':
         return txAmount > target;
