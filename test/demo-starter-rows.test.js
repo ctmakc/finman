@@ -13,7 +13,10 @@ process.env.SESSION_SECRET = process.env.SESSION_SECRET || 'test-session-secret-
 
 const { buildDemoRows } = require('../lib/demoStarter');
 
-afterAll(() => {
+afterAll(async () => {
+  // Close the handle db/database opened at require time before removing its directory,
+  // otherwise a late SQLITE_IOERR surfaces in whichever test file runs next.
+  try { await require('../db/database').closeDatabase(); } catch (_) { /* ignore */ }
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 

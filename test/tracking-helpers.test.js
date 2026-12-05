@@ -15,7 +15,10 @@ const tracker = require('../services/tracker');
 const gm = require('../services/growthMetrics');
 const mm = require('../services/moneyMapService');
 
-afterAll(() => {
+afterAll(async () => {
+  // Close the handle db/database opened at require time before removing its directory,
+  // otherwise a late SQLITE_IOERR surfaces in whichever test file runs next.
+  try { await require('../db/database').closeDatabase(); } catch (_) { /* ignore */ }
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 
