@@ -832,6 +832,52 @@
 
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && st.engine && st.engine.dirty) syncNow().catch(() => {}); });
 
+  // ---------------------------------------------------------------- one-time jobs from the server
+  // /api/vault/meta.actions (migrations/036): the server cannot read the vault, so a fix inside the
+  // data is queued there and runs here after unlock. Done is reported only after the changed vault
+  // is on the server (the job is idempotent: if anything fails it simply runs at the next unlock).
+  // The report carries row counts only.
+  function demoCounts() {
+    const one = (sql) => { try { const r = st.engine.query(sql); return Number((r[0] && r[0].n) || 0); } catch (_) { return 0; } };
+    return {
+      demoAccounts: one('SELECT COUNT(*) AS n FROM accounts WHERE is_demo = 1'),
+      demoRows: one('SELECT COUNT(*) AS n FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE a.is_demo = 1'),
+      ownAccounts: one('SELECT COUNT(*) AS n FROM accounts WHERE is_demo = 0'),
+      ownRows: one('SELECT COUNT(*) AS n FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id WHERE a.id IS NULL OR a.is_demo = 0'),
+    };
+  }
+
+  async function runActions() {
+    const list = (st.meta && Array.isArray(st.meta.actions)) ? st.meta.actions : [];
+    for (const job of list) {
+      try {
+        if (job.action !== 'remove_demo') continue;
+        const before = demoCounts();
+        if (before.demoAccounts > 0) {
+          const op = { method: 'DELETE', url: '/api/onboarding/demo', headers: {}, body: {}, files: [] };
+          const res = await st.engine.handle(op);
+          if (res.status >= 400) throw new Error('remove_demo: HTTP ' + res.status);
+          st.pending.push(op);
+          st.engine.dirty = true;
+          await saveLocal(true);
+          await syncNow();
+          if (st.engine.dirty || st.pending.length) throw new Error('remove_demo: vault not synced yet');
+        }
+        const after = demoCounts();
+        const result = {
+          demoAccountsBefore: before.demoAccounts, demoRowsBefore: before.demoRows,
+          ownAccountsBefore: before.ownAccounts, ownRowsBefore: before.ownRows,
+          demoAccountsAfter: after.demoAccounts, demoRowsAfter: after.demoRows,
+          ownAccountsAfter: after.ownAccounts, ownRowsAfter: after.ownRows,
+        };
+        await apiJson('/api/vault/actions/' + encodeURIComponent(job.id) + '/done', { method: 'POST', json: { result } });
+        journal('demo_removed', { local: true, job: 'server' });
+      } catch (e) {
+        console.warn('Vault job', job && job.action, e && e.message);
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- fetch interception
   async function toEngineRequest(input, init) {
     const req = input instanceof Request ? input : null;
@@ -961,6 +1007,7 @@
       }
       st.mode = 'vault';
       st.loginCtx = null;
+      if (st.meta && Array.isArray(st.meta.actions) && st.meta.actions.length) await runActions();
       closeOverlay();
       st.waiting = false;
       st.readyResolve();
