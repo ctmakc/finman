@@ -111,7 +111,8 @@ router.post('/', authenticate, async (req, res) => {
       description,
       category,
       amount,
-      type
+      type,
+      note
     } = req.body;
 
     // Проверка обязательных полей
@@ -189,7 +190,8 @@ router.post('/', authenticate, async (req, res) => {
         category,
         amount,
         type: type || (amount >= 0 ? 'income' : 'expense'),
-        clientTxId
+        clientTxId,
+        note
       });
     } catch (err) {
       // Два одновременных повтора: второй упирается в уникальный индекс.
@@ -299,16 +301,18 @@ router.put('/:id', authenticate, async (req, res, next) => {
       description, 
       category, 
       amount, 
-      type 
+      type,
+      note
     } = req.body;
     
-    // Обновление транзакции
+    // Обновление транзакции (note — своя заметка; описание банка не трогаем, им живёт поиск дублей)
     const success = await Transaction.update(req.params.id, req.user.id, {
       date,
       description,
       category,
       amount,
-      type
+      type,
+      note
     });
     
     if (success) {

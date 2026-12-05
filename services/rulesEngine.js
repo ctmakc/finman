@@ -102,7 +102,7 @@ async function getUncategorizedExpenses(userId, limit) {
   // ВАЖНО: SQLite LOWER() не понижает кириллицу ('Other' != 'прочее'), поэтому
   // плейсхолдер-фильтр делаем в JS через isUncategorized() (JS toLowerCase знает кириллицу).
   const rows = await query(
-    `SELECT id, date, description, category, amount, type
+    `SELECT id, date, description, note, category, amount, type
        FROM transactions
       WHERE user_id = ? AND type = 'expense'
       ORDER BY date DESC, id DESC`,
@@ -159,6 +159,16 @@ async function applyToUncategorized(userId, opts = {}) {
   return { updated, suggestions };
 }
 
+// The first active rule on the person's own note (match_field 'note') that matches this note,
+// or null. Used when a note is written on a transaction (models/transaction.js): only note
+// rules run there, so a description rule («Amazon» -> Shopping) never undoes the note.
+async function noteRuleFor(userId, note) {
+  if (!note) return null;
+  const rules = (await CategoryRule.findByUserId(userId, { activeOnly: true }))
+    .filter((r) => r.match_field === 'note');
+  return firstMatch(rules, { note });
+}
+
 // Тест-предпросмотр: применить правила к произвольному списку транзакций
 // (без обращения к БД). Полезно для UI «предпросмотр правила».
 function previewRules(rules, txs) {
@@ -177,6 +187,7 @@ module.exports = {
   applyToUncategorized,
   ruleMatches,
   firstMatch,
+  noteRuleFor,
   previewRules,
   isUncategorized,
   getUncategorizedExpenses,

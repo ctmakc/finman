@@ -128,7 +128,7 @@ async function toBeancount(userId) {
   );
 
   const transactions = await query(
-    `SELECT t.id, t.account_id, t.date, t.description, t.category, t.amount,
+    `SELECT t.id, t.account_id, t.date, t.description, t.note, t.category, t.amount,
             t.type, a.name AS account_name, a.bank_name AS account_bank,
             a.currency AS account_currency
        FROM transactions t
@@ -243,6 +243,8 @@ async function toBeancount(userId) {
 
     // Header line: flag '*' (cleared) + narration string.
     lines.push(`${date} * "${narration}"`);
+    // The person's own note (migrations/037) as Beancount transaction metadata.
+    if (t.note) lines.push(`  note: "${bcString(t.note)}"`);
 
     if (t.type === 'income') {
       // Asset increases; Income leg is negative (credit) -> sums to zero.

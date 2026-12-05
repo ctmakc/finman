@@ -41,7 +41,7 @@ const clip = (s, n) => (s === undefined || s === null ? undefined : String(s).re
 
 function txOut(t) {
   return {
-    id: t.id, date: t.date, description: t.description, category: t.category,
+    id: t.id, date: t.date, description: t.description, note: t.note || undefined, category: t.category,
     type: t.type, amount: r2(t.amount), currency: t.currency || undefined,
     account_id: t.account_id, account: t.account_name || undefined,
     transfer: t.transfer_id ? true : undefined,
@@ -75,7 +75,7 @@ const TX_TOOLS = [
   {
     name: 'list_transactions',
     title: 'List or search transactions',
-    description: 'Transactions of this account, newest first. Filter by account, dates, type, category, amount range, or search in description and category. Amounts are signed: expenses negative, income positive, in the account currency.',
+    description: 'Transactions of this account, newest first. Filter by account, dates, type, category, amount range, or search in the description, the person\'s own note and the category. Amounts are signed: expenses negative, income positive, in the account currency.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -84,7 +84,7 @@ const TX_TOOLS = [
         end_date: dateProp('To date YYYY-MM-DD (inclusive)'),
         type: { type: 'string', enum: ['income', 'expense', 'transfer'] },
         category: { type: 'string', description: 'Exact category name, see list_categories' },
-        search: { type: 'string', description: 'Part of the description or category' },
+        search: { type: 'string', description: 'Part of the description, the person\'s note or the category' },
         min_amount: { type: 'number', description: 'Minimum absolute amount' },
         max_amount: { type: 'number', description: 'Maximum absolute amount' },
         limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Default 50' },
@@ -107,7 +107,7 @@ const TX_TOOLS = [
         add('t.type = ?', a.type);
       }
       if (clip(a.category, 100)) add('t.category = ?', clip(a.category, 100));
-      if (clip(a.search, 100)) { const q = `%${clip(a.search, 100)}%`; add('(t.description LIKE ? OR t.category LIKE ?)', q, q); }
+      if (clip(a.search, 100)) { const q = `%${clip(a.search, 100)}%`; add('(t.description LIKE ? OR t.category LIKE ? OR t.note LIKE ?)', q, q, q); }
       if (a.min_amount !== undefined && a.min_amount !== null && a.min_amount !== '') add('ABS(t.amount) >= ?', Math.abs(num(a.min_amount, 'min_amount')));
       if (a.max_amount !== undefined && a.max_amount !== null && a.max_amount !== '') add('ABS(t.amount) <= ?', Math.abs(num(a.max_amount, 'max_amount')));
       sql += ' ORDER BY t.date DESC, t.id DESC LIMIT ? OFFSET ?';
@@ -228,6 +228,7 @@ const TX_TOOLS = [
         date: dateProp('Date YYYY-MM-DD, default today'),
         description: { type: 'string', description: 'e.g. "Groceries, Metro"' },
         category: { type: 'string', description: 'Category name, default "Other"' },
+        note: { type: 'string', description: 'The person\'s own note on what it was, e.g. "household supplies". With no category, the person\'s note rules may pick one' },
         client_tx_id: { type: 'string', description: 'Optional idempotency key: the same key never adds twice' },
       },
     },
@@ -251,14 +252,15 @@ const TX_TOOLS = [
       const t = await Transaction.create({
         accountId, userId: acc.user_id, date, amount, type: a.type,
         description: clip(a.description, 500) || '', category: clip(a.category, 100) || 'Other', clientTxId: key,
+        note: a.note === undefined ? undefined : clip(a.note, 500),
       });
-      return { transaction: txOut({ id: t.id, date, description: t.description, category: t.category, type: t.type, amount: t.amount, account_id: accountId, account_name: acc.name, currency: acc.currency }) };
+      return { transaction: txOut({ id: t.id, date, description: t.description, note: t.note, category: t.category, type: t.type, amount: t.amount, account_id: accountId, account_name: acc.name, currency: acc.currency }) };
     },
   },
   {
     name: 'update_transaction',
     title: 'Edit transaction',
-    description: 'Changes the date, description, category, amount or type of one transaction. Only the fields given change. For a transfer both legs change together; its type stays.',
+    description: 'Changes the date, description, note, category, amount or type of one transaction. Only the fields given change. Prefer the note for what was bought: the bank description is what duplicate detection on import compares. A new note with the category left as it was lets the person\'s note rules set the category. For a transfer both legs change together; its type stays.',
     inputSchema: {
       type: 'object',
       required: ['transaction_id'],
@@ -266,6 +268,7 @@ const TX_TOOLS = [
         transaction_id: { type: 'integer' },
         date: dateProp('New date YYYY-MM-DD'),
         description: { type: 'string' },
+        note: { type: 'string', description: 'The person\'s own note; empty string clears it' },
         category: { type: 'string' },
         amount: { type: 'number', description: 'New positive amount' },
         type: { type: 'string', enum: ['income', 'expense'] },
@@ -279,6 +282,7 @@ const TX_TOOLS = [
       const data = {};
       if (a.date !== undefined) data.date = optDate(a.date, 'date');
       if (a.description !== undefined) data.description = clip(a.description, 500);
+      if (a.note !== undefined) data.note = a.note === null ? null : clip(a.note, 500);
       if (a.category !== undefined && clip(a.category, 100)) data.category = clip(a.category, 100);
       if (a.amount !== undefined) {
         const n = Math.abs(num(a.amount, 'amount'));
