@@ -221,6 +221,11 @@ router.delete('/:id', authenticate, async (req, res) => {
       });
     }
 
+    // A demo account goes for good with its rows (05.12): a soft delete hid the account and
+    // left its demo rows on screen with no «Remove demo data» anywhere.
+    const demo = await require('../lib/demoStarter').removeDemoAccount(account.user_id, parseInt(req.params.id, 10));
+    if (demo) return res.json({ success: true, message: 'Account deleted', demo: true, transactions: demo.transactions });
+
     const success = await Account.delete(req.params.id, account.user_id);
 
     if (success) {

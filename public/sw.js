@@ -18,7 +18,7 @@
 // precache); activate удаляет все НЕ-текущие кэши, включая старый finman-v3-api
 // с ответами API.
 
-const CACHE_VERSION = 'finman-v17'; // v17 (04.12): «Ask Finman» helper
+const CACHE_VERSION = 'finman-v18'; // v18 (05.12): hidden demo accounts count as demo; v17 (04.12): «Ask Finman» helper
 const STATIC_CACHE = CACHE_VERSION + '-static';
 
 const STATIC_ASSETS = [

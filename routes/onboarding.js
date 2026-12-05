@@ -238,8 +238,11 @@ router.get('/state', async (req, res, next) => {
   try {
     const userId = req.user.id;
     const acc = await get(
-      `SELECT COUNT(*) AS total, SUM(CASE WHEN is_demo = 1 THEN 1 ELSE 0 END) AS demo
-         FROM accounts WHERE user_id = ? AND is_active = 1`, [userId]);
+      // Demo accounts count even when hidden (is_active = 0): before 05.12 «Delete» on the
+      // Accounts page hid them and their rows stayed on screen with no «Remove demo data».
+      `SELECT SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) AS total,
+              SUM(CASE WHEN is_demo = 1 THEN 1 ELSE 0 END) AS demo
+         FROM accounts WHERE user_id = ?`, [userId]);
     const tx = await get(
       `SELECT COUNT(*) AS total,
               SUM(CASE WHEN a.is_demo = 1 THEN 1 ELSE 0 END) AS demo
@@ -256,7 +259,7 @@ router.get('/state', async (req, res, next) => {
       transactions,
       demoTransactions,
       ownTransactions: transactions - demoTransactions,
-      demo: demoAccounts > 0,
+      demo: demoAccounts > 0 || demoTransactions > 0,
       // No own data yet: the dashboard shows the start panel instead of $0.
       firstRun: transactions - demoTransactions === 0 && demoAccounts === 0,
       emailVerified: Boolean(user && user.email_verified_at),
