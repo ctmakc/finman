@@ -131,7 +131,9 @@ class Currency {
         https.get('https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json', (res) => {
           let data = '';
           res.on('data', chunk => data += chunk);
-          res.on('end', () => resolve(JSON.parse(data)));
+          // A non-JSON reply (HTML maintenance page, empty 5xx body) must reject here:
+          // a throw inside this event callback escapes every try/catch and exits the process.
+          res.on('end', () => { try { resolve(JSON.parse(data)); } catch (e) { reject(e); } });
           res.on('error', reject);
         }).on('error', reject);
       });

@@ -232,8 +232,10 @@ async function exchange(req) {
   const b = req.body || {};
   const client = await authenticateClient(req);
   if (b.grant_type === 'authorization_code') {
-    const row = await get('SELECT * FROM oauth_codes WHERE code_hash = ?', [sha(b.code || '')]);
-    if (row) await run('DELETE FROM oauth_codes WHERE code_hash = ?', [row.code_hash]); // one use, even when it fails
+    let row = await get('SELECT * FROM oauth_codes WHERE code_hash = ?', [sha(b.code || '')]);
+    // One use, even when it fails. Only the request whose DELETE removed the row may go on:
+    // two parallel exchanges of one code both read it before either delete runs.
+    if (row && (await run('DELETE FROM oauth_codes WHERE code_hash = ?', [row.code_hash])).changes !== 1) row = null;
     if (!row || row.expires_at < now() || row.client_id !== client.client_id) throw new OAuthError('invalid_grant', 'Invalid or expired authorization code');
     if (b.redirect_uri !== undefined && b.redirect_uri !== row.redirect_uri) throw new OAuthError('invalid_grant', 'redirect_uri does not match');
     if (!pkceOk(b.code_verifier, row.code_challenge)) throw new OAuthError('invalid_grant', 'PKCE verification failed');
