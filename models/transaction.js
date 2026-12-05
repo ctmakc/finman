@@ -394,7 +394,8 @@ class Transaction {
           [leg.id, userId]
         );
         changes += result.changes;
-        await Account.updateBalance(leg.account_id, userId, -leg.amount);
+        // A parallel delete of the same row already reversed its balance.
+        if (result.changes > 0) await Account.updateBalance(leg.account_id, userId, -leg.amount);
       }
       return changes > 0;
     });
