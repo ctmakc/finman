@@ -79,7 +79,44 @@ router.get('/meta', wrap(async (req, res) => {
     params: u.kdf_params ? JSON.parse(u.kdf_params) : null,
     hasPassword: methods.password,
     legacyRows: vault.sum(counts),
+    actions: await pendingActions(u.id),
   });
+}));
+
+// ---------------------------------------------------------------- one-time jobs (migrations/036)
+// The browser engine runs them right after unlock (public/js/vault/vault.js runActions) and
+// reports done once the changed vault is on the server. Only actions in KNOWN_ACTIONS are handed out.
+const KNOWN_ACTIONS = new Set(['remove_demo']);
+
+async function pendingActions(userId) {
+  const rows = await query(
+    'SELECT id, action FROM vault_actions WHERE user_id = ? AND done_at IS NULL ORDER BY id', [userId],
+  ).catch(() => []); // table missing before migration 036
+  return rows.filter((r) => KNOWN_ACTIONS.has(r.action)).map((r) => ({ id: r.id, action: r.action }));
+}
+
+// Result = small counters only (the server must not learn the content of a vault).
+function cleanResult(x) {
+  const out = {};
+  if (!x || typeof x !== 'object') return out;
+  for (const [k, v] of Object.entries(x).slice(0, 20)) {
+    if (/^[a-zA-Z_]{1,40}$/.test(k) && Number.isInteger(v) && v >= 0 && v < 1e7) out[k] = v;
+    else if (/^[a-zA-Z_]{1,40}$/.test(k) && typeof v === 'boolean') out[k] = v;
+  }
+  return out;
+}
+
+router.post('/actions/:id/done', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return bad(res, 400, 'BAD_ID', 'Bad action id');
+  const result = JSON.stringify(cleanResult(req.body && req.body.result));
+  const r = await run(
+    `UPDATE vault_actions SET done_at = CURRENT_TIMESTAMP, result = ?
+      WHERE id = ? AND user_id = ? AND done_at IS NULL`, [result, id, req.user.id],
+  );
+  if (!r.changes) return bad(res, 404, 'NOT_FOUND', 'No such pending action');
+  logger.info({ userId: req.user.id, id }, '[vault] action done');
+  return res.json({ ok: true });
 }));
 
 router.get('/blob', wrap(async (req, res) => {
