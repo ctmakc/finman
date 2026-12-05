@@ -143,7 +143,7 @@ describe('rulesEngine.ruleMatches', () => {
   // before the switch. A real regex such as "^1\d\d$" is never a number, so the `regex` case
   // for the amount field (line 59) is unreachable: an "amount regex" rule (allowed by
   // models/categoryRule MATCH_OPS) silently never matches anything.
-  test.skip('bug: amount regex rules never match (non-numeric pattern returns early)', () => {
+  test('amount regex rules match the printed absolute amount (were unreachable)', () => {
     expect(ruleMatches(rule('amount', 'regex', '^1\\d\\d$'), { amount: -150 })).toBe(true);
     expect(ruleMatches(rule('amount', 'regex', '\\.99$'), { amount: -9.99 })).toBe(true);
     expect(ruleMatches(rule('amount', 'regex', '^1\\d\\d$'), { amount: -1500 })).toBe(false);
