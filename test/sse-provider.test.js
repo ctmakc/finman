@@ -131,7 +131,7 @@ describe('readLines', () => {
   // Russian/emoji text streamed from a provider gets garbled whenever a TCP packet boundary
   // falls inside a character. Fix: use a StringDecoder (or stream.setEncoding('utf8')).
   // lib/ai/provider.js readLines(), the stream.on('data') handler.
-  test.skip('bug: a UTF-8 character split across two chunks is garbled', async () => {
+  test('a UTF-8 character split across two chunks arrives whole', async () => {
     const s = new PassThrough();
     const { lines, p } = collect(s);
     const bytes = Buffer.from('data: {"t":"Привет 👋"}\n', 'utf8');
