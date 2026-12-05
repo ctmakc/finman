@@ -130,7 +130,7 @@ describe('prepareRows', () => {
   // Number('') === Number(null) === 0. A row with a blank or null amount (POST
   // /api/bank-api/import/commit takes rows from the client) passes validation and is written
   // as a 0.00 "income" transaction instead of being rejected as "invalid amount".
-  test.skip('bug: blank or null amount is imported as a 0.00 income row instead of being rejected', () => {
+  test('blank or null amount is rejected as invalid (was imported as a 0.00 income row)', () => {
     const { prepared, errors } = ic.prepareRows([
       { date: '2026-03-01', amount: '', description: 'blank' },
       { date: '2026-03-01', amount: null, description: 'null' },
