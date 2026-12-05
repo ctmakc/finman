@@ -110,7 +110,7 @@ describe('checkBaseUrl: refused', () => {
   // ::ffff:7f00:1 reaches 127.0.0.1 (verified on loopback). Same for ::ffff:a9fe:a9fe
   // (cloud metadata 169.254.169.254) and ::ffff:c0a8:101 (192.168.1.1).
   // services/userAi/providers.js privateIp() / checkBaseUrl().
-  test.skip('bug: IPv4-mapped IPv6 literal (https://[::ffff:127.0.0.1]) passes the SSRF guard', () => {
+  test('IPv4-mapped IPv6 literal (https://[::ffff:127.0.0.1]) is refused (was an SSRF bypass)', () => {
     for (const raw of [
       'https://[::ffff:127.0.0.1]/v1',
       'https://[::ffff:7f00:1]/v1',
@@ -122,6 +122,16 @@ describe('checkBaseUrl: refused', () => {
 });
 
 describe('privateIp edge cases not covered by user-ai.test.js', () => {
+  test('IPv4 inside IPv6 is judged by the IPv4 it reaches (mapped hex, translated, NAT64, 6to4)', () => {
+    for (const ip of ['::ffff:7f00:1', '::ffff:a9fe:a9fe', '::ffff:0:7f00:1', '64:ff9b::a00:1', '2002:c0a8:101::1', '::127.0.0.1', '0:0:0:0:0:ffff:7f00:1'])
+      expect([ip, providers.privateIp(ip)]).toEqual([ip, true]);
+    for (const ip of ['::ffff:808:808', '64:ff9b::808:808', '2002:808:808::1', '2606:4700:4700::1111', '2a00:1450:4001::200e'])
+      expect([ip, providers.privateIp(ip)]).toEqual([ip, false]);
+  });
+  test('an unparseable address counts as private', () => {
+    expect(providers.privateIp('1:2:3:4:5:6:7:8:9')).toBe(true);
+    expect(providers.privateIp('zz::1')).toBe(true);
+  });
   test('IPv4-mapped dotted form is caught', () => {
     expect(providers.privateIp('::ffff:10.1.2.3')).toBe(true);
     expect(providers.privateIp('::FFFF:192.168.0.1')).toBe(true);
