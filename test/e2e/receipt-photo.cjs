@@ -192,7 +192,7 @@ d.get('SELECT (SELECT COUNT(*) FROM transactions WHERE user_id=?) tx,(SELECT COU
       console.log('server check:', out);
       const r = JSON.parse(out.split('\n').pop());
       check('server: no plaintext transactions or receipts', r.tx === 0 && r.rc === 0, out);
-      check('server: one photo, ciphertext only (FMF1, no JPEG header)', r.files.length === 1 && r.files[0].encrypted === 1 && r.files[0].head === '464D4631', out);
+      check('server: two photos (main + split), ciphertext only (FMF1, no JPEG header)', r.files.length === 2 && r.files.every((f) => f.encrypted === 1 && f.head === '464D4631'), out);
       check('server: store name not readable in the vault', !r.vaultHasWalmart, out);
     }
   } catch (e) {
