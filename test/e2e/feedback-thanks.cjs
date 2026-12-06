@@ -27,7 +27,7 @@ async function open(page) {
 }
 (async () => {
   const browser = await chromium.launch();
-  const email = process.env.EMAIL || `fb-thanks-${Date.now()}@finman-smoke.test`;
+  const email = process.env.REGISTER_EMAIL || process.env.EMAIL || `fb-thanks-${Date.now()}@finman-smoke.test`;
   let first = !process.env.EMAIL;
   const out = {};
   for (const w of [390, 1440]) {
@@ -57,7 +57,7 @@ async function open(page) {
     const body = await resp.json();
     await page.waitForSelector('.fb-done');
     await page.waitForTimeout(400);
-    out[w] = { status: resp.status(), id: body.id, from: body.from, text: (await page.locator('.fb-done').innerText()).replace(/\s+/g, ' ').trim() };
+    out[w] = { status: resp.status(), id: body.id, from: body.from, mailed: body.mailed, text: (await page.locator('.fb-done').innerText()).replace(/\s+/g, ' ').trim() };
     await page.screenshot({ path: `${OUT}/fb-thanks-${w}.png` });
     await page.screenshot({ path: `${OUT}/fb-thanks-${w}-full.png`, fullPage: true });
     await page.click('.fb-done .btn');
@@ -67,7 +67,7 @@ async function open(page) {
   }
   await browser.close();
   console.log(JSON.stringify({ email, out }, null, 1));
-  const ok = Object.values(out).every((o) => o.status === 201 && o.from === 'user' && /Thank you for making Finman better/.test(o.text) && o.closed);
+  const ok = Object.values(out).every((o) => o.status === 201 && o.from === 'user' && (!process.env.EXPECT_MAILED || o.mailed === true) && /Thank you for making Finman better/.test(o.text) && o.closed);
   console.log(ok ? 'ALL OK' : 'FAILED');
   process.exit(ok ? 0 : 1);
 })().catch((e) => { console.error(e); process.exit(1); });
