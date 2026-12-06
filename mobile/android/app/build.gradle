@@ -7,8 +7,8 @@ android {
         applicationId "money.finman.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode((System.getenv("FINMAN_VERSION_CODE") ?: "2").toInteger())
-        versionName(System.getenv("FINMAN_VERSION_NAME") ?: "1.1.0")
+        versionCode((System.getenv("FINMAN_VERSION_CODE") ?: "3").toInteger())
+        versionName(System.getenv("FINMAN_VERSION_NAME") ?: "1.1.1")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -34,8 +34,11 @@ android {
     buildTypes {
         release {
             if (signingProps['storeFile']) { signingConfig signingConfigs.upload }
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // R8: Play asked (05.12, "DEX optimisation below threshold") for shrinking + obfuscation.
+            // Capacitor and its plugins ship consumer keep rules; extras in proguard-rules.pro.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
