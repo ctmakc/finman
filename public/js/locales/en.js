@@ -1726,6 +1726,7 @@
     'fb.thanks': "Thank you! We read every message.",
     'fb.sent.title': "Thank you for making Finman better",
     'fb.sent.text': "We really appreciate it. The team will look at your message, and if we take it on, we will let you know.",
+    'fb.sent.mail': "We also sent this to your email.",
     'fb.err.rate': "Pick a score or write a few words.",
     'fb.err.text': "Write a few words so we can act on it.",
     'fb.card.aria': "Quick question",

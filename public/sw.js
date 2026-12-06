@@ -18,7 +18,7 @@
 // precache); activate удаляет все НЕ-текущие кэши, включая старый finman-v3-api
 // с ответами API.
 
-const CACHE_VERSION = 'finman-v22'; // v22 (05.12): thank-you screen after a feedback message, sender + «implemented» on /admin; v21 (05.12): the person's own note on a transaction (migrations/037); v20 (05.12): engine rebuilt with the night bughunt fixes (import rounding, empty amounts, regex rules, receipts, SSRF); v19 (05.12): server-queued vault jobs (remove_demo), own rows kept from demo accounts; v18 (05.12): hidden demo accounts count as demo; v17 (04.12): «Ask Finman» helper
+const CACHE_VERSION = 'finman-v23'; // v23 (05.12): thank-you emails after a report and after «implemented»; v22 (05.12): thank-you screen after a feedback message, sender + «implemented» on /admin; v21 (05.12): the person's own note on a transaction (migrations/037); v20 (05.12): engine rebuilt with the night bughunt fixes (import rounding, empty amounts, regex rules, receipts, SSRF); v19 (05.12): server-queued vault jobs (remove_demo), own rows kept from demo accounts; v18 (05.12): hidden demo accounts count as demo; v17 (04.12): «Ask Finman» helper
 const STATIC_CACHE = CACHE_VERSION + '-static';
 
 const STATIC_ASSETS = [

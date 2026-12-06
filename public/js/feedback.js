@@ -161,14 +161,14 @@
       var btn = host.querySelector('#fb-submit');
       btn.disabled = true;
       send({ kind: spec.kind, trigger: trigger, rating: rating, comment: comment })
-        .then(function () { thanksScreen(host); })
+        .then(function (res) { thanksScreen(host, res && res.mailed); })
         .catch(function (e3) { err.textContent = e3.message; err.hidden = false; btn.disabled = false; });
     });
   }
 
   // Owner 05.12: right after a message the person sees a real thank-you in the dialog itself
   // (the same words as the thank-you email), and the dialog stays until they close it.
-  function thanksScreen(host) {
+  function thanksScreen(host, mailed) {
     var box = host && host.querySelector('.fb-dialog');
     if (!box) { try { UI.closeTopModal(); } catch (e) { /* ignore */ } toast(t('fb.thanks', 'Thank you! We read every message.')); return; }
     box.innerHTML =
@@ -176,6 +176,7 @@
         '<i class="fas fa-heart fb-done-ico" aria-hidden="true"></i>' +
         '<p class="fb-done-h">' + esc(t('fb.sent.title', 'Thank you for making Finman better')) + '</p>' +
         '<p class="fb-done-p">' + esc(t('fb.sent.text', 'We really appreciate it. The team will look at your message, and if we take it on, we will let you know.')) + '</p>' +
+        (mailed ? '<p class="fb-done-p fb-done-mail">' + esc(t('fb.sent.mail', 'We also sent this to your email.')) + '</p>' : '') +
         '<div class="form-actions"><button type="button" class="btn btn-primary" data-action="ui:close">' + esc(t('btn.close', 'Close')) + '</button></div>' +
       '</div>';
     var b = box.querySelector('.btn');
