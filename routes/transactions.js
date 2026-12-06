@@ -10,7 +10,7 @@ const currencyService = require('../services/currencyService');
 const dates = require('../lib/dates');
 const { AccountPermission } = require('../models/permission');
 
-const { linkReceipt, receiptIdOf } = require('../lib/receiptLink');
+const { linkReceipt, receiptIdOf, releaseReceipt } = require('../lib/receiptLink');
 const router = express.Router();
 
 // Middleware для проверки аутентификации
@@ -369,12 +369,16 @@ router.put('/:id', authenticate, async (req, res, next) => {
 // Удаление транзакции
 router.delete('/:id', authenticate, async (req, res) => {
   try {
+    const before = await Transaction.findById(req.params.id, req.user.id);
     const success = await Transaction.delete(req.params.id, req.user.id);
     
     if (success) {
+      // The last transaction of a receipt takes the receipt with it; the browser then deletes the photo.
+      const fileId = before && before.receipt_id ? await releaseReceipt(req.user.id, before.receipt_id) : null;
       res.json({ 
         success: true, 
-        message: 'Transaction deleted' 
+        message: 'Transaction deleted',
+        purged_files: fileId ? [fileId] : []
       });
     } else {
       res.status(404).json({ 

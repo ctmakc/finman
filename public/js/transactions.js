@@ -348,6 +348,9 @@ async function fetchTransactions(filters = {}) {
         return false;
       }
       
+      // The last transaction of a receipt took the receipt with it: delete its photo on the server.
+      const done = await response.json().catch(() => ({}));
+      if (window.FMReceipt) { await FMReceipt.dropFiles(done && done.purged_files); FMReceipt.sweep(); }
       showNotification(t('transactions.deleted'), 'success');
       return true;
     } catch (error) {

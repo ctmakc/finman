@@ -204,3 +204,61 @@ describe('/api/vault/files for a vault account', () => {
     expect(n.n).toBe(0);
   });
 });
+
+describe('deleting frees the photo', () => {
+  const put = (id) => ctx.request.put(`/api/vault/files/${id}`).set(auth(ctx.token)).set('Content-Type', 'application/octet-stream').send(JPEG);
+  const attach = async (fileId) => (await ctx.request.post('/api/receipts/attach').set(auth(ctx.token)).send({ file_id: fileId, merchant: 'Costco', total_amount: 10 })).body.id;
+  const addTx = async (receiptId, amount = -5) => (await ctx.request.post('/api/transactions').set(auth(ctx.token)).send({ accountId: acc, type: 'expense', amount, date: '2026-12-05', description: 'Costco', receiptId })).body.id;
+
+  test('the last transaction of a receipt takes the receipt; its photo id comes back; split keeps it until the last part', async () => {
+    const fid = 'del_' + 'd'.repeat(20);
+    expect((await put(fid)).status).toBe(201);
+    const rid = await attach(fid);
+    const t1 = await addTx(rid, -3);
+    const t2 = await addTx(rid, -7);
+    const d1 = await ctx.request.delete(`/api/transactions/${t1}`).set(auth(ctx.token));
+    expect(d1.status).toBe(200);
+    expect(d1.body.purged_files).toEqual([]);
+    expect(await db.get('SELECT id FROM receipts WHERE id = ?', [rid])).toBeTruthy();
+    const d2 = await ctx.request.delete(`/api/transactions/${t2}`).set(auth(ctx.token));
+    expect(d2.body.purged_files).toEqual([fid]);
+    expect(await db.get('SELECT id FROM receipts WHERE id = ?', [rid])).toBeFalsy();
+    // the browser then deletes the photo: gone, 404
+    expect((await ctx.request.delete(`/api/vault/files/${fid}`).set(auth(ctx.token))).body.deleted).toBe(true);
+    expect((await ctx.request.get(`/api/vault/files/${fid}`).set(auth(ctx.token))).status).toBe(404);
+  });
+
+  test('a transaction without a receipt: nothing to purge', async () => {
+    const t = await addTx(undefined, -2);
+    const d = await ctx.request.delete(`/api/transactions/${t}`).set(auth(ctx.token));
+    expect(d.body.purged_files).toEqual([]);
+  });
+
+  test('deleting a receipt unlinks its transactions and returns the photo id', async () => {
+    const fid = 'del_' + 'e'.repeat(20);
+    await put(fid);
+    const rid = await attach(fid);
+    const t = await addTx(rid);
+    const d = await ctx.request.delete(`/api/receipts/${rid}`).set(auth(ctx.token));
+    expect(d.body.purged_files).toEqual([fid]);
+    const row = await db.get('SELECT receipt_id FROM transactions WHERE id = ?', [t]);
+    expect(row.receipt_id).toBeNull();
+  });
+
+  test('sweep inputs: the server lists photos with age, the vault lists the ids it still points at', async () => {
+    const fid = 'del_' + 'f'.repeat(20);
+    await put(fid);
+    const rid = await attach(fid);
+    const list = await ctx.request.get('/api/vault/files').set(auth(ctx.token));
+    expect(list.status).toBe(200);
+    const f = list.body.files.find((x) => x.id === fid);
+    expect(f).toMatchObject({ size: JPEG.length });
+    expect(f.age_s).toBeGreaterThanOrEqual(0);
+    const ids = await ctx.request.get('/api/receipts/file-ids').set(auth(ctx.token));
+    expect(ids.body.file_ids).toContain(fid);
+    expect(ids.body.file_ids).not.toContain('del_' + 'd'.repeat(20));
+    expect(require('../engine/routes').isLocal('GET', '/api/receipts/file-ids')).toBe(true);
+    expect(require('../engine/routes').isLocal('GET', '/api/vault/files')).toBe(false);
+    await ctx.request.delete(`/api/receipts/${rid}`).set(auth(ctx.token));
+  });
+});

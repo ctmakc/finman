@@ -5,13 +5,14 @@
 //                 (no vault): the plain image (JPEG / PNG / WEBP).
 //   GET    /:id   the stored bytes (application/octet-stream for ciphertext)
 //   DELETE /:id
+//   GET    /      [{ id, size, age_s }] of the person's photos (for the browser's orphan sweep)
 //
 // The server cannot open a vault account's photo: the key never leaves the browser.
 'use strict';
 
 const express = require('express');
 const passport = require('passport');
-const { get, run } = require('../db/database');
+const { get, run, query } = require('../db/database');
 
 const router = express.Router();
 router.use(passport.authenticate('jwt', { session: false }));
@@ -36,6 +37,15 @@ async function hasVault(userId) {
   const v = await get('SELECT 1 AS x FROM user_vaults WHERE user_id = ?', [userId]).catch(() => null);
   return !!v;
 }
+
+// The person's photos (ids, size, age) — the browser compares them with the vault and deletes
+// the ones nothing points at any more.
+router.get('/', wrap(async (req, res) => {
+  const rows = await query(
+    `SELECT id, size, CAST(strftime('%s', 'now') - strftime('%s', created_at) AS INTEGER) AS age_s
+       FROM user_files WHERE user_id = ? ORDER BY created_at`, [req.user.id]);
+  return res.json({ files: rows });
+}));
 
 router.put('/:id', wrap(async (req, res) => {
   const id = String(req.params.id || '');

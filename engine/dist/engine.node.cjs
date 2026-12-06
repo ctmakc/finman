@@ -6288,7 +6288,24 @@ var require_receiptLink = __commonJS({
       }
       return receiptId;
     }
-    module2.exports = { linkReceipt, receiptIdOf };
+    async function releaseReceipt(userId, receiptId) {
+      const rid = parseInt(receiptId, 10);
+      if (!Number.isInteger(rid) || rid <= 0) return null;
+      const still = await get("SELECT 1 AS x FROM transactions WHERE receipt_id = ? AND user_id = ? LIMIT 1", [rid, userId]);
+      if (still) return null;
+      const r = await get("SELECT file_id FROM receipts WHERE id = ? AND user_id = ?", [rid, userId]);
+      if (!r) return null;
+      await run("DELETE FROM receipts WHERE id = ? AND user_id = ?", [rid, userId]);
+      return r.file_id || null;
+    }
+    async function deleteReceipt(userId, receiptId) {
+      const r = await get("SELECT id, file_id FROM receipts WHERE id = ? AND user_id = ?", [receiptId, userId]);
+      if (!r) return { deleted: false, file_id: null };
+      await run("UPDATE transactions SET receipt_id = NULL WHERE receipt_id = ? AND user_id = ?", [r.id, userId]);
+      await run("DELETE FROM receipts WHERE id = ? AND user_id = ?", [r.id, userId]);
+      return { deleted: true, file_id: r.file_id || null };
+    }
+    module2.exports = { linkReceipt, receiptIdOf, releaseReceipt, deleteReceipt };
   }
 });
 
@@ -6307,7 +6324,7 @@ var require_transactions = __commonJS({
     var currencyService = require_currencyService();
     var dates = require_dates();
     var { AccountPermission } = require_permission();
-    var { linkReceipt, receiptIdOf } = require_receiptLink();
+    var { linkReceipt, receiptIdOf, releaseReceipt } = require_receiptLink();
     var router = express.Router();
     var authenticate = passport.authenticate("jwt", { session: false });
     var storage = multer.diskStorage({
@@ -6594,11 +6611,14 @@ var require_transactions = __commonJS({
     });
     router.delete("/:id", authenticate, async (req, res) => {
       try {
+        const before = await Transaction.findById(req.params.id, req.user.id);
         const success = await Transaction.delete(req.params.id, req.user.id);
         if (success) {
+          const fileId = before && before.receipt_id ? await releaseReceipt(req.user.id, before.receipt_id) : null;
           res.json({
             success: true,
-            message: "Transaction deleted"
+            message: "Transaction deleted",
+            purged_files: fileId ? [fileId] : []
           });
         } else {
           res.status(404).json({
@@ -18000,6 +18020,14 @@ var require_receipts = __commonJS({
         return res.status(500).json({ error: true, message: "Could not save the receipt" });
       }
     });
+    router.get("/file-ids", async (req, res) => {
+      try {
+        const rows = await query("SELECT file_id FROM receipts WHERE user_id = ? AND file_id IS NOT NULL", [req.user.id]);
+        res.json({ file_ids: rows.map((r) => r.file_id) });
+      } catch (error) {
+        res.status(500).json({ message: error.message });
+      }
+    });
     router.get("/", async (req, res) => {
       try {
         const { status, limit = 50 } = req.query;
@@ -18196,8 +18224,8 @@ var require_receipts = __commonJS({
     });
     router.delete("/:id", async (req, res) => {
       try {
-        await run("DELETE FROM receipts WHERE id = ? AND user_id = ?", [req.params.id, req.user.id]);
-        res.json({ message: "Receipt deleted" });
+        const r = await require_receiptLink().deleteReceipt(req.user.id, req.params.id);
+        res.json({ message: "Receipt deleted", purged_files: r.file_id ? [r.file_id] : [] });
       } catch (error) {
         res.status(500).json({ message: error.message });
       }

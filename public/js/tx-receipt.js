@@ -345,6 +345,7 @@
     }
 
     root.querySelectorAll('.fm-receipt-input').forEach((inp) => inp.addEventListener('change', () => onFile(inp)));
+    setTimeout(() => { sweep(); }, 1500);
 
     // Editing: show the attached receipt.
     if (tx && tx.receipt_id) {
@@ -413,6 +414,43 @@
     if (r) openViewer(r);
   }
 
+  // Delete receipt photos on the server (the vault already dropped the receipt). Never throws.
+  async function dropFiles(ids) {
+    const list = Array.isArray(ids) ? ids.filter((x) => typeof x === 'string' && x) : [];
+    let n = 0;
+    for (const id of list) {
+      try {
+        const res = await fetch('/api/vault/files/' + encodeURIComponent(id), { method: 'DELETE', headers: authHeader() });
+        if (res.ok) n += 1;
+      } catch (_) { /* the sweep picks it up later */ }
+    }
+    return n;
+  }
+
+  // Sweep: photos on the server that no receipt in the vault points at any more (a transaction
+  // deleted from the assistant, an account removed with its rows…). Once a session; photos younger
+  // than 6 h are left alone (a form may be saving one right now, another device may not have synced).
+  const SWEEP_GRACE_S = 6 * 3600;
+  let swept = null;
+  function sweep() {
+    if (swept) return swept;
+    swept = (async () => {
+      try {
+        if (!localStorage.getItem('token')) return 0;
+        const srv = await fetch('/api/vault/files', { headers: authHeader() });
+        if (!srv.ok) return 0;
+        const files = ((await srv.json()) || {}).files || [];
+        const old = files.filter((f) => f && f.id && Number(f.age_s) > SWEEP_GRACE_S);
+        if (!old.length) return 0;
+        const loc = await fetch('/api/receipts/file-ids', { headers: authHeader() });
+        if (!loc.ok) return 0;
+        const keep = new Set(((await loc.json()) || {}).file_ids || []);
+        return dropFiles(old.filter((f) => !keep.has(f.id)).map((f) => f.id));
+      } catch (_) { return 0; }
+    })();
+    return swept;
+  }
+
   if (!window.__fmReceiptTaps) {
     window.__fmReceiptTaps = true;
     document.addEventListener('click', (e) => {
@@ -424,5 +462,5 @@
     });
   }
 
-  window.FMReceipt = { html, mount, openViewer, openForTransaction };
+  window.FMReceipt = { html, mount, openViewer, openForTransaction, dropFiles, sweep };
 })();

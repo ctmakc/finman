@@ -124,6 +124,16 @@ router.post('/attach', async (req, res) => {
   }
 });
 
+// Photo ids the vault still points at (the browser's sweep of orphaned photos on the server).
+router.get('/file-ids', async (req, res) => {
+  try {
+    const rows = await query('SELECT file_id FROM receipts WHERE user_id = ? AND file_id IS NOT NULL', [req.user.id]);
+    res.json({ file_ids: rows.map((r) => r.file_id) });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
 // Получить все чеки
 router.get('/', async (req, res) => {
   try {
@@ -377,11 +387,12 @@ router.post('/:id/create-transaction', async (req, res) => {
   }
 });
 
-// Удалить чек
+// Удалить чек: transactions keep their rows (unlinked); the photo id comes back for the browser
+// to delete the photo on the server.
 router.delete('/:id', async (req, res) => {
   try {
-    await run('DELETE FROM receipts WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
-    res.json({ message: 'Receipt deleted' });
+    const r = await require('../lib/receiptLink').deleteReceipt(req.user.id, req.params.id);
+    res.json({ message: 'Receipt deleted', purged_files: r.file_id ? [r.file_id] : [] });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

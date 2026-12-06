@@ -11,7 +11,8 @@
 // 3. The amount is corrected (29.02 → 28.50) and saved. The API row has receipt_id and −28.50.
 // 4. The list row shows the receipt icon; a tap opens the full photo (decrypted in the browser). The card
 //    (tap on the row) shows the attached thumbnail; a tap opens the photo again.
-// 5. SERVER_CHECK: the photo is stored only as ciphertext (FMF1…, no JPEG header), no plaintext rows.
+// 5. SERVER_CHECK: the photo is stored only as ciphertext (FMF1…, no JPEG header), no plaintext rows;
+//    deleting the transaction (and the last split part) deletes the photo: API 404, no row left.
 // 6. The test user is deleted through Settings unless KEEP=1.
 'use strict';
 const { chromium } = require('playwright');
@@ -176,6 +177,45 @@ const post = (page, url, data, method = 'POST') => appApi(page, url, { method, h
     console.log('split rows:', JSON.stringify(parts.map((t) => ({ amount: t.amount, category: t.category, receipt_id: t.receipt_id, note: t.note }))));
     check('split: one transaction per category, one receipt, together −29.02', parts.length >= 2 && parts.every((p) => p.receipt_id === parts[0].receipt_id) && sum === -29.02, `${parts.length} ${sum}`);
 
+    // 4c. deleting frees the photo (owner's follow-up 05.12): Delete in the card -> the photo is gone, API 404.
+    const fileStatus = (id) => page.evaluate(async (fid) => (await fetchWithAuth('/api/vault/files/' + fid)).status, id);
+    const deleteInCard = async (id) => {
+      await page.evaluate(() => navigateTo('transactions'));
+      await page.waitForSelector(`tr[data-open-tx="${id}"]`, { timeout: 20000 });
+      await page.click(`tr[data-open-tx="${id}"] .tx-cell-date`);
+      await page.waitForSelector('#transaction-modal-delete', { timeout: 20000 });
+      const resp = page.waitForResponse((r) => /\/api\/vault\/files\//.test(r.url()) && r.request().method() === 'DELETE', { timeout: 20000 }).catch(() => null);
+      await page.click('#transaction-modal-delete');
+      await page.waitForSelector('#transaction-modal-backdrop', { state: 'detached', timeout: 30000 });
+      return resp;
+    };
+    const mainFile = rc.body.file_id;
+    const splitRc = await appApi(page, `/api/receipts/${parts[0].receipt_id}`);
+    const splitFile = splitRc.body && splitRc.body.file_id;
+    if (process.env.SERVER_CHECK && userId) {
+      const out = execSync(process.env.SERVER_CHECK, { input: `const s=require('sqlite3');const d=new s.Database('/app/data/finman.db',s.OPEN_READONLY);d.all('SELECT encrypted, substr(hex(blob),1,8) head FROM user_files WHERE user_id=?',[${Number(userId)}],(e,f)=>{console.log(JSON.stringify(f));d.close();});`, cwd: '/' }).toString().trim();
+      const f = JSON.parse(out.split('\n').pop());
+      check('server: two photos (main + split), ciphertext only (FMF1, no JPEG header)', f.length === 2 && f.every((x) => x.encrypted === 1 && x.head === '464D4631'), out);
+    }
+    check('before delete: both photos answer 200', (await fileStatus(mainFile)) === 200 && (await fileStatus(splitFile)) === 200);
+    const delResp = await deleteInCard(tx.id);
+    check('delete the transaction in its card -> DELETE of its photo sent', Boolean(delResp) && delResp.status() === 200, delResp && delResp.status());
+    const mainAfter = await fileStatus(mainFile);
+    check('photo of the deleted transaction: API 404', mainAfter === 404, mainAfter);
+    console.log('deleted transaction', tx.id, 'photo', mainFile, '->', mainAfter);
+    await deleteInCard(parts[0].id).then(() => null);
+    const splitMid = await fileStatus(splitFile);
+    check('split: one part deleted, the other still has the receipt -> photo stays (200)', splitMid === 200, splitMid);
+    await deleteInCard(parts[1].id);
+    await page.waitForTimeout(500);
+    const splitAfter = await fileStatus(splitFile);
+    check('split: last part deleted -> photo gone (404)', splitAfter === 404, splitAfter);
+    if (process.env.SERVER_CHECK && userId) {
+      const out = execSync(process.env.SERVER_CHECK, { input: `const s=require('sqlite3');const d=new s.Database('/app/data/finman.db',s.OPEN_READONLY);d.get('SELECT COUNT(*) n FROM user_files WHERE user_id=?',[${Number(userId)}],(e,r)=>{console.log(JSON.stringify({files:r.n}));d.close();});`, cwd: '/' }).toString().trim();
+      console.log('server after deletes:', out);
+      check('server: no photo rows left for this user after the deletes', JSON.parse(out.split('\n').pop()).files === 0, out);
+    }
+
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     check('no sideways scroll', sideways <= 1, sideways);
 
@@ -192,7 +232,7 @@ d.get('SELECT (SELECT COUNT(*) FROM transactions WHERE user_id=?) tx,(SELECT COU
       console.log('server check:', out);
       const r = JSON.parse(out.split('\n').pop());
       check('server: no plaintext transactions or receipts', r.tx === 0 && r.rc === 0, out);
-      check('server: two photos (main + split), ciphertext only (FMF1, no JPEG header)', r.files.length === 2 && r.files.every((f) => f.encrypted === 1 && f.head === '464D4631'), out);
+      check('server: no photos left after the deletes', r.files.length === 0, out);
       check('server: store name not readable in the vault', !r.vaultHasWalmart, out);
     }
   } catch (e) {
