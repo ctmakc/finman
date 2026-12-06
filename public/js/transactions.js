@@ -39,6 +39,14 @@ async function fetchTransactions(filters = {}) {
       if (filters.search) {
         params.append('search', filters.search);
       }
+
+      if (filters.supplier) {
+        params.append('supplier', filters.supplier);
+      }
+
+      if (filters.tag) {
+        params.append('tag', filters.tag);
+      }
       
       if (filters.page) {
         params.append('page', filters.page);
@@ -71,16 +79,54 @@ async function fetchTransactions(filters = {}) {
       // The API clamps limit to 500.
       const transactions = await fetchTransactions({ limit: TX_PAGE_LIMIT });
       
-      // Извлечение уникальных категорий
-      const categories = [...new Set(transactions.map(t => t.category))].filter(Boolean);
-      
-      return categories.sort();
+      // Извлечение уникальных категорий: верхний уровень и каждая ветка подкатегорий
+      // («Shopping», «Shopping › Household Supplies», «Shopping › Household Supplies › Towels»).
+      const set = new Set();
+      for (const tx of transactions) {
+        if (!tx.category) continue;
+        set.add(tx.category);
+        if (tx.subcategory) {
+          const parts = String(tx.subcategory).split(' › ');
+          for (let i = 1; i <= parts.length; i++) set.add([tx.category, ...parts.slice(0, i)].join(' › '));
+        }
+      }
+      return [...set].sort((a, b) => a.localeCompare(b));
     } catch (error) {
       console.error('Ошибка получения категорий:', error);
       return [];
     }
   }
   
+  // Category chip: «Shopping › Household Supplies › Towels»; on a phone it folds to the last level
+  // («Towels»), the whole path stays in the title and in the form.
+  function categoryChipHtml(category, subcategory) {
+    const parts = subcategory ? String(subcategory).split(' › ').filter(Boolean) : [];
+    const full = [category, ...parts].join(' › ');
+    if (!parts.length) return `<span class="chip tx-category-chip">${escapeHtml(category)}</span>`;
+    const mid = parts.slice(0, -1).map((p) => ` › ${escapeHtml(p)}`).join('');
+    return `<span class="chip tx-category-chip tx-category-path" title="${escapeHtml(full)}"><span class="tx-cat-top">${escapeHtml(category)}</span>${mid ? `<span class="tx-cat-mid">${mid}</span>` : ''}<span class="tx-cat-sep"> › </span><span class="tx-cat-leaf">${escapeHtml(parts[parts.length - 1])}</span></span>`;
+  }
+
+  // Suppliers and tags the person already used, for suggestions in the form and the filters.
+  async function fetchTxSuggestions() {
+    const out = { suppliers: [], tags: [] };
+    try {
+      const transactions = await fetchTransactions({ limit: TX_PAGE_LIMIT });
+      const sup = new Map();
+      for (const tx of transactions) {
+        if (tx.supplier && !sup.has(tx.supplier.toLowerCase())) sup.set(tx.supplier.toLowerCase(), tx.supplier);
+      }
+      if (window.FMMerchants) for (const m of FMMerchants.list) if (!sup.has(m.name.toLowerCase())) sup.set(m.name.toLowerCase(), m.name);
+      out.suppliers = [...sup.values()].sort((a, b) => a.localeCompare(b));
+      const res = await fetchWithAuth('/api/currency/tags');
+      if (res.ok) {
+        const tags = await res.json();
+        out.tags = (Array.isArray(tags) ? tags : []).map((t) => t.name).filter(Boolean);
+      }
+    } catch (_) { /* suggestions are optional */ }
+    return out;
+  }
+
   // Server-side page size cap for GET /api/transactions (routes/transactions.js).
   const TX_PAGE_LIMIT = 500;
 
@@ -409,10 +455,27 @@ async function fetchTransactions(filters = {}) {
             
             <div class="form-group">
               <label for="${modalId}-category" class="form-label">${t('common.category')}</label>
-              <input type="text" id="${modalId}-category" class="form-control" list="${modalId}-categories" value="${isEditing ? escapeHtml(transactionData.category) : ''}">
+              <input type="text" id="${modalId}-category" class="form-control" list="${modalId}-categories" autocomplete="off" aria-describedby="${modalId}-category-hint" value="${isEditing ? escapeHtml([transactionData.category, transactionData.subcategory].filter(Boolean).join(' › ')) : ''}">
               <datalist id="${modalId}-categories">
                 <!-- Категории будут загружены динамически -->
               </datalist>
+              <small id="${modalId}-category-hint" class="form-hint tx-field-hint">${t('transactions.field.categoryHint')}</small>
+            </div>
+
+            <div class="form-group">
+              <label for="${modalId}-supplier" class="form-label">${t('transactions.field.supplier')}</label>
+              <input type="text" id="${modalId}-supplier" class="form-control" list="${modalId}-suppliers" maxlength="80" autocomplete="off" aria-describedby="${modalId}-supplier-hint" placeholder="${escapeHtml(t('transactions.field.supplierPlaceholder'))}" value="${isEditing ? escapeHtml(transactionData.supplier || '') : ''}">
+              <datalist id="${modalId}-suppliers"></datalist>
+              <small id="${modalId}-supplier-hint" class="form-hint tx-field-hint">${t('transactions.field.supplierHint')}</small>
+            </div>
+
+            <div class="form-group">
+              <label for="${modalId}-tags-input" class="form-label">${t('transactions.field.tags')}</label>
+              <div class="tx-tags-field" id="${modalId}-tags">
+                <input type="text" id="${modalId}-tags-input" class="tx-tags-input" list="${modalId}-tag-list" maxlength="40" autocomplete="off" enterkeyhint="done" aria-describedby="${modalId}-tags-hint" placeholder="${escapeHtml(t('transactions.field.tagsPlaceholder'))}">
+              </div>
+              <datalist id="${modalId}-tag-list"></datalist>
+              <small id="${modalId}-tags-hint" class="form-hint tx-field-hint">${t('transactions.field.tagsHint')}</small>
             </div>
             
             <div class="form-group">
@@ -456,7 +519,47 @@ async function fetchTransactions(filters = {}) {
     // Загрузка категорий
     fetchCategories().then(categories => {
       const categoriesDatalist = document.getElementById(`${modalId}-categories`);
-      categoriesDatalist.innerHTML = categories.map(category => `<option value="${escapeHtml(category)}">`).join('');
+      if (categoriesDatalist) categoriesDatalist.innerHTML = categories.map(category => `<option value="${escapeHtml(category)}">`).join('');
+    });
+
+    // Tags: chips plus one input; Enter, comma or leaving the field adds what was typed.
+    const tagState = isEditing && Array.isArray(transactionData.tags) ? transactionData.tags.slice() : [];
+    const tagBox = document.getElementById(`${modalId}-tags`);
+    const tagInput = document.getElementById(`${modalId}-tags-input`);
+    const drawTags = () => {
+      tagBox.querySelectorAll('.tx-tag-chip').forEach((el) => el.remove());
+      tagState.forEach((name, i) => {
+        const chip = document.createElement('span');
+        chip.className = 'tx-tag-chip';
+        chip.innerHTML = `#${escapeHtml(name)} <button type="button" class="tx-tag-x" data-i="${i}" aria-label="${escapeHtml(t('transactions.field.tagRemove'))} ${escapeHtml(name)}">×</button>`;
+        tagBox.insertBefore(chip, tagInput);
+      });
+    };
+    const addTags = (raw) => {
+      for (const part of String(raw || '').split(',')) {
+        const name = part.replace(/#/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        if (name && !tagState.some((x) => x.toLowerCase() === name.toLowerCase()) && tagState.length < 12) tagState.push(name);
+      }
+      tagInput.value = '';
+      drawTags();
+    };
+    tagInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ',') { if (tagInput.value.trim()) { e.preventDefault(); addTags(tagInput.value); } else if (e.key === ',') e.preventDefault(); }
+      else if (e.key === 'Backspace' && !tagInput.value && tagState.length) { tagState.pop(); drawTags(); }
+    });
+    tagInput.addEventListener('input', () => { if (tagInput.value.includes(',')) addTags(tagInput.value); });
+    tagInput.addEventListener('change', () => { if (tagInput.value.trim()) addTags(tagInput.value); });
+    tagBox.addEventListener('click', (e) => {
+      const x = e.target.closest('.tx-tag-x');
+      if (x) { tagState.splice(Number(x.dataset.i), 1); drawTags(); tagInput.focus(); return; }
+      if (e.target === tagBox) tagInput.focus();
+    });
+    drawTags();
+    fetchTxSuggestions().then(({ suppliers, tags }) => {
+      const sl = document.getElementById(`${modalId}-suppliers`);
+      const tl = document.getElementById(`${modalId}-tag-list`);
+      if (sl) sl.innerHTML = suppliers.map((v) => `<option value="${escapeHtml(v)}">`).join('');
+      if (tl) tl.innerHTML = tags.map((v) => `<option value="${escapeHtml(v)}">`).join('');
     });
     
     // Функция закрытия модального окна
@@ -521,11 +624,17 @@ async function fetchTransactions(filters = {}) {
         type,
         amount,
         date: document.getElementById(`${modalId}-date`).value,
-        category: document.getElementById(`${modalId}-category`).value,
         description: document.getElementById(`${modalId}-description`).value,
         // The person's own note; the bank description above stays as imported (dedupe keys on it).
-        note: document.getElementById(`${modalId}-note`).value
+        note: document.getElementById(`${modalId}-note`).value,
+        supplier: document.getElementById(`${modalId}-supplier`).value
       };
+      // Category path «Shopping › Household Supplies › Towels»: top level + the levels under it.
+      if (tagInput.value.trim()) addTags(tagInput.value);
+      transactionFormData.tags = tagState.slice();
+      const catParts = document.getElementById(`${modalId}-category`).value.split(/\s*(?:›|>)\s*/).map((x) => x.trim()).filter(Boolean);
+      transactionFormData.category = catParts[0] || '';
+      transactionFormData.subcategory = catParts.length > 1 ? catParts.slice(1).join(' › ') : null;
       
       // The receipt photo first: it is saved (encrypted) and the transaction carries its id.
       if (receiptUi && receiptUi.busy()) {
@@ -758,6 +867,9 @@ async function fetchTransactions(filters = {}) {
       const isInflow = (isTransfer || transaction.type === 'opening') ? transaction.amount >= 0 : isIncome;
       const category = transaction.category || t('transactions.uncategorized');
       const description = transaction.description || t('transactions.noDescription');
+      // The supplier line only when it says something the description does not («AMZN Mktp» -> Amazon).
+      const squash = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const supplierLine = Boolean(transaction.supplier && !squash(transaction.description).includes(squash(transaction.supplier)));
       // Класс/иконка/цвет суммы — отдельно для переводов, чтобы показать их
       // визуально иначе, чем доходы/расходы.
       const rowClass = isTransfer ? 'tx-transfer' : (isIncome ? 'tx-income' : 'tx-expense');
@@ -770,15 +882,15 @@ async function fetchTransactions(filters = {}) {
       <tr data-transaction-id="${escapeHtml(transaction.id)}" class="tx-row ${rowClass}"${isTransfer ? ' data-transfer-id="' + escapeHtml(transaction.transfer_id || '') + '"' : ''}${(isTransfer || transaction.type === 'opening') ? '' : ` data-open-tx="${escapeHtml(transaction.id)}"`}>
         <td data-label="${t('common.date')}" class="tx-cell tx-cell-date">${escapeHtml(formatDate(transaction.date))}</td>
         <td data-label="${t('common.description')}" class="tx-cell tx-cell-desc">
-          <span class="tx-direction" aria-hidden="true"><i class="fas fa-${isTransfer ? 'exchange-alt' : 'arrow-' + arrow}"></i></span>
-          ${transaction.note
-            ? `<span class="tx-desc-stack"><span class="tx-desc-text">${escapeHtml(description)}</span><span class="tx-note-text" title="${escapeHtml(t('transactions.field.note'))}"><i class="fas fa-pen" aria-hidden="true"></i> ${escapeHtml(transaction.note)}</span></span>`
+          ${window.FMAvatar ? FMAvatar.html(transaction) : `<span class="tx-direction" aria-hidden="true"><i class="fas fa-${isTransfer ? 'exchange-alt' : 'arrow-' + arrow}"></i></span>`}
+          ${(transaction.note || (transaction.tags && transaction.tags.length) || supplierLine)
+            ? `<span class="tx-desc-stack"><span class="tx-desc-text">${escapeHtml(description)}</span>${supplierLine ? `<span class="tx-supplier-text" title="${escapeHtml(t('transactions.field.supplier'))}">${escapeHtml(transaction.supplier)}</span>` : ''}${transaction.note ? `<span class="tx-note-text" title="${escapeHtml(t('transactions.field.note'))}"><i class="fas fa-pen" aria-hidden="true"></i> ${escapeHtml(transaction.note)}</span>` : ''}${transaction.tags && transaction.tags.length ? `<span class="tx-tags">${transaction.tags.map((tg) => `<span class="tx-tag">#${escapeHtml(tg)}</span>`).join('')}</span>` : ''}</span>`
             : `<span class="tx-desc-text">${escapeHtml(description)}</span>`}
           ${isTransfer ? `<span class="chip tx-transfer-badge">${t('transactions.transfer')}</span>` : ''}
           ${transaction.receipt_id ? `<button type="button" class="tx-receipt-btn" data-receipt-open="${escapeHtml(transaction.receipt_id)}" aria-label="${escapeHtml(t('receipt.open'))}" title="${escapeHtml(t('receipt.open'))}"><i class="fas fa-receipt" aria-hidden="true"></i></button>` : ''}
         </td>
         <td data-label="${t('common.category')}" class="tx-cell tx-cell-category">
-          <span class="chip tx-category-chip">${escapeHtml(category)}</span>
+          ${categoryChipHtml(category, transaction.subcategory)}
         </td>
         <td data-label="${t('transactions.field.account')}" class="tx-cell tx-cell-account">${escapeHtml(transaction.account_name)}</td>
         <td data-label="${t('common.amount')}" class="text-right tx-cell tx-cell-amount transaction-amount ${amountClass}">
@@ -1071,6 +1183,8 @@ async function fetchTransactions(filters = {}) {
     appState.filters.category = document.getElementById('filter-category').value;
     appState.filters.type = document.getElementById('filter-type').value;
     appState.filters.search = document.getElementById('filter-search').value;
+    appState.filters.supplier = (document.getElementById('filter-supplier') || {}).value || '';
+    appState.filters.tag = ((document.getElementById('filter-tag') || {}).value || '').replace(/^#/, '');
     appState.filters.page = 1; // Сброс страницы при применении новых фильтров
     
     // Обновление страницы транзакций
@@ -1085,7 +1199,9 @@ async function fetchTransactions(filters = {}) {
     document.getElementById('filter-account').value = '';
     document.getElementById('filter-category').value = '';
     document.getElementById('filter-type').value = '';
-    document.getElementById('filter-search').value = '';
+ document.getElementById('filter-search').value = '';
+    if (document.getElementById('filter-supplier')) document.getElementById('filter-supplier').value = '';
+    if (document.getElementById('filter-tag')) document.getElementById('filter-tag').value = '';
     
     // Сброс фильтров в состоянии
     appState.filters = {
@@ -1095,6 +1211,8 @@ async function fetchTransactions(filters = {}) {
       category: null,
       type: null,
       search: '',
+      supplier: '',
+      tag: '',
       page: 1
     };
     

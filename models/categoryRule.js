@@ -6,7 +6,7 @@ const { query, get, run } = require('../db/database');
 // Допустимые значения полей (валидируются на уровне модели, чтобы
 // гарантировать целостность независимо от вызывающего кода).
 // 'note' — the person's own note on a transaction (migrations/037).
-const MATCH_FIELDS = ['description', 'note', 'category', 'amount'];
+const MATCH_FIELDS = ['description', 'note', 'supplier', 'category', 'amount'];
 const MATCH_OPS = ['contains', 'equals', 'gt', 'lt', 'regex'];
 
 function normalizeField(field) {

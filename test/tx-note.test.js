@@ -154,8 +154,8 @@ describe('transaction note', () => {
     const c = await ctx.request.get('/api/export/transactions/csv').set(auth(token));
     expect(c.status).toBe(200);
     const lines = c.text.replace(/^﻿/, '').split('\n');
-    expect(lines[0]).toBe('Date,Description,Category,Amount,Type,Account,Currency,Note');
-    expect(lines.find((l) => l.includes('AB12C3'))).toMatch(/,"household supplies for mom"$/);
+    expect(lines[0]).toBe('Date,Description,Category,Amount,Type,Account,Currency,Note,Subcategory,Supplier,Tags');
+    expect(lines.find((l) => l.includes('AB12C3'))).toMatch(/,"household supplies for mom",/);
 
     const j = await ctx.request.get('/api/export/full/json').set(auth(token));
     expect(j.body.transactions.find((t) => t.id === txId).note).toBe('household supplies for mom');

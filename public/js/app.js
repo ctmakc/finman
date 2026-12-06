@@ -1362,10 +1362,11 @@ async function renderDashboard() {
 
   const rowsTx = recentTransactions.length > 0
     ? `<ul class="sd-rows">${recentTransactions.map((tx) => `
-        <li class="sd-row"${tx.type === 'transfer' || tx.type === 'opening' ? '' : ` data-open-tx="${escapeHtmlShell(tx.id)}" tabindex="0"`}>
+        <li class="sd-row${window.FMAvatar ? ' sd-row-av' : ''}"${tx.type === 'transfer' || tx.type === 'opening' ? '' : ` data-open-tx="${escapeHtmlShell(tx.id)}" tabindex="0"`}>
+          ${window.FMAvatar ? FMAvatar.html(tx) : ''}
           <span class="sd-row-main">${escapeHtmlShell(tx.description || tx.category || 'Transaction')}</span>
           <span class="sd-row-amt ${tx.type === 'income' ? 'in' : 'out'}">${escapeHtmlShell(fmFormatCurrency(tx.amount, typeof transactionCurrency === 'function' ? transactionCurrency(tx) : tx.currency))}</span>
-          <span class="sd-row-sub">${escapeHtmlShell(formatDate(tx.date))}${tx.category ? ' · ' + escapeHtmlShell(tx.category) : ''}</span>
+          <span class="sd-row-sub">${escapeHtmlShell(formatDate(tx.date))}${tx.category ? ' · ' + escapeHtmlShell(tx.subcategory ? tx.category + ' › ' + String(tx.subcategory).split(' › ').pop() : tx.category) : ''}</span>
         </li>`).join('')}</ul>`
     : transactionsHtml;
   const rowsAcc = appState.accounts.length
@@ -1609,7 +1610,19 @@ async function renderTransactionsPage() {
   const transactions = await fetchTransactions(appState.filters);
   const categories = await fetchCategories();
   const f = appState.filters || {};
-  const filtered = Boolean(f.startDate || f.endDate || f.accountId || f.category || f.type || f.search);
+  const filtered = Boolean(f.startDate || f.endDate || f.accountId || f.category || f.type || f.search || f.supplier || f.tag);
+  const sugg = typeof fetchTxSuggestions === 'function' ? await fetchTxSuggestions() : { suppliers: [], tags: [] };
+  // Supplier / tag filter: the total of what is shown (one line per currency).
+  let filterTotal = '';
+  if (f.supplier || f.tag) {
+    const byCur = new Map();
+    for (const tx of transactions) {
+      if (tx.type !== 'expense' && tx.type !== 'income') continue;
+      const cur = typeof transactionCurrency === 'function' ? transactionCurrency(tx) : tx.currency;
+      byCur.set(cur, (byCur.get(cur) || 0) + Number(tx.amount || 0));
+    }
+    filterTotal = [...byCur.entries()].map(([cur, v]) => fmFormatCurrency(Math.round(v * 100) / 100, cur)).join(' · ');
+  }
   // Opened from an account (a tap on its row or «Details»): say which one, one tap back to all.
   const onlyAccount = f.accountId ? (appState.accounts || []).find((a) => String(a.id) === String(f.accountId)) : null;
 
@@ -1679,7 +1692,21 @@ async function renderTransactionsPage() {
 
           <div class="form-group">
             <label for="filter-search" class="form-label">Search</label>
-            <input type="text" id="filter-search" class="form-control" placeholder="Description, note or category" value="${escapeHtmlShell(appState.filters.search || '')}">
+            <input type="text" id="filter-search" class="form-control" placeholder="Description, supplier, note, tag or category" value="${escapeHtmlShell(appState.filters.search || '')}">
+          </div>
+        </div>
+
+        <div class="filters-row">
+          <div class="form-group">
+            <label for="filter-supplier" class="form-label">Supplier</label>
+            <input type="text" id="filter-supplier" class="form-control" list="filter-supplier-list" autocomplete="off" placeholder="All suppliers" value="${escapeHtmlShell(appState.filters.supplier || '')}">
+            <datalist id="filter-supplier-list">${sugg.suppliers.map((v) => `<option value="${escapeHtmlShell(v)}">`).join('')}</datalist>
+          </div>
+
+          <div class="form-group">
+            <label for="filter-tag" class="form-label">Tag</label>
+            <input type="text" id="filter-tag" class="form-control" list="filter-tag-list" autocomplete="off" placeholder="All tags" value="${escapeHtmlShell(appState.filters.tag || '')}">
+            <datalist id="filter-tag-list">${sugg.tags.map((v) => `<option value="${escapeHtmlShell(v)}">`).join('')}</datalist>
           </div>
         </div>
 
@@ -1694,6 +1721,7 @@ async function renderTransactionsPage() {
       <div class="transactions-header">
         <div class="transactions-summary">
           <span>Transactions found: <strong id="transactions-count">${transactions.length}</strong></span>
+          ${filterTotal ? `<span class="tx-filter-total">${escapeHtmlShell(f.tag ? '#' + f.tag : f.supplier)} · total <strong id="transactions-filter-total">${escapeHtmlShell(filterTotal)}</strong></span>` : ''}
         </div>
         <div class="transactions-actions">
           <button id="import-transactions-btn" class="btn btn-sm btn-outline">

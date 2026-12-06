@@ -18,6 +18,7 @@ const RulesModule = {
   FIELDS: [
     { value: 'description', key: 'common.description' },
     { value: 'note', key: 'transactions.field.note' },
+    { value: 'supplier', key: 'transactions.field.supplier' },
     { value: 'category', key: 'common.category' },
     { value: 'amount', key: 'common.amount' },
   ],

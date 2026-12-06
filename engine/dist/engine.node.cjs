@@ -1650,7 +1650,7 @@ var require_categoryRule = __commonJS({
   "models/categoryRule.js"(exports2, module2) {
     init_globals();
     var { query, get, run } = require_database();
-    var MATCH_FIELDS = ["description", "note", "category", "amount"];
+    var MATCH_FIELDS = ["description", "note", "supplier", "category", "amount"];
     var MATCH_OPS = ["contains", "equals", "gt", "lt", "regex"];
     function normalizeField(field) {
       return MATCH_FIELDS.includes(field) ? field : "description";
@@ -1756,6 +1756,384 @@ var require_categoryRule = __commonJS({
   }
 });
 
+// lib/categoryPath.js
+var require_categoryPath = __commonJS({
+  "lib/categoryPath.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var SEP = " \u203A ";
+    var PART_MAX = 60;
+    var SPLIT_RE = /\s*(?:›|>)\s*/;
+    function cleanPart(s) {
+      return String(s).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, PART_MAX);
+    }
+    function splitPath(input) {
+      if (input === void 0 || input === null) return { category: null, subcategory: null };
+      const parts = String(input).split(SPLIT_RE).map(cleanPart).filter(Boolean).slice(0, 6);
+      if (!parts.length) return { category: null, subcategory: null };
+      return { category: parts[0], subcategory: parts.length > 1 ? parts.slice(1).join(SEP) : null };
+    }
+    function cleanSubcategory(v) {
+      if (v === void 0) return void 0;
+      if (v === null) return null;
+      const parts = String(v).split(SPLIT_RE).map(cleanPart).filter(Boolean).slice(0, 5);
+      return parts.length ? parts.join(SEP) : null;
+    }
+    function joinPath(category, subcategory) {
+      if (!category) return subcategory || "";
+      return subcategory ? `${category}${SEP}${subcategory}` : String(category);
+    }
+    function hasPath(input) {
+      return typeof input === "string" && SPLIT_RE.test(input);
+    }
+    module2.exports = { SEP, splitPath, cleanSubcategory, joinPath, hasPath };
+  }
+});
+
+// lib/merchants.js
+var require_merchants = __commonJS({
+  "lib/merchants.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var M = (key, name, domain, color, match) => ({ key, name, domain, color, match });
+    var MERCHANTS = [
+      // money transfers first: an e-transfer description carries a person's name («… TO MIKE ROGERS»)
+      M("interac", "Interac", "interac.ca", "#FFB800", ["INTERAC E-TRANSFER", "INTERAC ETRNSFR", "INTERAC E-TRF", "E-TRANSFER", "ETRANSFER", "E-TFR", "E TRANSFER", "INTERAC TRANSFER", "VIREMENT INTERAC"]),
+      // telecom
+      M("rogers", "Rogers", "rogers.com", "#DA291C", ["ROGERS", "ROGERS WIRELESS", "ROGERS COMMUNICATIONS", "ROGERS.COM", "ROGERS CABLE", "ROGERS BANK"]),
+      M("bell", "Bell", "bell.ca", "#00549A", ["BELL CANADA", "BELL MOBILITY", "BELL MTS", "BELL ALIANT", "BELL INTERNET", "BELL TV", "BELL FIBE", "BELL.CA"]),
+      M("telus", "Telus", "telus.com", "#4B286D", ["TELUS", "TELUS MOBILITY", "TELUS COMMUNICATIONS"]),
+      M("fido", "Fido", "fido.ca", "#FFD100", ["FIDO", "FIDO MOBILE", "FIDO SOLUTIONS", "FIDO.CA"]),
+      M("koodo", "Koodo", "koodomobile.com", "#00B2A9", ["KOODO", "KOODO MOBILE"]),
+      M("freedommobile", "Freedom Mobile", "freedommobile.ca", "#E35205", ["FREEDOM MOBILE", "FREEDOMMOBILE", "SHAW FREEDOM"]),
+      M("virginplus", "Virgin Plus", "virginplus.ca", "#E10A0A", ["VIRGIN PLUS", "VIRGINPLUS", "VIRGIN MOBILE", "VIRGIN MOBILE CANADA"]),
+      M("videotron", "Videotron", "videotron.com", "#FFD200", ["VIDEOTRON", "VID\xC9OTRON"]),
+      M("shaw", "Shaw", "shaw.ca", "#0097D7", ["SHAW CABLE", "SHAW COMMUNICATIONS", "SHAW DIRECT", "SHAW.CA", "SHAW CABLESYSTEMS"]),
+      M("chatr", "Chatr", "chatrwireless.com", "#E5007D", ["CHATR", "CHATR WIRELESS"]),
+      M("publicmobile", "Public Mobile", "publicmobile.ca", "#1D4E89", ["PUBLIC MOBILE", "PUBLICMOBILE"]),
+      M("luckymobile", "Lucky Mobile", "luckymobile.ca", "#FFDD00", ["LUCKY MOBILE", "LUCKYMOBILE"]),
+      M("eastlink", "Eastlink", "eastlink.ca", "#00A0DF", ["EASTLINK"]),
+      M("cogeco", "Cogeco", "cogeco.ca", "#0067B1", ["COGECO"]),
+      M("starlink", "Starlink", "starlink.com", "#000000", ["STARLINK"]),
+      M("tmobile", "T-Mobile", "t-mobile.com", "#E20074", ["T-MOBILE", "TMOBILE", "T MOBILE", "METRO BY T-MOBILE"]),
+      M("verizon", "Verizon", "verizon.com", "#CD040B", ["VERIZON", "VERIZON WIRELESS", "VZWRLSS"]),
+      M("att", "AT&T", "att.com", "#00A8E0", ["AT&T", "AT & T", "ATT BILL", "ATT PAYMENT", "AT&T MOBILITY"]),
+      M("xfinity", "Xfinity", "xfinity.com", "#000000", ["XFINITY", "COMCAST"]),
+      M("vodafone", "Vodafone", "vodafone.com", "#E60000", ["VODAFONE"]),
+      // groceries
+      M("farmboy", "Farm Boy", "farmboy.ca", "#00703C", ["FARM BOY", "FARMBOY"]),
+      M("loblaws", "Loblaws", "loblaws.ca", "#F15A22", ["LOBLAWS", "LOBLAW"]),
+      M("superstore", "Real Canadian Superstore", "realcanadiansuperstore.ca", "#E31837", ["REAL CANADIAN SUPERSTORE", "REAL CDN SUPERSTORE", "RCSS", "ATLANTIC SUPERSTORE", "SUPERSTORE"]),
+      M("nofrills", "No Frills", "nofrills.ca", "#FFE600", ["NO FRILLS", "NOFRILLS"]),
+      M("metro", "Metro", "metro.ca", "#E2001A", ["METRO", "METRO INC", "METRO ONTARIO", "METRO PLUS", "METRO.CA", "METRO EPICERIE"]),
+      M("sobeys", "Sobeys", "sobeys.com", "#007A3D", ["SOBEYS", "SOBEY"]),
+      M("foodbasics", "Food Basics", "foodbasics.ca", "#FFCB05", ["FOOD BASICS", "FOODBASICS"]),
+      M("freshco", "FreshCo", "freshco.com", "#7AB800", ["FRESHCO", "FRESH CO"]),
+      M("gianttiger", "Giant Tiger", "gianttiger.com", "#E21C2A", ["GIANT TIGER", "GIANTTIGER"]),
+      M("instacart", "Instacart", "instacart.ca", "#43B02A", ["INSTACART"]),
+      M("wholefoods", "Whole Foods", "wholefoodsmarket.com", "#00674B", ["WHOLE FOODS", "WHOLEFOODS", "WHOLEFDS", "WHOLE FOODS MARKET"]),
+      M("traderjoes", "Trader Joe's", "traderjoes.com", "#C8102E", ["TRADER JOE'S", "TRADER JOES", "TRADER JOE"]),
+      M("kroger", "Kroger", "kroger.com", "#134E9C", ["KROGER"]),
+      M("tesco", "Tesco", "tesco.com", "#00539F", ["TESCO", "TESCO STORES"]),
+      M("sainsburys", "Sainsbury's", "sainsburys.co.uk", "#F06C00", ["SAINSBURY'S", "SAINSBURYS", "SAINSBURY"]),
+      M("aldi", "Aldi", "aldi.us", "#00005F", ["ALDI", "ALDI SUED", "ALDI S\xDCD", "ALDI NORD"]),
+      M("lidl", "Lidl", "lidl.com", "#0050AA", ["LIDL"]),
+      M("carrefour", "Carrefour", "carrefour.fr", "#004E9F", ["CARREFOUR"]),
+      M("rewe", "Rewe", "rewe.de", "#CC071E", ["REWE", "REWE MARKT"]),
+      M("edeka", "Edeka", "edeka.de", "#005CA9", ["EDEKA"]),
+      // big box, home, hardware
+      M("walmart", "Walmart", "walmart.ca", "#0071CE", ["WALMART", "WAL-MART", "WAL MART", "WM SUPERCENTER", "WALMART.CA", "WALMART.COM"]),
+      M("costco", "Costco", "costco.ca", "#E31837", ["COSTCO", "COSTCO WHOLESALE", "COSTCO GAS", "COSTCO.CA"]),
+      M("canadiantire", "Canadian Tire", "canadiantire.ca", "#D52B1E", ["CANADIAN TIRE", "CDN TIRE", "CANADIAN TIRE GAS", "CANADIANTIRE"]),
+      M("homedepot", "Home Depot", "homedepot.ca", "#F96302", ["HOME DEPOT", "HOMEDEPOT", "THE HOME DEPOT"]),
+      M("lowes", "Lowe's", "lowes.com", "#004990", ["LOWE'S", "LOWES", "LOWES.CA", "LOWES.COM"]),
+      M("rona", "RONA", "rona.ca", "#003DA5", ["RONA", "RONA INC", "RONA.CA", "RONA+"]),
+      M("ikea", "IKEA", "ikea.com", "#0058A3", ["IKEA"]),
+      M("bestbuy", "Best Buy", "bestbuy.ca", "#0046BE", ["BEST BUY", "BESTBUY", "BESTBUY.CA"]),
+      M("staples", "Staples", "staples.ca", "#CC0000", ["STAPLES", "STAPLES.CA", "STAPLES CANADA"]),
+      M("structube", "Structube", "structube.com", "#000000", ["STRUCTUBE"]),
+      M("wayfair", "Wayfair", "wayfair.ca", "#7F187F", ["WAYFAIR"]),
+      M("michaels", "Michaels", "michaels.com", "#C8102E", ["MICHAELS STORES", "MICHAELS.COM", "MICHAELS ARTS", "MICHAELS CRAFT", "MICHAELS STORE"]),
+      M("dollarama", "Dollarama", "dollarama.com", "#009A44", ["DOLLARAMA"]),
+      M("target", "Target", "target.com", "#CC0000", ["TARGET", "TARGET.COM", "TARGET STORE"]),
+      M("toysrus", "Toys R Us", "toysrus.ca", "#005CB9", ["TOYS R US", "TOYSRUS"]),
+      M("mediamarkt", "MediaMarkt", "mediamarkt.de", "#DF0000", ["MEDIA MARKT", "MEDIAMARKT"]),
+      // pharmacy, drugstore
+      M("shoppers", "Shoppers Drug Mart", "shoppersdrugmart.ca", "#D71920", ["SHOPPERS DRUG MART", "SHOPPERS DRUG", "SHOPPERSDRUGMART", "SDM", "PHARMAPRIX"]),
+      M("rexall", "Rexall", "rexall.ca", "#0055A5", ["REXALL"]),
+      M("jeancoutu", "Jean Coutu", "jeancoutu.com", "#003DA5", ["JEAN COUTU", "JEANCOUTU"]),
+      M("cvs", "CVS", "cvs.com", "#CC0000", ["CVS", "CVS/PHARMACY", "CVS PHARMACY"]),
+      M("walgreens", "Walgreens", "walgreens.com", "#E31837", ["WALGREENS"]),
+      M("dm", "dm", "dm.de", "#003E7E", ["DM DROGERIE", "DM-DROGERIE", "DM DROGERIEMARKT", "DM-DROGERIE MARKT", "DM FIL"]),
+      M("rossmann", "Rossmann", "rossmann.de", "#C3002D", ["ROSSMANN"]),
+      M("sephora", "Sephora", "sephora.com", "#000000", ["SEPHORA"]),
+      // clothing, sport, books
+      M("homesense", "HomeSense", "homesense.ca", "#B5121B", ["HOMESENSE", "HOME SENSE"]),
+      M("winners", "Winners", "winners.ca", "#C8102E", ["WINNERS", "WINNERS.CA"]),
+      M("marshalls", "Marshalls", "marshalls.ca", "#00205B", ["MARSHALLS"]),
+      M("sportchek", "Sport Chek", "sportchek.ca", "#D2232A", ["SPORT CHEK", "SPORTCHEK", "SPORT-CHEK"]),
+      M("indigo", "Indigo", "indigo.ca", "#0F4C81", ["INDIGO BOOKS", "INDIGO.CA", "INDIGO CHAPTERS", "CHAPTERS", "INDIGO RETAIL"]),
+      M("hudsonsbay", "Hudson's Bay", "thebay.com", "#000000", ["HUDSON'S BAY", "HUDSONS BAY", "THEBAY.COM", "THE BAY", "HBC"]),
+      M("simons", "Simons", "simons.ca", "#000000", ["SIMONS", "LA MAISON SIMONS", "SIMONS.CA"]),
+      M("roots", "Roots", "roots.com", "#5C3A21", ["ROOTS CANADA", "ROOTS.COM", "ROOTS LTD", "ROOTS STORE"]),
+      M("lululemon", "Lululemon", "lululemon.com", "#D22030", ["LULULEMON"]),
+      M("aritzia", "Aritzia", "aritzia.com", "#000000", ["ARITZIA"]),
+      M("oldnavy", "Old Navy", "oldnavy.ca", "#003764", ["OLD NAVY", "OLDNAVY"]),
+      M("gap", "Gap", "gap.com", "#002D62", ["GAP STORE", "GAP OUTLET", "GAP.COM", "GAP.CA", "GAP CANADA", "GAP KIDS", "GAPKIDS", "GAP FACTORY"]),
+      M("zara", "Zara", "zara.com", "#000000", ["ZARA", "ZARA.COM", "ZARA HOME"]),
+      M("hm", "H&M", "hm.com", "#E50010", ["H&M", "H & M", "HENNES", "HENNES & MAURITZ"]),
+      M("uniqlo", "Uniqlo", "uniqlo.com", "#FF0000", ["UNIQLO"]),
+      M("nike", "Nike", "nike.com", "#111111", ["NIKE", "NIKE.COM", "NIKE STORE", "NIKE FACTORY"]),
+      M("adidas", "Adidas", "adidas.com", "#000000", ["ADIDAS"]),
+      M("decathlon", "Decathlon", "decathlon.ca", "#0082C3", ["DECATHLON"]),
+      M("petsmart", "PetSmart", "petsmart.ca", "#E31837", ["PETSMART", "PET SMART"]),
+      M("petvalu", "Pet Valu", "petvalu.com", "#5BA23E", ["PET VALU", "PETVALU"]),
+      // coffee, fast food, restaurants, delivery
+      M("timhortons", "Tim Hortons", "timhortons.ca", "#C8102E", ["TIM HORTONS", "TIM HORTON'S", "TIMHORTONS", "TIM HORTON"]),
+      M("starbucks", "Starbucks", "starbucks.com", "#00704A", ["STARBUCKS", "STARBUCKS COFFEE"]),
+      M("secondcup", "Second Cup", "secondcup.com", "#7B2C3E", ["SECOND CUP"]),
+      M("dunkin", "Dunkin'", "dunkindonuts.com", "#FF671F", ["DUNKIN'", "DUNKIN", "DUNKIN DONUTS"]),
+      M("mcdonalds", "McDonald's", "mcdonalds.com", "#FFC72C", ["MCDONALD'S", "MCDONALDS", "MC DONALDS", "MC DONALD'S"]),
+      M("aw", "A&W", "aw.ca", "#E85A1B", ["A&W", "A & W", "A&W RESTAURANT"]),
+      M("subway", "Subway", "subway.com", "#008C15", ["SUBWAY"]),
+      M("harveys", "Harvey's", "harveys.ca", "#E2231A", ["HARVEY'S", "HARVEYS"]),
+      M("swisschalet", "Swiss Chalet", "swisschalet.com", "#C8102E", ["SWISS CHALET"]),
+      M("wendys", "Wendy's", "wendys.com", "#E2203D", ["WENDY'S", "WENDYS"]),
+      M("burgerking", "Burger King", "bk.com", "#D62300", ["BURGER KING", "BURGERKING"]),
+      M("kfc", "KFC", "kfc.ca", "#A3080C", ["KFC"]),
+      M("popeyes", "Popeyes", "popeyes.com", "#FF7900", ["POPEYES"]),
+      M("tacobell", "Taco Bell", "tacobell.com", "#702082", ["TACO BELL", "TACOBELL"]),
+      M("dairyqueen", "Dairy Queen", "dairyqueen.com", "#EE3E42", ["DAIRY QUEEN", "DAIRYQUEEN"]),
+      M("fiveguys", "Five Guys", "fiveguys.com", "#D21033", ["FIVE GUYS"]),
+      M("chickfila", "Chick-fil-A", "chick-fil-a.com", "#E51636", ["CHICK-FIL-A", "CHICKFILA", "CHICK FIL A"]),
+      M("chipotle", "Chipotle", "chipotle.com", "#A81612", ["CHIPOTLE", "CHIPOTLE MEXICAN"]),
+      M("pizzapizza", "Pizza Pizza", "pizzapizza.ca", "#F26522", ["PIZZA PIZZA", "PIZZAPIZZA"]),
+      M("pizzahut", "Pizza Hut", "pizzahut.ca", "#EE3124", ["PIZZA HUT", "PIZZAHUT"]),
+      M("dominos", "Domino's", "dominos.ca", "#006491", ["DOMINO'S", "DOMINOS", "DOMINOS PIZZA"]),
+      M("bostonpizza", "Boston Pizza", "bostonpizza.com", "#B7141F", ["BOSTON PIZZA"]),
+      M("doordash", "DoorDash", "doordash.com", "#FF3008", ["DOORDASH", "DD DOORDASH"]),
+      M("ubereats", "Uber Eats", "ubereats.com", "#06C167", ["UBER EATS", "UBEREATS", "UBER *EATS", "UBER* EATS"]),
+      M("skipthedishes", "SkipTheDishes", "skipthedishes.com", "#FF8000", ["SKIPTHEDISHES", "SKIP THE DISHES", "SKIPTHEDISHES.COM"]),
+      // transport
+      M("uber", "Uber", "uber.com", "#000000", ["UBER", "UBER* TRIP", "UBER *TRIP", "UBER TRIP", "UBER CANADA", "UBER BV", "UBER.COM"]),
+      M("lyft", "Lyft", "lyft.com", "#FF00BF", ["LYFT"]),
+      M("aircanada", "Air Canada", "aircanada.com", "#F01428", ["AIR CANADA", "AIRCANADA", "AIR CANADA ROUGE"]),
+      M("westjet", "WestJet", "westjet.com", "#00AEC7", ["WESTJET", "WEST JET"]),
+      M("porter", "Porter Airlines", "flyporter.com", "#002D62", ["PORTER AIRLINES", "PORTER AIR", "FLYPORTER", "PORTERAIRLINES"]),
+      M("viarail", "VIA Rail", "viarail.ca", "#FFC20E", ["VIA RAIL", "VIARAIL", "VIA RAIL CANADA"]),
+      M("ryanair", "Ryanair", "ryanair.com", "#073590", ["RYANAIR"]),
+      M("easyjet", "easyJet", "easyjet.com", "#FF6600", ["EASYJET", "EASYJET.COM"]),
+      M("deutschebahn", "Deutsche Bahn", "bahn.de", "#EC0016", ["DEUTSCHE BAHN", "DB FERNVERKEHR", "DB VERTRIEB", "BAHN.DE", "DB BAHN"]),
+      M("octranspo", "OC Transpo", "octranspo.com", "#C8102E", ["OC TRANSPO", "OCTRANSPO"]),
+      M("presto", "Presto", "prestocard.ca", "#4CA74D", ["PRESTO CARD", "PRESTOCARD", "PRESTO FARE", "PRESTO AUTOLOAD", "PRESTO MOBILE", "PRESTO ETIK", "PRESTO TRANSIT"]),
+      M("gotransit", "GO Transit", "gotransit.com", "#00853F", ["GO TRANSIT", "GOTRANSIT", "METROLINX", "UP EXPRESS"]),
+      M("ttc", "TTC", "ttc.ca", "#DA291C", ["TTC", "TORONTO TRANSIT"]),
+      M("stm", "STM", "stm.info", "#009EE0", ["STM", "TRANSPORT DE MONTREAL", "STM.INFO"]),
+      M("hertz", "Hertz", "hertz.com", "#FFD100", ["HERTZ"]),
+      M("enterprise", "Enterprise", "enterprise.com", "#00843D", ["ENTERPRISE RENT", "ENTERPRISE RAC", "ENTERPRISE CAR", "ENTERPRISE RENT-A-CAR"]),
+      // fuel
+      M("petrocanada", "Petro-Canada", "petro-canada.ca", "#E31837", ["PETRO-CANADA", "PETRO CANADA", "PETROCANADA", "PETRO CAN", "PETRO-CAN", "PETROCAN"]),
+      M("esso", "Esso", "esso.ca", "#E2001A", ["ESSO", "IMPERIAL OIL"]),
+      M("shell", "Shell", "shell.ca", "#FBCE07", ["SHELL", "SHELL OIL", "SHELL CANADA", "SHELL EASYPAY"]),
+      M("ultramar", "Ultramar", "ultramar.ca", "#00539B", ["ULTRAMAR"]),
+      M("pioneer", "Pioneer", "pioneer.ca", "#ED1C24", ["PIONEER PETROLEUM", "PIONEER GAS", "PIONEER ENERGY", "PIONEER STN", "PIONEER STATION"]),
+      M("husky", "Husky", "myhusky.ca", "#E31837", ["HUSKY ENERGY", "HUSKY GAS", "HUSKY MARKET", "HUSKY TRAVEL", "HUSKY CAR WASH", "HUSKY OIL"]),
+      M("circlek", "Circle K", "circlek.com", "#EE2E24", ["CIRCLE K", "CIRCLEK", "COUCHE-TARD", "COUCHE TARD"]),
+      // utilities
+      M("hydroottawa", "Hydro Ottawa", "hydroottawa.com", "#00A3E0", ["HYDRO OTTAWA", "HYDROOTTAWA"]),
+      M("hydroone", "Hydro One", "hydroone.com", "#0062A9", ["HYDRO ONE", "HYDROONE"]),
+      M("torontohydro", "Toronto Hydro", "torontohydro.com", "#0061A0", ["TORONTO HYDRO", "TORONTOHYDRO"]),
+      M("hydroquebec", "Hydro-Qu\xE9bec", "hydroquebec.com", "#1F5199", ["HYDRO-QUEBEC", "HYDRO QUEBEC", "HYDRO-QU\xC9BEC", "HYDRO QU\xC9BEC", "HYDROQUEBEC"]),
+      M("enbridge", "Enbridge", "enbridgegas.com", "#FDB913", ["ENBRIDGE", "ENBRIDGE GAS"]),
+      // streaming, software, subscriptions
+      M("netflix", "Netflix", "netflix.com", "#E50914", ["NETFLIX", "NETFLIX.COM"]),
+      M("spotify", "Spotify", "spotify.com", "#1DB954", ["SPOTIFY"]),
+      M("disneyplus", "Disney+", "disneyplus.com", "#113CCF", ["DISNEY+", "DISNEY PLUS", "DISNEYPLUS", "DISNEY +"]),
+      M("crave", "Crave", "crave.ca", "#0A2240", ["CRAVE.CA", "CRAVETV", "CRAVE TV", "BELL MEDIA", "CRAVE STREAMING"]),
+      M("paramountplus", "Paramount+", "paramountplus.com", "#0064FF", ["PARAMOUNT+", "PARAMOUNT PLUS", "PARAMOUNTPLUS"]),
+      M("cineplex", "Cineplex", "cineplex.com", "#0B2265", ["CINEPLEX"]),
+      M("ticketmaster", "Ticketmaster", "ticketmaster.ca", "#026CDF", ["TICKETMASTER"]),
+      M("eventbrite", "Eventbrite", "eventbrite.com", "#F05537", ["EVENTBRITE"]),
+      M("audible", "Audible", "audible.ca", "#F8991C", ["AUDIBLE"]),
+      M("youtube", "YouTube", "youtube.com", "#FF0000", ["YOUTUBE", "YOUTUBEPREMIUM", "YOUTUBE PREMIUM", "YOUTUBE TV", "YOUTUBE MUSIC"]),
+      M("apple", "Apple", "apple.com", "#000000", ["APPLE.COM/BILL", "APPLE.COM", "ITUNES", "APPLE STORE", "APPLE ONLINE"]),
+      M("google", "Google", "google.com", "#4285F4", ["GOOGLE", "GOOGLE *", "GOOGLE PLAY", "GOOGLE ONE", "GOOGLE STORAGE", "GOOGLE CLOUD", "GOOGLE WORKSPACE", "GSUITE"]),
+      M("microsoft", "Microsoft", "microsoft.com", "#00A4EF", ["MICROSOFT", "MSFT", "XBOX"]),
+      M("playstation", "PlayStation", "playstation.com", "#003791", ["PLAYSTATION", "PLAYSTATION NETWORK", "SONY INTERACTIVE"]),
+      M("nintendo", "Nintendo", "nintendo.com", "#E60012", ["NINTENDO"]),
+      M("steam", "Steam", "steampowered.com", "#171A21", ["STEAMGAMES", "STEAM GAMES", "STEAMPOWERED", "STEAM PURCHASE", "STEAM STORE"]),
+      M("adobe", "Adobe", "adobe.com", "#FA0F00", ["ADOBE"]),
+      M("dropbox", "Dropbox", "dropbox.com", "#0061FF", ["DROPBOX"]),
+      M("openai", "OpenAI", "openai.com", "#10A37F", ["OPENAI", "CHATGPT"]),
+      M("anthropic", "Anthropic", "anthropic.com", "#D97757", ["ANTHROPIC", "CLAUDE.AI"]),
+      M("github", "GitHub", "github.com", "#181717", ["GITHUB"]),
+      M("canva", "Canva", "canva.com", "#00C4CC", ["CANVA", "CANVA.COM"]),
+      M("zoom", "Zoom", "zoom.us", "#2D8CFF", ["ZOOM.US", "ZOOM VIDEO", "ZOOM COMMUNICATIONS", "ZOOM.COM"]),
+      M("linkedin", "LinkedIn", "linkedin.com", "#0A66C2", ["LINKEDIN"]),
+      M("patreon", "Patreon", "patreon.com", "#FF424D", ["PATREON"]),
+      M("duolingo", "Duolingo", "duolingo.com", "#58CC02", ["DUOLINGO"]),
+      M("goodlife", "GoodLife Fitness", "goodlifefitness.com", "#E4002B", ["GOODLIFE", "GOODLIFE FITNESS", "GOOD LIFE FITNESS"]),
+      M("planetfitness", "Planet Fitness", "planetfitness.com", "#5C2D91", ["PLANET FITNESS", "PLANET FIT"]),
+      // online shopping (marketplaces above Amazon so «AMAZON WHOLE FOODS»-like mixes go right)
+      M("amazon", "Amazon", "amazon.ca", "#FF9900", ["AMAZON", "AMZN", "AMZ MKTP", "AMZN MKTP", "AMZN MKTP CA", "AMAZON.CA", "AMAZON.COM", "AMZNMKTPLACE", "AMAZON MKTPL", "AMAZON PRIME"]),
+      M("temu", "Temu", "temu.com", "#FB7701", ["TEMU", "TEMU.COM"]),
+      M("aliexpress", "AliExpress", "aliexpress.com", "#E62E04", ["ALIEXPRESS", "ALI EXPRESS"]),
+      M("ebay", "eBay", "ebay.com", "#E53238", ["EBAY"]),
+      M("etsy", "Etsy", "etsy.com", "#F1641E", ["ETSY", "ETSY.COM"]),
+      M("shein", "Shein", "shein.com", "#000000", ["SHEIN", "SHEIN.COM"]),
+      // travel, stays
+      M("airbnb", "Airbnb", "airbnb.com", "#FF5A5F", ["AIRBNB"]),
+      M("booking", "Booking.com", "booking.com", "#003580", ["BOOKING.COM", "BOOKING COM", "BOOKINGCOM"]),
+      M("expedia", "Expedia", "expedia.ca", "#191E3B", ["EXPEDIA"]),
+      M("marriott", "Marriott", "marriott.com", "#8B1E2B", ["MARRIOTT"]),
+      M("hilton", "Hilton", "hilton.com", "#104C97", ["HILTON"]),
+      // alcohol
+      M("lcbo", "LCBO", "lcbo.com", "#00754A", ["LCBO", "LCBO/RAO"]),
+      M("saq", "SAQ", "saq.com", "#6E1E3A", ["SAQ", "SAQ.COM", "SOCIETE DES ALCOOLS"]),
+      M("beerstore", "The Beer Store", "thebeerstore.ca", "#D41F26", ["BEER STORE", "THE BEER STORE", "BEERSTORE"]),
+      // post, couriers
+      M("canadapost", "Canada Post", "canadapost-postescanada.ca", "#E3001B", ["CANADA POST", "CANADAPOST", "POSTES CANADA", "POSTESCANADA"]),
+      M("fedex", "FedEx", "fedex.com", "#4D148C", ["FEDEX"]),
+      M("ups", "UPS", "ups.com", "#351C15", ["UPS", "THE UPS STORE", "UPS STORE"]),
+      M("purolator", "Purolator", "purolator.com", "#D71920", ["PUROLATOR"]),
+      // government, insurance
+      M("cra", "Canada Revenue Agency", "canada.ca", "#D52B1E", ["CANADA REVENUE", "REVENU CANADA", "CRA ARC", "CRA-ARC", "GST CANADA", "CANADA GST", "CANADA CCB", "CCB CANADA", "CRA TAX", "CRA PAYMENT"]),
+      M("serviceontario", "ServiceOntario", "ontario.ca", "#1A5A96", ["SERVICEONTARIO", "SERVICE ONTARIO"]),
+      M("intact", "Intact Insurance", "intact.ca", "#E31837", ["INTACT INSURANCE", "INTACT INS", "INTACT ASSURANCE", "INTACT FINANCIAL"]),
+      // payment services (below merchants: «PAYPAL *NETFLIX» stays Netflix)
+      M("paypal", "PayPal", "paypal.com", "#003087", ["PAYPAL"]),
+      M("wise", "Wise", "wise.com", "#9FE870", ["WISE.COM", "TRANSFERWISE", "WISE PAYMENTS", "WISE CANADA", "WISE EUROPE", "WISE US INC"]),
+      // banks, brokers, cards
+      M("td", "TD", "td.com", "#008A00", ["TD BANK", "TD CANADA", "TD CANADA TRUST", "TD VISA", "TD INSURANCE", "TD DIRECT", "TD WATERHOUSE", "TD ATM", "TD MORTGAGE", "TD LOAN", "TD MASTERCARD"]),
+      M("rbc", "RBC", "rbc.com", "#005DAA", ["RBC", "ROYAL BANK", "RBC ROYAL BANK"]),
+      M("scotiabank", "Scotiabank", "scotiabank.com", "#EC111A", ["SCOTIABANK", "SCOTIA BANK", "SCOTIALINE", "SCOTIA VISA", "SCOTIA MORTGAGE", "SCOTIA ITRADE", "SCOTIA MOMENTUM"]),
+      M("bmo", "BMO", "bmo.com", "#0079C1", ["BMO", "BANK OF MONTREAL"]),
+      M("cibc", "CIBC", "cibc.com", "#C41F3E", ["CIBC"]),
+      M("desjardins", "Desjardins", "desjardins.com", "#00874E", ["DESJARDINS"]),
+      M("tangerine", "Tangerine", "tangerine.ca", "#F28500", ["TANGERINE"]),
+      M("simplii", "Simplii", "simplii.com", "#E1007A", ["SIMPLII", "SIMPLII FINANCIAL"]),
+      M("eqbank", "EQ Bank", "eqbank.ca", "#5A2D82", ["EQ BANK", "EQBANK", "EQUITABLE BANK"]),
+      M("wealthsimple", "Wealthsimple", "wealthsimple.com", "#32302F", ["WEALTHSIMPLE"]),
+      M("questrade", "Questrade", "questrade.com", "#0EA34B", ["QUESTRADE"]),
+      M("amex", "American Express", "americanexpress.com", "#006FCF", ["AMERICAN EXPRESS", "AMEX"]),
+      M("visa", "Visa", "visa.ca", "#1A1F71", ["VISA PAYMENT", "PAYMENT VISA", "VISA PMT"]),
+      M("mastercard", "Mastercard", "mastercard.ca", "#EB001B", ["MASTERCARD PAYMENT", "PAYMENT MASTERCARD", "MASTERCARD PMT"])
+    ];
+    module2.exports = { MERCHANTS };
+  }
+});
+
+// lib/supplier.js
+var require_supplier = __commonJS({
+  "lib/supplier.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var { MERCHANTS } = require_merchants();
+    var SUPPLIER_MAX = 80;
+    function cleanSupplier(v) {
+      if (v === void 0) return void 0;
+      if (v === null) return null;
+      const s = String(v).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, SUPPLIER_MAX);
+      return s === "" ? null : s;
+    }
+    function shape(desc) {
+      return ` ${String(desc || "").toUpperCase().replace(/[*_]+/g, " ").replace(/\s+/g, " ").trim()} `;
+    }
+    var COMPILED = MERCHANTS.map((m) => ({
+      m,
+      res: (m.match || []).map((p) => {
+        const esc = String(p).toUpperCase().replace(/[*_]+/g, " ").replace(/\s+/g, " ").trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return new RegExp(`(?:^|[^A-Z0-9])${esc}(?=$|[^A-Z0-9])`);
+      })
+    }));
+    function knownMerchant(desc) {
+      const s = shape(desc);
+      if (s.trim() === "") return null;
+      for (const { m, res } of COMPILED) {
+        if (res.some((re) => re.test(s))) return m;
+      }
+      return null;
+    }
+    var NOISE = /* @__PURE__ */ new Set([
+      "POS",
+      "PURCHASE",
+      "PURCHASES",
+      "DEBIT",
+      "CREDIT",
+      "VISA",
+      "MC",
+      "MASTERCARD",
+      "INTERAC",
+      "IDP",
+      "PAYMENT",
+      "PMT",
+      "PREAUTHORIZED",
+      "PRE-AUTHORIZED",
+      "PAP",
+      "BILL",
+      "ONLINE",
+      "CONTACTLESS",
+      "TAP",
+      "RECURRING",
+      "SQ",
+      "TST",
+      "SP",
+      "PP",
+      "APOS",
+      "FPOS",
+      "OPOS",
+      "WWW",
+      "CARD",
+      "TRANSACTION",
+      "RETAIL",
+      "INT",
+      "INTL",
+      "ACH",
+      "EFT",
+      "DIRECT",
+      "DR",
+      "CR"
+    ]);
+    var PROVINCES = /* @__PURE__ */ new Set(["ON", "QC", "BC", "AB", "MB", "SK", "NS", "NB", "NL", "PE", "YT", "NT", "NU", "CA", "CAN", "US", "USA"]);
+    function titleCase(w) {
+      if (w.length <= 2 || w.includes("&") || !/[AEIOUY]/.test(w)) return w;
+      return w.charAt(0) + w.slice(1).toLowerCase();
+    }
+    function guessFromDescription(desc) {
+      let s = String(desc || "").toUpperCase().replace(/https?:\/\/\S+/g, " ").replace(/\b(?:WWW\.)?([A-Z0-9-]+)\.(?:COM|CA|NET|ORG|IO|CO|UK|DE)\b(?:\/\S*)?/g, "$1").replace(/[*_#|]+/g, " ").replace(/\s+/g, " ").trim();
+      const words = s.split(" ").filter(Boolean);
+      const out = [];
+      for (const w of words) {
+        const bare = w.replace(/[^A-Z0-9&'.-]/g, "");
+        if (!bare) continue;
+        if (NOISE.has(bare)) {
+          if (out.length) break;
+          continue;
+        }
+        if (/\d/.test(bare)) {
+          if (out.length) break;
+          continue;
+        }
+        if (out.length && PROVINCES.has(bare)) break;
+        out.push(bare);
+        if (out.length >= 3) break;
+      }
+      if (!out.length) return null;
+      const name = out.map(titleCase).join(" ").replace(/[.-]+$/, "");
+      return name.length >= 2 ? name.slice(0, SUPPLIER_MAX) : null;
+    }
+    function detectSupplier(desc) {
+      const m = knownMerchant(desc);
+      if (m) return m.name;
+      return guessFromDescription(desc);
+    }
+    function supplierKey(name) {
+      return String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+    }
+    module2.exports = { cleanSupplier, detectSupplier, knownMerchant, guessFromDescription, supplierKey, SUPPLIER_MAX };
+  }
+});
+
 // services/rulesEngine.js
 var require_rulesEngine = __commonJS({
   "services/rulesEngine.js"(exports2, module2) {
@@ -1763,6 +2141,8 @@ var require_rulesEngine = __commonJS({
     init_globals();
     var { query, get, run, transaction } = require_database();
     var CategoryRule = require_categoryRule();
+    var { splitPath } = require_categoryPath();
+    var { detectSupplier } = require_supplier();
     var PLACEHOLDER_CATEGORIES = ["other", "uncategorized", "\u043F\u0440\u043E\u0447\u0435\u0435", "\u0431\u0435\u0437 \u043A\u0430\u0442\u0435\u0433\u043E\u0440\u0438\u0438"];
     function isUncategorized(category) {
       if (category == null) return true;
@@ -1828,34 +2208,56 @@ var require_rulesEngine = __commonJS({
       }
       return null;
     }
-    async function getUncategorizedExpenses(userId, limit) {
+    async function expenseRows(userId) {
       const rows = await query(
-        `SELECT id, date, description, note, category, amount, type
+        `SELECT id, date, description, note, category, subcategory, supplier, amount, type
        FROM transactions
       WHERE user_id = ? AND type = 'expense'
       ORDER BY date DESC, id DESC`,
         [userId]
       );
+      for (const r of rows) if (!r.supplier) r.supplier = detectSupplier(r.description) || "";
+      return rows;
+    }
+    async function getUncategorizedExpenses(userId, limit) {
+      const rows = await expenseRows(userId);
       const uncats = rows.filter((r) => isUncategorized(r.category));
       return limit ? uncats.slice(0, limit) : uncats;
+    }
+    function ruleChange(rule, tx) {
+      const target = splitPath(rule.set_category);
+      if (!target.category) return null;
+      if (isUncategorized(tx.category)) return target;
+      if (target.subcategory && !tx.subcategory && String(tx.category).toLowerCase() === target.category.toLowerCase()) return target;
+      return null;
     }
     async function applyToUncategorized(userId, opts = {}) {
       const { dryRun = false, limit = null } = opts;
       const rules = await CategoryRule.findByUserId(userId, { activeOnly: true });
-      const txs = await getUncategorizedExpenses(userId, limit);
+      const all = await expenseRows(userId);
+      const open2 = all.filter((r) => isUncategorized(r.category) || !r.subcategory);
+      const txs = limit ? open2.slice(0, limit) : open2;
       const suggestions = [];
       for (const tx of txs) {
-        const rule = firstMatch(rules, tx);
-        if (!rule) continue;
-        if (!isUncategorized(tx.category) && String(tx.category) === rule.set_category) {
-          continue;
+        let rule = null;
+        let change = null;
+        for (const r of rules) {
+          if (!ruleMatches(r, tx)) continue;
+          change = ruleChange(r, tx);
+          if (change || isUncategorized(tx.category)) {
+            rule = r;
+            break;
+          }
         }
+        if (!rule || !change) continue;
         suggestions.push({
           transactionId: tx.id,
           ruleId: rule.id,
           description: tx.description,
           from: tx.category == null ? null : tx.category,
-          to: rule.set_category
+          to: rule.set_category,
+          category: change.category,
+          subcategory: change.subcategory
         });
       }
       if (dryRun || suggestions.length === 0) {
@@ -1866,9 +2268,9 @@ var require_rulesEngine = __commonJS({
         for (const s of suggestions) {
           const result = await run(
             `UPDATE transactions
-            SET category = ?, updated_at = CURRENT_TIMESTAMP
+            SET category = ?, subcategory = ?, updated_at = CURRENT_TIMESTAMP
           WHERE id = ? AND user_id = ?`,
-            [s.to, s.transactionId, userId]
+            [s.category, s.subcategory || null, s.transactionId, userId]
           );
           if (result.changes > 0) updated += 1;
         }
@@ -1891,6 +2293,7 @@ var require_rulesEngine = __commonJS({
     }
     module2.exports = {
       applyToUncategorized,
+      ruleChange,
       ruleMatches,
       firstMatch,
       noteRuleFor,
@@ -1898,6 +2301,253 @@ var require_rulesEngine = __commonJS({
       isUncategorized,
       getUncategorizedExpenses
     };
+  }
+});
+
+// models/tag.js
+var require_tag = __commonJS({
+  "models/tag.js"(exports2, module2) {
+    init_globals();
+    var { query, get, run } = require_database();
+    var Tag = class {
+      // Создать тег
+      static async create(userId, name, color = "#5D5CDE") {
+        try {
+          const result = await run(
+            `INSERT INTO tags (user_id, name, color) VALUES (?, ?, ?)`,
+            [userId, name.trim(), color]
+          );
+          return this.findById(result.id, userId);
+        } catch (error) {
+          if (error.message.includes("UNIQUE")) {
+            return { error: true, message: "A tag with this name already exists" };
+          }
+          throw error;
+        }
+      }
+      // Найти по ID
+      static async findById(id, userId) {
+        return get(`SELECT * FROM tags WHERE id = ? AND user_id = ?`, [id, userId]);
+      }
+      // Получить все теги пользователя
+      static async findByUserId(userId) {
+        return query(
+          `SELECT t.*, COUNT(tt.transaction_id) as usage_count
+       FROM tags t
+       LEFT JOIN transaction_tags tt ON t.id = tt.tag_id
+       WHERE t.user_id = ?
+       GROUP BY t.id
+       ORDER BY usage_count DESC, t.name ASC`,
+          [userId]
+        );
+      }
+      // Обновить тег
+      static async update(id, userId, data) {
+        const { name, color } = data;
+        const fields = [];
+        const values = [];
+        if (name !== void 0) {
+          fields.push("name = ?");
+          values.push(name.trim());
+        }
+        if (color !== void 0) {
+          fields.push("color = ?");
+          values.push(color);
+        }
+        if (fields.length === 0) return true;
+        values.push(id, userId);
+        try {
+          await run(
+            `UPDATE tags SET ${fields.join(", ")} WHERE id = ? AND user_id = ?`,
+            values
+          );
+          return true;
+        } catch (error) {
+          if (error.message.includes("UNIQUE")) {
+            return { error: true, message: "A tag with this name already exists" };
+          }
+          throw error;
+        }
+      }
+      // Удалить тег
+      static async delete(id, userId) {
+        const result = await run(
+          `DELETE FROM tags WHERE id = ? AND user_id = ?`,
+          [id, userId]
+        );
+        return result.changes > 0;
+      }
+      // Tags as the person types them: «towels, cottage» or ['towels','cottage'] -> unique names
+      // (case-insensitive), at most 12, each one line of at most 40 chars. undefined -> undefined.
+      static cleanNames(v) {
+        if (v === void 0) return void 0;
+        if (v === null) return [];
+        const list = Array.isArray(v) ? v : String(v).split(",");
+        const seen = /* @__PURE__ */ new Set();
+        const out = [];
+        for (const raw of list) {
+          const name = String(raw == null ? "" : raw).replace(/[\u0000-\u001f\u007f#]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+          if (!name || seen.has(name.toLowerCase())) continue;
+          seen.add(name.toLowerCase());
+          out.push(name);
+          if (out.length >= 12) break;
+        }
+        return out;
+      }
+      // Replace a transaction's tags by names; a name the person never used before becomes a tag
+      // (matched case-insensitively against the existing ones). Only the owner's transaction is touched.
+      static async setTransactionTagNames(transactionId, userId, names) {
+        const own = await get("SELECT id FROM transactions WHERE id = ? AND user_id = ?", [transactionId, userId]);
+        if (!own) return [];
+        const existing = await query("SELECT id, name FROM tags WHERE user_id = ?", [userId]);
+        const byName = new Map(existing.map((t) => [String(t.name).toLowerCase(), t]));
+        const ids = [];
+        for (const name of names) {
+          let tag = byName.get(name.toLowerCase());
+          if (!tag) {
+            const r = await run("INSERT OR IGNORE INTO tags (user_id, name) VALUES (?, ?)", [userId, name]);
+            tag = r.changes ? { id: r.id, name } : await get("SELECT id, name FROM tags WHERE user_id = ? AND name = ?", [userId, name]);
+            if (!tag) continue;
+            byName.set(name.toLowerCase(), tag);
+          }
+          ids.push(tag.id);
+        }
+        await run("DELETE FROM transaction_tags WHERE transaction_id = ?", [transactionId]);
+        for (const id of ids) {
+          await run("INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?)", [transactionId, id]);
+        }
+        return names;
+      }
+      // Tag names of many transactions at once: Map(transactionId -> [name, …]).
+      static async namesFor(transactionIds) {
+        const map = /* @__PURE__ */ new Map();
+        const ids = [...new Set(transactionIds.filter((x) => x != null))];
+        for (let i = 0; i < ids.length; i += 400) {
+          const chunk = ids.slice(i, i + 400);
+          const rows = await query(
+            `SELECT tt.transaction_id AS tx, t.name FROM transaction_tags tt JOIN tags t ON t.id = tt.tag_id
+          WHERE tt.transaction_id IN (${chunk.map(() => "?").join(",")}) ORDER BY t.name`,
+            chunk
+          );
+          for (const r of rows) {
+            if (!map.has(r.tx)) map.set(r.tx, []);
+            map.get(r.tx).push(r.name);
+          }
+        }
+        return map;
+      }
+      // Добавить тег к транзакции
+      static async addToTransaction(transactionId, tagId) {
+        try {
+          await run(
+            `INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?)`,
+            [transactionId, tagId]
+          );
+          return true;
+        } catch (error) {
+          console.error("Error adding tag:", error);
+          return false;
+        }
+      }
+      // Удалить тег из транзакции
+      static async removeFromTransaction(transactionId, tagId) {
+        await run(
+          `DELETE FROM transaction_tags WHERE transaction_id = ? AND tag_id = ?`,
+          [transactionId, tagId]
+        );
+        return true;
+      }
+      // Установить теги для транзакции (заменяет все существующие)
+      // userId: only the caller's own tags are attached; foreign ids are ignored.
+      static async setTransactionTags(transactionId, tagIds, userId) {
+        const own = await query(`SELECT id FROM tags WHERE user_id = ?`, [userId]);
+        const allowed = new Set(own.map((t) => String(t.id)));
+        tagIds = tagIds.filter((id) => allowed.has(String(id)));
+        await run(
+          `DELETE FROM transaction_tags WHERE transaction_id = ?`,
+          [transactionId]
+        );
+        for (const tagId of tagIds) {
+          await this.addToTransaction(transactionId, tagId);
+        }
+        return true;
+      }
+      // Получить теги транзакции
+      static async getTransactionTags(transactionId) {
+        return query(
+          `SELECT t.* FROM tags t
+       JOIN transaction_tags tt ON t.id = tt.tag_id
+       WHERE tt.transaction_id = ?
+       ORDER BY t.name`,
+          [transactionId]
+        );
+      }
+      // Получить транзакции по тегу
+      static async getTransactionsByTag(tagId, userId, limit = 100) {
+        return query(
+          `SELECT tr.* FROM transactions tr
+       JOIN transaction_tags tt ON tr.id = tt.transaction_id
+       WHERE tt.tag_id = ? AND tr.user_id = ?
+       ORDER BY tr.date DESC
+       LIMIT ?`,
+          [tagId, userId, limit]
+        );
+      }
+      // Найти или создать тег по имени
+      static async findOrCreate(userId, name, color = "#5D5CDE") {
+        let tag = await get(
+          `SELECT * FROM tags WHERE user_id = ? AND name = ?`,
+          [userId, name.trim()]
+        );
+        if (!tag) {
+          const result = await this.create(userId, name, color);
+          if (result.error) return null;
+          tag = result;
+        }
+        return tag;
+      }
+      // Получить популярные теги
+      static async getPopular(userId, limit = 10) {
+        return query(
+          `SELECT t.*, COUNT(tt.transaction_id) as usage_count
+       FROM tags t
+       JOIN transaction_tags tt ON t.id = tt.tag_id
+       WHERE t.user_id = ?
+       GROUP BY t.id
+       ORDER BY usage_count DESC
+       LIMIT ?`,
+          [userId, limit]
+        );
+      }
+      // Поиск тегов
+      static async search(userId, searchTerm) {
+        return query(
+          `SELECT * FROM tags
+       WHERE user_id = ? AND name LIKE ?
+       ORDER BY name`,
+          [userId, `%${searchTerm}%`]
+        );
+      }
+      // Статистика по тегу
+      static async getTagStats(tagId, userId) {
+        const stats = await get(
+          `SELECT
+         COUNT(*) as transaction_count,
+         SUM(CASE WHEN tr.type = 'income' THEN tr.amount ELSE 0 END) as total_income,
+         SUM(CASE WHEN tr.type = 'expense' THEN ABS(tr.amount) ELSE 0 END) as total_expense
+       FROM transactions tr
+       JOIN transaction_tags tt ON tr.id = tt.transaction_id
+       WHERE tt.tag_id = ? AND tr.user_id = ?`,
+          [tagId, userId]
+        );
+        return {
+          transactionCount: stats.transaction_count || 0,
+          totalIncome: stats.total_income || 0,
+          totalExpense: stats.total_expense || 0
+        };
+      }
+    };
+    module2.exports = Tag;
   }
 });
 
@@ -2926,6 +3576,28 @@ var require_transaction = __commonJS({
     var { cashflowOnly } = require_txFilter();
     var { cleanNote } = require_txNote();
     var rulesEngine = require_rulesEngine();
+    var Tag = require_tag();
+    var { splitPath, cleanSubcategory, hasPath, SEP } = require_categoryPath();
+    var { cleanSupplier, detectSupplier } = require_supplier();
+    function placeCategory(category, subcategory) {
+      if (hasPath(category)) return splitPath(category);
+      return { category, subcategory };
+    }
+    async function decorate(rows) {
+      if (!rows.length) return rows;
+      const tags = await Tag.namesFor(rows.map((r) => r.id));
+      for (const r of rows) {
+        if (!r.supplier && (r.type === "income" || r.type === "expense")) {
+          const s = detectSupplier(r.description);
+          if (s) {
+            r.supplier = s;
+            r.supplier_auto = true;
+          }
+        }
+        r.tags = tags.get(r.id) || [];
+      }
+      return rows;
+    }
     function normalizeType(type, amount) {
       if (type) return type;
       return Number(amount) >= 0 ? "income" : "expense";
@@ -2947,11 +3619,16 @@ var require_transaction = __commonJS({
           const rule = await rulesEngine.noteRuleFor(transactionData.userId, note);
           if (rule) category = rule.set_category;
         }
-        return transaction(async () => {
+        let subcategory = cleanSubcategory(transactionData.subcategory) || null;
+        ({ category, subcategory } = placeCategory(category, subcategory));
+        category = category || "Other";
+        const supplier = cleanSupplier(transactionData.supplier) || (type === "income" || type === "expense" ? detectSupplier(transactionData.description) : null) || null;
+        const tagNames = Tag.cleanNames(transactionData.tags);
+        const created = await transaction(async () => {
           const result = await run(
             `INSERT INTO transactions
-         (account_id, user_id, date, description, category, amount, type, client_tx_id, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (account_id, user_id, date, description, category, amount, type, client_tx_id, note, supplier, subcategory)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               transactionData.accountId,
               transactionData.userId,
@@ -2961,7 +3638,9 @@ var require_transaction = __commonJS({
               amount,
               type,
               transactionData.clientTxId || null,
-              note
+              note,
+              supplier,
+              subcategory
             ]
           );
           await Account.updateBalance(
@@ -2969,8 +3648,13 @@ var require_transaction = __commonJS({
             transactionData.userId,
             amount
           );
-          return { id: result.id, ...transactionData, category, note, amount, type };
+          return { id: result.id, ...transactionData, category, subcategory, note, supplier, amount, type };
         });
+        if (tagNames && tagNames.length) {
+          await Tag.setTransactionTagNames(created.id, transactionData.userId, tagNames);
+        }
+        created.tags = tagNames || [];
+        return created;
       }
       // Создание нескольких транзакций (импорт)
       static async bulkCreate(transactions) {
@@ -3085,8 +3769,22 @@ var require_transaction = __commonJS({
             params.push(endDate);
           }
           if (category) {
+            const p = splitPath(category);
             sql += ` AND t.category = ?`;
-            params.push(category);
+            params.push(p.category);
+            if (p.subcategory) {
+              sql += ` AND (t.subcategory = ? OR t.subcategory LIKE ?)`;
+              params.push(p.subcategory, `${p.subcategory}${SEP}%`);
+            }
+          }
+          if (options.supplier) {
+            sql += ` AND LOWER(t.supplier) = LOWER(?)`;
+            params.push(String(options.supplier));
+          }
+          if (options.tag) {
+            sql += ` AND EXISTS (SELECT 1 FROM transaction_tags tt JOIN tags tg ON tg.id = tt.tag_id
+                              WHERE tt.transaction_id = t.id AND tg.user_id = t.user_id AND LOWER(tg.name) = LOWER(?))`;
+            params.push(String(options.tag));
           }
           if (type) {
             sql += ` AND t.type = ?`;
@@ -3101,9 +3799,11 @@ var require_transaction = __commonJS({
             params.push(maxAmount);
           }
           if (search) {
-            sql += ` AND (t.description LIKE ? OR t.category LIKE ? OR t.note LIKE ?)`;
+            sql += ` AND (t.description LIKE ? OR t.category LIKE ? OR t.note LIKE ? OR t.supplier LIKE ? OR t.subcategory LIKE ?
+                 OR EXISTS (SELECT 1 FROM transaction_tags tt JOIN tags tg ON tg.id = tt.tag_id
+                             WHERE tt.transaction_id = t.id AND tg.name LIKE ?))`;
             const searchTerm = `%${search}%`;
-            params.push(searchTerm, searchTerm, searchTerm);
+            params.push(searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm);
           }
           const validSortColumns = ["date", "amount", "category", "description", "created_at"];
           const validSortOrders = ["ASC", "DESC"];
@@ -3114,7 +3814,7 @@ var require_transaction = __commonJS({
           sql += ` LIMIT ? OFFSET ?`;
           params.push(limit, offset);
           const transactions = await query(sql, params);
-          return transactions;
+          return decorate(transactions);
         } catch (error) {
           throw error;
         }
@@ -3129,7 +3829,7 @@ var require_transaction = __commonJS({
          WHERE t.id = ? AND t.user_id = ?`,
             [id, userId]
           );
-          return transaction2;
+          return transaction2 ? (await decorate([transaction2]))[0] : transaction2;
         } catch (error) {
           throw error;
         }
@@ -3162,8 +3862,18 @@ var require_transaction = __commonJS({
           newAmount = signedAmount(hasAmount ? transactionData.amount : currentTransaction.amount, newType);
         }
         const balanceDifference = money.sub(newAmount, currentTransaction.amount);
-        const { note, category } = await this.noteAndCategory(currentTransaction, userId, transactionData);
-        return transaction(async () => {
+        const nc = await this.noteAndCategory(currentTransaction, userId, transactionData);
+        const note = nc.note;
+        let subcategory = cleanSubcategory(transactionData.subcategory);
+        let category = nc.category;
+        if (category && hasPath(category)) {
+          ({ category, subcategory } = splitPath(category));
+        } else if (category && subcategory === void 0 && category !== currentTransaction.category) {
+          subcategory = null;
+        }
+        const supplier = cleanSupplier(transactionData.supplier);
+        const tagNames = Tag.cleanNames(transactionData.tags);
+        const ok = await transaction(async () => {
           const updateFields = [];
           const params = [];
           if (transactionData.date) {
@@ -3181,6 +3891,14 @@ var require_transaction = __commonJS({
           if (note !== void 0) {
             updateFields.push("note = ?");
             params.push(note);
+          }
+          if (subcategory !== void 0) {
+            updateFields.push("subcategory = ?");
+            params.push(subcategory);
+          }
+          if (supplier !== void 0) {
+            updateFields.push("supplier = ?");
+            params.push(supplier);
           }
           if (newAmount !== currentTransaction.amount) {
             updateFields.push("amount = ?");
@@ -3204,6 +3922,8 @@ var require_transaction = __commonJS({
           }
           return result.changes > 0;
         });
+        if (tagNames !== void 0) await Tag.setTransactionTagNames(id, userId, tagNames);
+        return ok;
       }
       // Note of an edit (undefined = not sent) and the category to write. When the note changes
       // and the person left the category as it was, the first active note rule that matches the
@@ -5650,6 +6370,8 @@ var require_transactions = __commonJS({
           minAmount,
           maxAmount,
           search,
+          supplier: typeof req.query.supplier === "string" ? req.query.supplier.slice(0, 80) : void 0,
+          tag: typeof req.query.tag === "string" ? req.query.tag.slice(0, 40) : void 0,
           page: parsedPage,
           limit: parsedLimit,
           sortBy,
@@ -5673,7 +6395,10 @@ var require_transactions = __commonJS({
           category,
           amount,
           type,
-          note
+          note,
+          supplier,
+          subcategory,
+          tags
         } = req.body;
         if (!accountId || !date || amount === void 0) {
           return res.status(400).json({
@@ -5732,7 +6457,10 @@ var require_transactions = __commonJS({
             amount,
             type: type || (amount >= 0 ? "income" : "expense"),
             clientTxId,
-            note
+            note,
+            supplier,
+            subcategory,
+            tags
           });
         } catch (err) {
           const dup = /UNIQUE constraint failed: .*client_tx_id/.test(err && err.message || "") && await findExisting();
@@ -5825,7 +6553,10 @@ var require_transactions = __commonJS({
           category,
           amount,
           type,
-          note
+          note,
+          supplier,
+          subcategory,
+          tags
         } = req.body;
         const success = await Transaction.update(req.params.id, req.user.id, {
           date,
@@ -5833,7 +6564,10 @@ var require_transactions = __commonJS({
           category,
           amount,
           type,
-          note
+          note,
+          supplier,
+          subcategory,
+          tags
         });
         const rid = receiptIdOf(req.body);
         if (success && rid !== void 0) await linkReceipt(req.user.id, req.params.id, rid);
@@ -7107,6 +7841,7 @@ var require_importCommit = __commonJS({
     "use strict";
     init_globals();
     var Transaction = require_transaction();
+    var { detectSupplier } = require_supplier();
     var csvImportService = require_csvImportService();
     var { query, run, transaction } = require_database();
     var money = require_money();
@@ -7164,9 +7899,9 @@ var require_importCommit = __commonJS({
             continue;
           }
           await run(
-            `INSERT INTO transactions (account_id, user_id, date, description, category, amount, type)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [account.id, userId, tx.date, tx.description, tx.category, tx.amount, tx.type]
+            `INSERT INTO transactions (account_id, user_id, date, description, category, amount, type, supplier)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [account.id, userId, tx.date, tx.description, tx.category, tx.amount, tx.type, detectSupplier(tx.description)]
           );
           inserted++;
           delta = money.add(delta, tx.amount);
@@ -9642,194 +10377,6 @@ var require_recurring = __commonJS({
       }
     });
     module2.exports = router;
-  }
-});
-
-// models/tag.js
-var require_tag = __commonJS({
-  "models/tag.js"(exports2, module2) {
-    init_globals();
-    var { query, get, run } = require_database();
-    var Tag = class {
-      // Создать тег
-      static async create(userId, name, color = "#5D5CDE") {
-        try {
-          const result = await run(
-            `INSERT INTO tags (user_id, name, color) VALUES (?, ?, ?)`,
-            [userId, name.trim(), color]
-          );
-          return this.findById(result.id, userId);
-        } catch (error) {
-          if (error.message.includes("UNIQUE")) {
-            return { error: true, message: "A tag with this name already exists" };
-          }
-          throw error;
-        }
-      }
-      // Найти по ID
-      static async findById(id, userId) {
-        return get(`SELECT * FROM tags WHERE id = ? AND user_id = ?`, [id, userId]);
-      }
-      // Получить все теги пользователя
-      static async findByUserId(userId) {
-        return query(
-          `SELECT t.*, COUNT(tt.transaction_id) as usage_count
-       FROM tags t
-       LEFT JOIN transaction_tags tt ON t.id = tt.tag_id
-       WHERE t.user_id = ?
-       GROUP BY t.id
-       ORDER BY usage_count DESC, t.name ASC`,
-          [userId]
-        );
-      }
-      // Обновить тег
-      static async update(id, userId, data) {
-        const { name, color } = data;
-        const fields = [];
-        const values = [];
-        if (name !== void 0) {
-          fields.push("name = ?");
-          values.push(name.trim());
-        }
-        if (color !== void 0) {
-          fields.push("color = ?");
-          values.push(color);
-        }
-        if (fields.length === 0) return true;
-        values.push(id, userId);
-        try {
-          await run(
-            `UPDATE tags SET ${fields.join(", ")} WHERE id = ? AND user_id = ?`,
-            values
-          );
-          return true;
-        } catch (error) {
-          if (error.message.includes("UNIQUE")) {
-            return { error: true, message: "A tag with this name already exists" };
-          }
-          throw error;
-        }
-      }
-      // Удалить тег
-      static async delete(id, userId) {
-        const result = await run(
-          `DELETE FROM tags WHERE id = ? AND user_id = ?`,
-          [id, userId]
-        );
-        return result.changes > 0;
-      }
-      // Добавить тег к транзакции
-      static async addToTransaction(transactionId, tagId) {
-        try {
-          await run(
-            `INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?)`,
-            [transactionId, tagId]
-          );
-          return true;
-        } catch (error) {
-          console.error("Error adding tag:", error);
-          return false;
-        }
-      }
-      // Удалить тег из транзакции
-      static async removeFromTransaction(transactionId, tagId) {
-        await run(
-          `DELETE FROM transaction_tags WHERE transaction_id = ? AND tag_id = ?`,
-          [transactionId, tagId]
-        );
-        return true;
-      }
-      // Установить теги для транзакции (заменяет все существующие)
-      // userId: only the caller's own tags are attached; foreign ids are ignored.
-      static async setTransactionTags(transactionId, tagIds, userId) {
-        const own = await query(`SELECT id FROM tags WHERE user_id = ?`, [userId]);
-        const allowed = new Set(own.map((t) => String(t.id)));
-        tagIds = tagIds.filter((id) => allowed.has(String(id)));
-        await run(
-          `DELETE FROM transaction_tags WHERE transaction_id = ?`,
-          [transactionId]
-        );
-        for (const tagId of tagIds) {
-          await this.addToTransaction(transactionId, tagId);
-        }
-        return true;
-      }
-      // Получить теги транзакции
-      static async getTransactionTags(transactionId) {
-        return query(
-          `SELECT t.* FROM tags t
-       JOIN transaction_tags tt ON t.id = tt.tag_id
-       WHERE tt.transaction_id = ?
-       ORDER BY t.name`,
-          [transactionId]
-        );
-      }
-      // Получить транзакции по тегу
-      static async getTransactionsByTag(tagId, userId, limit = 100) {
-        return query(
-          `SELECT tr.* FROM transactions tr
-       JOIN transaction_tags tt ON tr.id = tt.transaction_id
-       WHERE tt.tag_id = ? AND tr.user_id = ?
-       ORDER BY tr.date DESC
-       LIMIT ?`,
-          [tagId, userId, limit]
-        );
-      }
-      // Найти или создать тег по имени
-      static async findOrCreate(userId, name, color = "#5D5CDE") {
-        let tag = await get(
-          `SELECT * FROM tags WHERE user_id = ? AND name = ?`,
-          [userId, name.trim()]
-        );
-        if (!tag) {
-          const result = await this.create(userId, name, color);
-          if (result.error) return null;
-          tag = result;
-        }
-        return tag;
-      }
-      // Получить популярные теги
-      static async getPopular(userId, limit = 10) {
-        return query(
-          `SELECT t.*, COUNT(tt.transaction_id) as usage_count
-       FROM tags t
-       JOIN transaction_tags tt ON t.id = tt.tag_id
-       WHERE t.user_id = ?
-       GROUP BY t.id
-       ORDER BY usage_count DESC
-       LIMIT ?`,
-          [userId, limit]
-        );
-      }
-      // Поиск тегов
-      static async search(userId, searchTerm) {
-        return query(
-          `SELECT * FROM tags
-       WHERE user_id = ? AND name LIKE ?
-       ORDER BY name`,
-          [userId, `%${searchTerm}%`]
-        );
-      }
-      // Статистика по тегу
-      static async getTagStats(tagId, userId) {
-        const stats = await get(
-          `SELECT
-         COUNT(*) as transaction_count,
-         SUM(CASE WHEN tr.type = 'income' THEN tr.amount ELSE 0 END) as total_income,
-         SUM(CASE WHEN tr.type = 'expense' THEN ABS(tr.amount) ELSE 0 END) as total_expense
-       FROM transactions tr
-       JOIN transaction_tags tt ON tr.id = tt.transaction_id
-       WHERE tt.tag_id = ? AND tr.user_id = ?`,
-          [tagId, userId]
-        );
-        return {
-          transactionCount: stats.transaction_count || 0,
-          totalIncome: stats.total_income || 0,
-          totalExpense: stats.total_expense || 0
-        };
-      }
-    };
-    module2.exports = Tag;
   }
 });
 
@@ -14631,7 +15178,8 @@ var require_export = __commonJS({
     router.get("/transactions/csv", async (req, res) => {
       try {
         const { startDate, endDate, accountId } = req.query;
-        let sql = `SELECT t.date, t.description, t.category, t.amount, t.type, a.name as account_name, a.currency, t.note
+        let sql = `SELECT t.id, t.date, t.description, t.category, t.amount, t.type, a.name as account_name, a.currency, t.note,
+      t.subcategory, t.supplier
       FROM transactions t LEFT JOIN accounts a ON t.account_id = a.id WHERE t.user_id = ?`;
         const params = [req.user.id];
         if (startDate) {
@@ -14648,7 +15196,9 @@ var require_export = __commonJS({
         }
         sql += " ORDER BY t.date DESC";
         const transactions = await query(sql, params);
-        const headers = ["Date", "Description", "Category", "Amount", "Type", "Account", "Currency", "Note"];
+        const tagMap = await require_tag().namesFor(transactions.map((t) => t.id));
+        const q = (v) => v ? '"' + String(v).replace(/"/g, '""') + '"' : "";
+        const headers = ["Date", "Description", "Category", "Amount", "Type", "Account", "Currency", "Note", "Subcategory", "Supplier", "Tags"];
         const rows = transactions.map((t) => [
           t.date,
           '"' + (t.description || "").replace(/"/g, '""') + '"',
@@ -14657,7 +15207,10 @@ var require_export = __commonJS({
           t.type === "income" ? "Income" : "Expense",
           t.account_name || "",
           t.currency || DEFAULT_CURRENCY,
-          t.note ? '"' + String(t.note).replace(/"/g, '""') + '"' : ""
+          t.note ? '"' + String(t.note).replace(/"/g, '""') + '"' : "",
+          q(t.subcategory),
+          q(t.supplier),
+          q((tagMap.get(t.id) || []).join(", "))
         ]);
         const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
         res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -17983,6 +18536,108 @@ var require_reportService = __commonJS({
   }
 });
 
+// services/breakdownService.js
+var require_breakdownService = __commonJS({
+  "services/breakdownService.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var { query } = require_database();
+    var { cashflowOnly } = require_txFilter();
+    var fx = require_fx();
+    var money = require_money();
+    var Tag = require_tag();
+    var { detectSupplier, supplierKey } = require_supplier();
+    var { SEP } = require_categoryPath();
+    var BY = ["supplier", "category", "tag"];
+    var CFT = cashflowOnly("t");
+    function sortRows(rows, sort, dir) {
+      const k = dir === "asc" ? 1 : -1;
+      if (sort === "name") return rows.sort((a, b) => k * String(a.name).localeCompare(String(b.name)));
+      if (sort === "count") return rows.sort((a, b) => k * (a.count - b.count) || b.total - a.total);
+      return rows.sort((a, b) => k * (a.total - b.total) || String(a.name).localeCompare(String(b.name)));
+    }
+    async function breakdown(userId, opts = {}) {
+      const by = BY.includes(opts.by) ? opts.by : "supplier";
+      const type = opts.type === "income" ? "income" : "expense";
+      const sort = ["total", "name", "count"].includes(opts.sort) ? opts.sort : "total";
+      const dir = opts.dir === "asc" ? "asc" : "desc";
+      const conv = await fx.converterForUser(userId);
+      const rows = await query(
+        `SELECT t.id, t.description, t.supplier, t.category, t.subcategory, ABS(t.amount) AS amount, a.currency AS currency
+       FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id
+      WHERE t.user_id = ? AND t.type = ? AND t.date >= ? AND t.date <= ?${CFT.sql}`,
+        [userId, type, opts.start, opts.end, ...CFT.params]
+      );
+      for (const r of rows) r.value = await conv.convert(r.amount, r.currency);
+      const total = money.sum(rows.map((r) => r.value));
+      let out = [];
+      if (by === "supplier") {
+        const groups = /* @__PURE__ */ new Map();
+        for (const r of rows) {
+          const name = r.supplier || detectSupplier(r.description) || "Unknown";
+          const key = supplierKey(name) || "unknown";
+          const g = groups.get(key) || { key, name, total: 0, count: 0 };
+          g.total = money.add(g.total, r.value);
+          g.count += 1;
+          groups.set(key, g);
+        }
+        out = sortRows([...groups.values()], sort, dir).map((g) => ({ ...g, depth: 0 }));
+      } else if (by === "tag") {
+        const tags = await Tag.namesFor(rows.map((r) => r.id));
+        const groups = /* @__PURE__ */ new Map();
+        for (const r of rows) {
+          const names = tags.get(r.id);
+          for (const name of names && names.length ? names : [null]) {
+            const key = name ? name.toLowerCase() : "";
+            const g = groups.get(key) || { key, name: name || "Untagged", untagged: !name, total: 0, count: 0 };
+            g.total = money.add(g.total, r.value);
+            g.count += 1;
+            groups.set(key, g);
+          }
+        }
+        const tagged = sortRows([...groups.values()].filter((g) => !g.untagged), sort, dir);
+        out = [...tagged, ...[...groups.values()].filter((g) => g.untagged)].map((g) => ({ ...g, depth: 0 }));
+      } else {
+        const root = { children: /* @__PURE__ */ new Map() };
+        for (const r of rows) {
+          const parts = [r.category || "Uncategorized", ...r.subcategory ? String(r.subcategory).split(SEP) : []];
+          let node = root;
+          const path = [];
+          for (const part of parts) {
+            path.push(part);
+            const key = part.toLowerCase();
+            if (!node.children.has(key)) node.children.set(key, { name: part, path: path.join(SEP), total: 0, count: 0, children: /* @__PURE__ */ new Map() });
+            node = node.children.get(key);
+            node.total = money.add(node.total, r.value);
+            node.count += 1;
+          }
+        }
+        const walk = (node, depth) => {
+          for (const c of sortRows([...node.children.values()], sort, dir)) {
+            out.push({ key: c.path.toLowerCase(), name: c.name, path: c.path, depth, total: c.total, count: c.count, hasChildren: c.children.size > 0 });
+            walk(c, depth + 1);
+          }
+        };
+        walk(root, 0);
+      }
+      for (const r of out) r.percent = total > 0 ? Math.round(r.total / total * 1e3) / 10 : 0;
+      return {
+        period: { start: opts.start, end: opts.end },
+        by,
+        type,
+        sort,
+        dir,
+        currency: conv.baseCurrency,
+        total,
+        count: rows.length,
+        rows: out,
+        missingRates: conv.missingRates
+      };
+    }
+    module2.exports = { breakdown, BY };
+  }
+});
+
 // routes/reports.js
 var require_reports = __commonJS({
   "routes/reports.js"(exports2, module2) {
@@ -18102,6 +18757,19 @@ var require_reports = __commonJS({
         });
       } catch (error) {
         res.status(error.status === 400 ? 400 : 500).json({ message: error.message });
+      }
+    });
+    router.get("/breakdown", async (req, res, next) => {
+      try {
+        const year = (/* @__PURE__ */ new Date()).getFullYear();
+        const iso = /^\d{4}-\d{2}-\d{2}$/;
+        const start = iso.test(String(req.query.start || "")) ? String(req.query.start) : `${year}-01-01`;
+        const end = iso.test(String(req.query.end || "")) ? String(req.query.end) : `${year}-12-31`;
+        if (start > end) return next(badRequest("start must not be after end"));
+        const { breakdown } = require_breakdownService();
+        res.json(await breakdown(req.user.id, { start, end, by: req.query.by, type: req.query.type, sort: req.query.sort, dir: req.query.dir }));
+      } catch (error) {
+        next(error);
       }
     });
     router.get("/:id/download", async (req, res, next) => {
@@ -21552,6 +22220,8 @@ var require_txTools = __commonJS({
     init_globals();
     var { get, query } = require_database();
     var Transaction = require_transaction();
+    var Tag = require_tag();
+    var { detectSupplier } = require_supplier();
     var { AccountPermission } = require_permission();
     var dates = require_dates();
     var { cashflowOnly } = require_txFilter();
@@ -21587,6 +22257,9 @@ var require_txTools = __commonJS({
         description: t.description,
         note: t.note || void 0,
         category: t.category,
+        subcategory: t.subcategory || void 0,
+        supplier: t.supplier || void 0,
+        tags: t.tags && t.tags.length ? t.tags : void 0,
         type: t.type,
         amount: r2(t.amount),
         currency: t.currency || void 0,
@@ -21635,7 +22308,8 @@ var require_txTools = __commonJS({
             end_date: dateProp("To date YYYY-MM-DD (inclusive)"),
             type: { type: "string", enum: ["income", "expense", "transfer"] },
             category: { type: "string", description: "Exact category name, see list_categories" },
-            search: { type: "string", description: "Part of the description, the person's note or the category" },
+            search: { type: "string", description: "Part of the description, the person's note, the supplier or the category" },
+            supplier: { type: "string", description: 'Only this supplier, e.g. "Amazon"' },
             min_amount: { type: "number", description: "Minimum absolute amount" },
             max_amount: { type: "number", description: "Maximum absolute amount" },
             limit: { type: "integer", minimum: 1, maximum: 200, description: "Default 50" },
@@ -21665,13 +22339,19 @@ var require_txTools = __commonJS({
           if (clip(a.category, 100)) add("t.category = ?", clip(a.category, 100));
           if (clip(a.search, 100)) {
             const q = `%${clip(a.search, 100)}%`;
-            add("(t.description LIKE ? OR t.category LIKE ? OR t.note LIKE ?)", q, q, q);
+            add("(t.description LIKE ? OR t.category LIKE ? OR t.note LIKE ? OR t.supplier LIKE ? OR t.subcategory LIKE ?)", q, q, q, q, q);
           }
+          if (clip(a.supplier, 80)) add("LOWER(t.supplier) = LOWER(?)", clip(a.supplier, 80));
           if (a.min_amount !== void 0 && a.min_amount !== null && a.min_amount !== "") add("ABS(t.amount) >= ?", Math.abs(num(a.min_amount, "min_amount")));
           if (a.max_amount !== void 0 && a.max_amount !== null && a.max_amount !== "") add("ABS(t.amount) <= ?", Math.abs(num(a.max_amount, "max_amount")));
           sql += " ORDER BY t.date DESC, t.id DESC LIMIT ? OFFSET ?";
           params.push(limit, (page - 1) * limit);
           const rows = await query(sql, params);
+          const tagMap = await Tag.namesFor(rows.map((r) => r.id));
+          for (const r of rows) {
+            r.tags = tagMap.get(r.id) || [];
+            if (!r.supplier && (r.type === "income" || r.type === "expense")) r.supplier = detectSupplier(r.description);
+          }
           return { count: rows.length, page, transactions: rows.map(txOut), more: rows.length === limit ? `page ${page + 1}` : void 0 };
         }
       },
@@ -21807,6 +22487,9 @@ var require_txTools = __commonJS({
             description: { type: "string", description: 'e.g. "Groceries, Metro"' },
             category: { type: "string", description: 'Category name, default "Other"' },
             note: { type: "string", description: `The person's own note on what it was, e.g. "household supplies". With no category, the person's note rules may pick one` },
+            subcategory: { type: "string", description: 'Levels under the category, e.g. "Household Supplies \u203A Towels" (category "Shopping"). A category given as a path "Shopping \u203A Household Supplies \u203A Towels" works too' },
+            supplier: { type: "string", description: 'Who the money went to, e.g. "Amazon". Default: read from the description' },
+            tags: { type: "array", items: { type: "string" }, description: 'Free tags, e.g. ["towels", "cottage"]' },
             client_tx_id: { type: "string", description: "Optional idempotency key: the same key never adds twice" }
           }
         },
@@ -21836,15 +22519,18 @@ var require_txTools = __commonJS({
             description: clip(a.description, 500) || "",
             category: clip(a.category, 100) || "Other",
             clientTxId: key,
-            note: a.note === void 0 ? void 0 : clip(a.note, 500)
+            note: a.note === void 0 ? void 0 : clip(a.note, 500),
+            subcategory: a.subcategory === void 0 ? void 0 : clip(a.subcategory, 200),
+            supplier: a.supplier === void 0 ? void 0 : clip(a.supplier, 80),
+            tags: Array.isArray(a.tags) ? a.tags.map((x) => clip(x, 40)) : void 0
           });
-          return { transaction: txOut({ id: t.id, date, description: t.description, note: t.note, category: t.category, type: t.type, amount: t.amount, account_id: accountId, account_name: acc.name, currency: acc.currency }) };
+          return { transaction: txOut({ id: t.id, date, description: t.description, note: t.note, category: t.category, subcategory: t.subcategory, supplier: t.supplier, tags: t.tags, type: t.type, amount: t.amount, account_id: accountId, account_name: acc.name, currency: acc.currency }) };
         }
       },
       {
         name: "update_transaction",
         title: "Edit transaction",
-        description: "Changes the date, description, note, category, amount or type of one transaction. Only the fields given change. Prefer the note for what was bought: the bank description is what duplicate detection on import compares. A new note with the category left as it was lets the person's note rules set the category. For a transfer both legs change together; its type stays.",
+        description: "Changes the date, description, note, category or subcategory, supplier, tags, amount or type of one transaction. Only the fields given change. Prefer the note for what was bought: the bank description is what duplicate detection on import compares. A new note with the category left as it was lets the person's note rules set the category. For a transfer both legs change together; its type stays.",
         inputSchema: {
           type: "object",
           required: ["transaction_id"],
@@ -21853,7 +22539,10 @@ var require_txTools = __commonJS({
             date: dateProp("New date YYYY-MM-DD"),
             description: { type: "string" },
             note: { type: "string", description: "The person's own note; empty string clears it" },
-            category: { type: "string" },
+            category: { type: "string", description: 'Category, or a path "Shopping \u203A Household Supplies \u203A Towels"' },
+            subcategory: { type: "string", description: "Levels under the category; empty string clears them" },
+            supplier: { type: "string", description: "Who the money went to; empty string goes back to reading it from the description" },
+            tags: { type: "array", items: { type: "string" }, description: "Replaces all tags; [] removes them" },
             amount: { type: "number", description: "New positive amount" },
             type: { type: "string", enum: ["income", "expense"] }
           }
@@ -21867,7 +22556,10 @@ var require_txTools = __commonJS({
           if (a.date !== void 0) data.date = optDate(a.date, "date");
           if (a.description !== void 0) data.description = clip(a.description, 500);
           if (a.note !== void 0) data.note = a.note === null ? null : clip(a.note, 500);
-          if (a.category !== void 0 && clip(a.category, 100)) data.category = clip(a.category, 100);
+          if (a.category !== void 0 && clip(a.category, 200)) data.category = clip(a.category, 200);
+          if (a.subcategory !== void 0) data.subcategory = a.subcategory === null ? null : clip(a.subcategory, 200);
+          if (a.supplier !== void 0) data.supplier = a.supplier === null ? null : clip(a.supplier, 80);
+          if (Array.isArray(a.tags)) data.tags = a.tags.map((x) => clip(x, 40));
           if (a.amount !== void 0) {
             const n = Math.abs(num(a.amount, "amount"));
             if (n === 0) throw new TxToolError("amount must not be zero");
@@ -29355,7 +30047,7 @@ var require_routes = __commonJS({
 var require_schema = __commonJS({
   "engine/schema.sql"(exports2, module2) {
     module2.exports = `-- engine/schema.sql \u2014 GENERATED by engine/build.js from db/database.js initDatabase() + migrations/.
--- Do not edit. 77 tables, 37 migrations.
+-- Do not edit. 77 tables, 38 migrations.
 CREATE TABLE IF NOT EXISTS users (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           username TEXT UNIQUE NOT NULL,
@@ -29391,7 +30083,7 @@ CREATE TABLE IF NOT EXISTS transactions (
           amount REAL NOT NULL,
           type TEXT NOT NULL,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, transfer_id TEXT, cleared BOOLEAN DEFAULT 0, client_tx_id TEXT, note TEXT, receipt_id INTEGER,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, transfer_id TEXT, cleared BOOLEAN DEFAULT 0, client_tx_id TEXT, note TEXT, supplier TEXT, subcategory TEXT, receipt_id INTEGER,
           FOREIGN KEY (account_id) REFERENCES accounts (id),
           FOREIGN KEY (user_id) REFERENCES users (id)
         );
@@ -30517,6 +31209,8 @@ CREATE INDEX IF NOT EXISTS idx_mcp_pdf_drops_exp ON mcp_pdf_drops (expires_at);
 ;;
 CREATE INDEX IF NOT EXISTS idx_vault_actions_user ON vault_actions (user_id, done_at);
 ;;
+CREATE INDEX IF NOT EXISTS idx_transactions_user_supplier ON transactions (user_id, supplier);
+;;
 CREATE INDEX IF NOT EXISTS idx_transactions_receipt ON transactions (receipt_id);
 ;;
 CREATE INDEX IF NOT EXISTS idx_user_files_user ON user_files (user_id);
@@ -30592,6 +31286,8 @@ INSERT OR IGNORE INTO schema_migrations (name) VALUES ('036_vault_actions');
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('037_transaction_note');
 ;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('038_feedback_done');
+;;
+INSERT OR IGNORE INTO schema_migrations (name) VALUES ('039_tx_supplier_subcategory');
 ;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('040_receipt_attach');
 `;
@@ -31763,6 +32459,35 @@ var require_feedback_done = __commonJS({
   }
 });
 
+// migrations/039_tx_supplier_subcategory.js
+var require_tx_supplier_subcategory = __commonJS({
+  "migrations/039_tx_supplier_subcategory.js"(exports2, module2) {
+    init_globals();
+    var { detectSupplier } = require_supplier();
+    module2.exports = {
+      name: "039_tx_supplier_subcategory",
+      async up(db2, { columnExists }) {
+        if (!await columnExists(db2, "transactions", "supplier")) {
+          await db2.run("ALTER TABLE transactions ADD COLUMN supplier TEXT");
+        }
+        if (!await columnExists(db2, "transactions", "subcategory")) {
+          await db2.run("ALTER TABLE transactions ADD COLUMN subcategory TEXT");
+        }
+        await db2.run("CREATE INDEX IF NOT EXISTS idx_transactions_user_supplier ON transactions (user_id, supplier)");
+        const rows = await db2.query(
+          `SELECT id, description FROM transactions
+        WHERE (supplier IS NULL OR supplier = '') AND type IN ('income', 'expense')
+          AND description IS NOT NULL AND description != ''`
+        );
+        for (const r of rows) {
+          const s = detectSupplier(r.description);
+          if (s) await db2.run("UPDATE transactions SET supplier = ? WHERE id = ?", [s, r.id]);
+        }
+      }
+    };
+  }
+});
+
 // migrations/040_receipt_attach.js
 var require_receipt_attach = __commonJS({
   "migrations/040_receipt_attach.js"(exports2, module2) {
@@ -31836,6 +32561,7 @@ var require_migrations = __commonJS({
       { file: "036_vault_actions.js", mod: require_vault_actions() },
       { file: "037_transaction_note.js", mod: require_transaction_note() },
       { file: "038_feedback_done.js", mod: require_feedback_done() },
+      { file: "039_tx_supplier_subcategory.js", mod: require_tx_supplier_subcategory() },
       { file: "040_receipt_attach.js", mod: require_receipt_attach() }
     ];
   }

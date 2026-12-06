@@ -13,7 +13,7 @@ const ReportsModule = {
 
   async init() {
     await UI.loadBaseCurrency();
-    await Promise.all([this.loadReports(), this.loadTypes()]);
+    await Promise.all([this.loadReports(), this.loadTypes(), window.FMBreakdown ? FMBreakdown.init() : null]);
   },
 
   // Money formatter: report totals are in the report's currency (server lib/fx).
@@ -327,6 +327,7 @@ const ReportsModule = {
     return `
       <div class="reports-page">
         <div class="page-header"><h1><i class="fas fa-file-alt"></i> ${t('reports.title')}</h1></div>
+        ${window.FMBreakdown ? FMBreakdown.card() : ''}
         <div class="card"><h2>${t('reports.createTitle')}</h2><div id="report-types" class="report-types-grid"></div></div>
         <div class="card"><h2>${t('reports.history')}</h2><div id="reports-history"></div></div>
       </div>

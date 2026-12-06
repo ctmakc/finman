@@ -87,6 +87,8 @@ router.get('/', authenticate, async (req, res) => {
       minAmount,
       maxAmount,
       search,
+      supplier: typeof req.query.supplier === 'string' ? req.query.supplier.slice(0, 80) : undefined,
+      tag: typeof req.query.tag === 'string' ? req.query.tag.slice(0, 40) : undefined,
       page: parsedPage,
       limit: parsedLimit,
       sortBy,
@@ -113,7 +115,10 @@ router.post('/', authenticate, async (req, res) => {
       category,
       amount,
       type,
-      note
+      note,
+      supplier,
+      subcategory,
+      tags
     } = req.body;
 
     // Проверка обязательных полей
@@ -192,7 +197,10 @@ router.post('/', authenticate, async (req, res) => {
         amount,
         type: type || (amount >= 0 ? 'income' : 'expense'),
         clientTxId,
-        note
+        note,
+        supplier,
+        subcategory,
+        tags
       });
     } catch (err) {
       // Два одновременных повтора: второй упирается в уникальный индекс.
@@ -311,7 +319,10 @@ router.put('/:id', authenticate, async (req, res, next) => {
       category, 
       amount, 
       type,
-      note
+      note,
+      supplier,
+      subcategory,
+      tags
     } = req.body;
     
     // Обновление транзакции (note — своя заметка; описание банка не трогаем, им живёт поиск дублей)
@@ -321,7 +332,10 @@ router.put('/:id', authenticate, async (req, res, next) => {
       category,
       amount,
       type,
-      note
+      note,
+      supplier,
+      subcategory,
+      tags
     });
     
     // Attach a receipt to an existing transaction (or detach with receiptId: null).

@@ -76,7 +76,8 @@ router.get('/csv', async (req, res, next) => {
 router.get('/transactions/csv', async (req, res) => {
   try {
     const { startDate, endDate, accountId } = req.query;
-    let sql = `SELECT t.date, t.description, t.category, t.amount, t.type, a.name as account_name, a.currency, t.note
+    let sql = `SELECT t.id, t.date, t.description, t.category, t.amount, t.type, a.name as account_name, a.currency, t.note,
+      t.subcategory, t.supplier
       FROM transactions t LEFT JOIN accounts a ON t.account_id = a.id WHERE t.user_id = ?`;
     const params = [req.user.id];
     if (startDate) { sql += ' AND t.date >= ?'; params.push(startDate); }
@@ -84,12 +85,15 @@ router.get('/transactions/csv', async (req, res) => {
     if (accountId) { sql += ' AND t.account_id = ?'; params.push(accountId); }
     sql += ' ORDER BY t.date DESC';
     const transactions = await query(sql, params);
-    // Note goes last: our own CSV import reads the first five columns by position.
-    const headers = ['Date', 'Description', 'Category', 'Amount', 'Type', 'Account', 'Currency', 'Note'];
+    const tagMap = await require('../models/tag').namesFor(transactions.map((t) => t.id));
+    const q = (v) => (v ? '"' + String(v).replace(/"/g, '""') + '"' : '');
+    // Note and the newer columns go last: our own CSV import reads the first five columns by position.
+    const headers = ['Date', 'Description', 'Category', 'Amount', 'Type', 'Account', 'Currency', 'Note', 'Subcategory', 'Supplier', 'Tags'];
     const rows = transactions.map(t => [
       t.date, '"' + (t.description || '').replace(/"/g, '""') + '"', t.category || '',
       t.amount, t.type === 'income' ? 'Income' : 'Expense', t.account_name || '', t.currency || DEFAULT_CURRENCY,
-      t.note ? '"' + String(t.note).replace(/"/g, '""') + '"' : ''
+      t.note ? '"' + String(t.note).replace(/"/g, '""') + '"' : '',
+      q(t.subcategory), q(t.supplier), q((tagMap.get(t.id) || []).join(', '))
     ]);
     const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');

@@ -143,6 +143,22 @@ router.post('/generate', async (req, res, next) => {
 
 // wave-2 pdf-reports: стрим PDF отчёта на скачивание.
 // GET /api/reports/:id/download -> application/pdf (буфер начинается с '%PDF').
+// Where the money went: GET /api/reports/breakdown?by=supplier|category|tag&start=&end=&type=expense|income&sort=total|name|count&dir=desc|asc
+// (services/breakdownService.js). Default period: this calendar year.
+router.get('/breakdown', async (req, res, next) => {
+  try {
+    const year = new Date().getFullYear();
+    const iso = /^\d{4}-\d{2}-\d{2}$/;
+    const start = iso.test(String(req.query.start || '')) ? String(req.query.start) : `${year}-01-01`;
+    const end = iso.test(String(req.query.end || '')) ? String(req.query.end) : `${year}-12-31`;
+    if (start > end) return next(badRequest('start must not be after end'));
+    const { breakdown } = require('../services/breakdownService');
+    res.json(await breakdown(req.user.id, { start, end, by: req.query.by, type: req.query.type, sort: req.query.sort, dir: req.query.dir }));
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get('/:id/download', async (req, res, next) => {
   try {
     const { report, pdf } = await reportService.getReportPdf(req.user.id, req.params.id);
