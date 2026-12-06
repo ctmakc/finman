@@ -146,7 +146,11 @@ router.post('/', postLimiter, optionalAuth, async (req, res) => {
       });
     }
     forward(row, { viewport: b.viewport, ua: req.headers['user-agent'] }, req.user);
-    res.status(201).json({ ok: true, id: r.id, from: userId ? 'user' : 'guest' });
+    // The person gets a thank-you email right away (signed in, a real report; once per message).
+    const thanks = require('../services/feedbackThanks');
+    const mailed = Boolean(userId && req.user.email && thanks.isReport(row));
+    if (mailed) thanks.received(r.id).catch(() => {});
+    res.status(201).json({ ok: true, id: r.id, from: userId ? 'user' : 'guest', mailed });
   } catch (error) {
     console.error('feedback post failed:', error.message);
     res.status(500).json({ error: true, message: 'Could not save your message' });

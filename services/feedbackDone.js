@@ -39,8 +39,11 @@ async function markDone(id, { what, url } = {}) {
   await run(
     `UPDATE feedback SET status = 'done', done_note = ?, done_url = ?, done_at = COALESCE(done_at, CURRENT_TIMESTAMP)
       WHERE id = ?`, [c.what, c.url, row.id]);
+  // The sender hears about it once: «what you suggested is in Finman now» (services/feedbackThanks.js).
+  const mail = await require('./feedbackThanks').done(row.id);
   const after = await load(row.id);
   return {
+    mail,
     id: after.id,
     done: true,
     from: after.user_id ? `#${after.user_id}${after.user_email ? ' ' + after.user_email : ''}` : 'guest',

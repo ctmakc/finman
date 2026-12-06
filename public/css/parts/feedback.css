@@ -11,6 +11,7 @@
 :root .fb-done-ico { font-size: 1.6rem; color: var(--fm-primary); }
 :root .fb-done-h { margin: 0; font-weight: 700; font-size: 1.1rem; color: var(--fm-ink); }
 :root .fb-done-p { margin: 0; max-width: 34ch; color: var(--fm-ink-2); line-height: 1.5; }
+:root .fb-done-mail { font-size: .88rem; color: var(--fm-ink-3); }
 :root .fb-done .form-actions { justify-content: center; width: 100%; }
 :root .fb-tabs {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
