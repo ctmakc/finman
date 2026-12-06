@@ -42,7 +42,8 @@ function prompt(categories, today) {
     'This is a photo of a purchase receipt (store, restaurant, gas station, online order).',
     'Read it and answer with ONLY one JSON object, no markdown, with these keys:',
     '"merchant": store or business name as printed at the top (short, e.g. "Walmart", "Costco Wholesale"), or null;',
-    '"date": purchase date as YYYY-MM-DD, or null. North American receipts print MM/DD/YY; today is ' + today + ', a receipt is never in the future;',
+    '"date_printed": the purchase date exactly as printed on the receipt (e.g. "09/08/21"), or null;',
+    '"date": the same date as YYYY-MM-DD, or null. US and Canadian receipts print MM/DD/YY; today is ' + today + ', a receipt is never in the future;',
     '"currency": ISO 4217 code (CAD, USD, EUR, UAH...) from symbols, tax names (HST/GST/PST/QST = CAD) or address; null if unknown;',
     '"subtotal": number or null; "tax": total of all tax lines (number) or null; "total": the final amount paid (number) or null;',
     '"items": array of purchased lines {"name": short readable product name, "qty": number or null, "price": the line amount (number, negative for discounts/coupons/instant savings)}.',
@@ -83,6 +84,24 @@ function calendarDate(y, mo, d, now) {
   return iso >= min && iso <= max ? iso : null;
 }
 
+// "09/08/21", "9-8-2021", "08.09.2021": the first two numbers swap meaning by country. When one of
+// them is above 12 the order is clear; otherwise US/Canadian dollars mean MM/DD, anything else DD/MM.
+// Year-first dates ("2021/09/08") are YYYY/MM/DD.
+function printedDate(raw, currency, now) {
+  if (typeof raw !== 'string') return null;
+  const t = raw.trim();
+  let m = t.match(/^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})\b/);
+  if (m) return calendarDate(+m[1], +m[2], +m[3], now);
+  m = t.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})\b/);
+  if (!m) return null;
+  const a = +m[1]; const b = +m[2];
+  let y = +m[3];
+  if (m[3].length === 2) y += 2000;
+  let mo; let d;
+  if (a > 12 && b <= 12) { d = a; mo = b; } else if (b > 12 && a <= 12) { mo = a; d = b; } else if (['USD', 'CAD', null].includes(currency || null)) { mo = a; d = b; } else { d = a; mo = b; }
+  return calendarDate(y, mo, d, now);
+}
+
 function parseJson(text) {
   if (!text) return null;
   let raw = String(text).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
@@ -103,13 +122,14 @@ function normalize(obj, { categories, now }) {
       price: num(it.price),
       category: pickCategory(it.category, categories),
     })) : [];
-  let date = null;
-  if (typeof obj.date === 'string') {
+  let currency = null;
+  if (typeof obj.currency === 'string' && /^[a-z]{3}$/i.test(obj.currency.trim())) currency = obj.currency.trim().toUpperCase();
+  // The printed date decides the day/month order, not the model (it flipped 09/08/21 to August once).
+  let date = printedDate(obj.date_printed, currency, now);
+  if (!date && typeof obj.date === 'string') {
     const m = obj.date.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
     date = m ? calendarDate(+m[1], +m[2], +m[3], now) : ocr.detectDate(obj.date, now);
   }
-  let currency = null;
-  if (typeof obj.currency === 'string' && /^[a-z]{3}$/i.test(obj.currency.trim())) currency = obj.currency.trim().toUpperCase();
   const merchant = typeof obj.merchant === 'string' && obj.merchant.trim() ? obj.merchant.trim().replace(/\s{2,}/g, ' ').slice(0, 80) : null;
   let total = num(obj.total);
   if (total !== null) total = Math.abs(total);
@@ -182,4 +202,4 @@ async function readReceipt({ buffer, mime, categories, today, now = new Date() }
   return { ...out, ms: Date.now() - t0 };
 }
 
-module.exports = { readReceipt, normalize, parseJson, prompt, visionReady, sniffMime };
+module.exports = { readReceipt, normalize, parseJson, prompt, visionReady, sniffMime, printedDate };

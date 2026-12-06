@@ -262,3 +262,21 @@ describe('deleting frees the photo', () => {
     await ctx.request.delete(`/api/receipts/${rid}`).set(auth(ctx.token));
   });
 });
+
+describe('printed date order', () => {
+  const now = new Date('2026-12-05T12:00:00Z');
+  test('the printed date wins over the model\'s ISO guess', () => {
+    const out = reader.normalize({ merchant: 'Walmart', date: '2021-08-09', date_printed: '09/08/21', currency: 'USD', total: 29.02 }, { categories: [], now });
+    expect(out.date).toBe('2021-09-08');
+  });
+  test('dollars: MM/DD; euro, hryvnia: DD/MM; a number above 12 settles it; year first stays', () => {
+    expect(reader.printedDate('09/08/21', 'CAD', now)).toBe('2021-09-08');
+    expect(reader.printedDate('09/08/21', null, now)).toBe('2021-09-08');
+    expect(reader.printedDate('09.08.2021', 'EUR', now)).toBe('2021-08-09');
+    expect(reader.printedDate('25/11/2026', 'USD', now)).toBe('2026-11-25');
+    expect(reader.printedDate('11/25/26', 'UAH', now)).toBe('2026-11-25');
+    expect(reader.printedDate('2021/09/08 21:03', 'USD', now)).toBe('2021-09-08');
+    expect(reader.printedDate('12/31/30', 'USD', now)).toBeNull();
+    expect(reader.printedDate('Sep 8 2021', 'USD', now)).toBeNull();
+  });
+});
