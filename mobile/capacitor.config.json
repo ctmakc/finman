@@ -41,5 +41,5 @@
       "resizeOnFullScreen": true
     }
   },
-  "appendUserAgent": "FinmanApp/1.0"
+  "appendUserAgent": "FinmanApp/1.1"
 }
