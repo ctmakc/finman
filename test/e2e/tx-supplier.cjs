@@ -221,6 +221,10 @@ const post = (page, url, data, method = 'POST') => appApi(page, url, { method, h
           await page.waitForTimeout(1800);
           const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
           check(`${pg} ${w}: no sideways scroll`, over <= 0, over);
+          if (pg === 'transactions' && w === 1440) {
+            const chip = await page.evaluate(() => { const c = document.querySelector('#transactions-list .tx-category-path'); return c ? { text: c.textContent.trim(), cut: c.scrollWidth > c.clientWidth + 1 } : null; });
+            check('transactions 1440: the whole path Shopping › Household Supplies › Towels is visible', chip && chip.text === 'Shopping › Household Supplies › Towels' && !chip.cut, JSON.stringify(chip));
+          }
           await page.evaluate(() => window.scrollTo(0, 0));
           await shot(page, `${pg}-${w}-full`, true);
         }

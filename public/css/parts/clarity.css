@@ -82,7 +82,8 @@
 .tx-supplier-text { font-size: 0.75rem; font-weight: 500; color: var(--sd-ink-3, #5C6B65); line-height: 1.3; }
 .tx-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 .tx-tag { font-size: 11.5px; font-weight: 500; line-height: 1.4; padding: 0 6px; border-radius: 6px; background: var(--sd-money-soft, #DDEFE7); color: var(--sd-money, #0C7254); white-space: nowrap; }
-.tx-category-path .tx-cat-mid, .tx-category-path .tx-cat-leaf { font-weight: inherit; }
+/* A path chip is one line of text (the base chip is a flex row with a gap between its children). */
+:root .tx-category-chip.tx-category-path { display: inline-block; max-width: 24rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 .tx-field-hint { display: block; margin-top: 4px; font-size: 0.8rem; color: var(--fm-ink-3); line-height: 1.35; }
 .tx-filter-total { margin-left: 12px; font-size: 13px; color: var(--sd-ink-2, #4A5A54); }
 
