@@ -17,7 +17,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    # xcode-27: GitHub image with Xcode 27 (the iOS 27 SDK); macos-26 carries Xcode 26 only.
+    runs-on: xcode-27
     timeout-minutes: 45
     defaults:
       run:
