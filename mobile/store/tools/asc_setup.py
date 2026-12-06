@@ -85,6 +85,25 @@ if pts.get("data"):
         "included": [{"type": "appPrices", "id": "${p0}", "attributes": {"startDate": None},
                       "relationships": {"appPricePoint": {"data": {"type": "appPricePoints", "id": free}}}}]}), "price free")
 
+# Content rights: Finman shows only the user's own data and its own texts.
+ok(patch(f"/v1/apps/{APP}", {"data": {"type": "apps", "id": APP, "attributes": {"contentRightsDeclaration": "DOES_NOT_USE_THIRD_PARTY_CONTENT"}}}), "content rights")
+
+# Availability: every territory except mainland China (new apps there need an ICP filing), new territories on.
+av = get(f"/v1/apps/{APP}/appAvailabilityV2")
+if not av.get("data"):
+    terr = [t["id"] for t in get("/v1/territories?limit=200")["data"] if t["id"] != "CHN"]
+    rel, inc = [], []
+    for t in terr:
+        tid = "${ta-%s}" % t
+        rel.append({"type": "territoryAvailabilities", "id": tid})
+        inc.append({"type": "territoryAvailabilities", "id": tid, "attributes": {"available": True},
+                    "relationships": {"territory": {"data": {"type": "territories", "id": t}}}})
+    ok(post("/v2/appAvailabilities", {"data": {"type": "appAvailabilities", "attributes": {"availableInNewTerritories": True},
+        "relationships": {"app": {"data": {"type": "apps", "id": APP}}, "territoryAvailabilities": {"data": rel}}}, "included": inc}),
+       f"availability {len(terr)} territories")
+else:
+    print("ok  availability already set")
+
 notes = open(os.path.join(HERE, "..", "review-notes.txt")).read().replace("DEMO_EMAIL", env["DEMO_EMAIL"]).strip()
 rv = get(f"/v1/appStoreVersions/{ver}/appStoreReviewDetail")
 attrs = {"contactFirstName": os.environ.get("ASC_CONTACT_FIRST", "Maksym"), "contactLastName": os.environ.get("ASC_CONTACT_LAST", "Stepanenko"),
