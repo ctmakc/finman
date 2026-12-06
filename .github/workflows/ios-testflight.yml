@@ -33,12 +33,26 @@ jobs:
           cache: npm
           cache-dependency-path: mobile/package-lock.json
 
-      - name: Select Xcode 26
+      # App Store Connect warns (ITMS-90725) and later rejects builds made with an older iOS SDK.
+      # Take the newest Xcode on the runner and stop the build if its iPhone SDK is below
+      # MIN_IOS_SDK_MAJOR (raise it every September with the new iOS) or if a newer Xcode exists.
+      - name: Select newest Xcode and check the iOS SDK
+        env:
+          MIN_IOS_SDK_MAJOR: 27
         run: |
-          XC=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          ls -d /Applications/Xcode*.app
+          XC=$(ls -d /Applications/Xcode_[0-9]*.app | grep -viE 'beta|_rc' | sort -V | tail -1)
           echo "Using $XC"
           sudo xcode-select -s "$XC"
           xcodebuild -version
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version)
+          MAJOR=${SDK%%.*}
+          echo "iPhone SDK $SDK"
+          echo "### iOS SDK $SDK ($(xcodebuild -version | head -1))" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$MAJOR" -lt "$MIN_IOS_SDK_MAJOR" ]; then
+            echo "::error::iPhone SDK $SDK is older than iOS $MIN_IOS_SDK_MAJOR; App Store Connect flags such builds (ITMS-90725). Use a runner image with Xcode $MIN_IOS_SDK_MAJOR or newer."
+            exit 1
+          fi
 
       - name: Install and sync
         run: |

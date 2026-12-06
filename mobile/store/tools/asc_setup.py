@@ -91,16 +91,16 @@ ok(patch(f"/v1/apps/{APP}", {"data": {"type": "apps", "id": APP, "attributes": {
 # Availability: every territory except mainland China (new apps there need an ICP filing), new territories on.
 av = get(f"/v1/apps/{APP}/appAvailabilityV2")
 if not av.get("data"):
-    terr = [t["id"] for t in get("/v1/territories?limit=200")["data"] if t["id"] != "CHN"]
+    terr = [t["id"] for t in get("/v1/territories?limit=200")["data"]]  # Apple wants every territory listed
     rel, inc = [], []
     for t in terr:
         tid = "${ta-%s}" % t
         rel.append({"type": "territoryAvailabilities", "id": tid})
-        inc.append({"type": "territoryAvailabilities", "id": tid, "attributes": {"available": True},
+        inc.append({"type": "territoryAvailabilities", "id": tid, "attributes": {"available": t != "CHN"},
                     "relationships": {"territory": {"data": {"type": "territories", "id": t}}}})
     ok(post("/v2/appAvailabilities", {"data": {"type": "appAvailabilities", "attributes": {"availableInNewTerritories": True},
         "relationships": {"app": {"data": {"type": "apps", "id": APP}}, "territoryAvailabilities": {"data": rel}}}, "included": inc}),
-       f"availability {len(terr)} territories")
+       f"availability {len(terr) - 1} of {len(terr)} territories")
 else:
     print("ok  availability already set")
 
