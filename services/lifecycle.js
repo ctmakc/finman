@@ -152,10 +152,12 @@ async function newFeedback() {
   const cur = await query(`SELECT kind FROM lifecycle_emails WHERE user_id = 0 AND kind LIKE 'digest_fb:%'`).catch(() => []);
   const after = cur.reduce((m, r) => Math.max(m, Number(String(r.kind).split(':')[1]) || 0), 0);
   return query(
-    `SELECT id, user_id, kind, trigger, rating, answer, comment, device, created_at FROM feedback
-      WHERE id > ? AND is_test = 0 ORDER BY id`, [after]).catch(() => []);
+    `SELECT f.id, f.user_id, u.email AS user_email, f.kind, f.trigger, f.rating, f.answer, f.comment, f.device, f.created_at
+       FROM feedback f LEFT JOIN users u ON u.id = f.user_id
+      WHERE f.id > ? AND f.is_test = 0 ORDER BY f.id`, [after]).catch(() => []);
 }
-const fbText = (f) => `#${f.user_id || 'deleted'} · ${f.kind}/${f.trigger}${f.rating ? ' · ' + f.rating + '/5' : ''}`
+// Who sent it: #id + email from the account, or guest (no sign-in / account deleted).
+const fbText = (f) => `${f.user_id ? '#' + f.user_id + (f.user_email ? ' ' + f.user_email : '') : 'guest'} · ${f.kind}/${f.trigger}${f.rating ? ' · ' + f.rating + '/5' : ''}`
   + `${f.answer ? ' · ' + f.answer : ''}${f.comment ? ' · "' + String(f.comment).slice(0, 400) + '"' : ''}`;
 
 async function runDigest({ now = new Date() } = {}) {

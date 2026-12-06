@@ -182,6 +182,8 @@ app.use('/op', trackRoutes.opRelay);
 // blob_b64, /setup) may exceed the 10 MB default — own parsers, ДО общего json-парсера.
 app.put('/api/vault/blob', express.raw({ type: () => true, limit: '25mb' }));
 app.post('/api/vault/setup', express.json({ limit: '35mb' }));
+// Receipt photos (ciphertext from the browser for vault accounts): raw, ≤ 8 MB checked in the router.
+app.put('/api/vault/files/:id', express.raw({ type: () => true, limit: '9mb' }));
 app.use('/api/vault', (err, req, res, next) => {
   if (err && err.type === 'entity.too.large') {
     return res.status(413).json({ error: true, code: 'TOO_LARGE', message: 'Vault is too large' });
@@ -298,6 +300,7 @@ app.use('/api/calendar', calendarRoutes);
 app.use('/api/widgets', widgetsRoutes);
 app.use('/api/forecast', forecastRoutes);
 // Finman Vault (E2E encryption): JWT inside the router.
+app.use('/api/vault/files', require('./routes/userFiles'));
 app.use('/api/vault', require('./routes/vault'));
 
 // Middleware для проверки аутентификации API

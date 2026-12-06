@@ -17,6 +17,8 @@ const RulesModule = {
   // Labels are i18n keys, resolved at render time (t() comes from i18n.js).
   FIELDS: [
     { value: 'description', key: 'common.description' },
+    { value: 'note', key: 'transactions.field.note' },
+    { value: 'supplier', key: 'transactions.field.supplier' },
     { value: 'category', key: 'common.category' },
     { value: 'amount', key: 'common.amount' },
   ],

@@ -14,6 +14,8 @@
 
 const { query, get, run, transaction } = require('../db/database');
 const CategoryRule = require('../models/categoryRule');
+const { splitPath } = require('../lib/categoryPath');
+const { detectSupplier } = require('../lib/supplier');
 
 // Плейсхолдеры «без категории», которые проставляет дефолт Transaction.create
 // и репорт-слой. Считаем такие транзакции некатегоризированными.
@@ -97,19 +99,38 @@ function firstMatch(rules, tx) {
   return null;
 }
 
-// Получить некатегоризированные расходные транзакции пользователя.
-async function getUncategorizedExpenses(userId, limit) {
-  // ВАЖНО: SQLite LOWER() не понижает кириллицу ('Other' != 'прочее'), поэтому
-  // плейсхолдер-фильтр делаем в JS через isUncategorized() (JS toLowerCase знает кириллицу).
+async function expenseRows(userId) {
   const rows = await query(
-    `SELECT id, date, description, category, amount, type
+    `SELECT id, date, description, note, category, subcategory, supplier, amount, type
        FROM transactions
       WHERE user_id = ? AND type = 'expense'
       ORDER BY date DESC, id DESC`,
     [userId]
   );
+  // A rule on the supplier sees the one shown in the list (read from the description when empty).
+  for (const r of rows) if (!r.supplier) r.supplier = detectSupplier(r.description) || '';
+  return rows;
+}
+
+// Получить некатегоризированные расходные транзакции пользователя.
+async function getUncategorizedExpenses(userId, limit) {
+  // ВАЖНО: SQLite LOWER() не понижает кириллицу ('Other' != 'прочее'), поэтому
+  // плейсхолдер-фильтр делаем в JS через isUncategorized() (JS toLowerCase знает кириллицу).
+  const rows = await expenseRows(userId);
   const uncats = rows.filter((r) => isUncategorized(r.category));
   return limit ? uncats.slice(0, limit) : uncats;
+}
+
+// What a matched rule does to a transaction, or null for no change. A rule's category may be a path
+// («Shopping › Household Supplies › Towels»): it categorizes an uncategorized row, and it also
+// refines a row already in its top level with no subcategory yet (Amazon «Shopping» from the bank).
+function ruleChange(rule, tx) {
+  const target = splitPath(rule.set_category);
+  if (!target.category) return null;
+  if (isUncategorized(tx.category)) return target;
+  if (target.subcategory && !tx.subcategory
+      && String(tx.category).toLowerCase() === target.category.toLowerCase()) return target;
+  return null;
 }
 
 // Основная операция: применить активные правила к некатегоризированным расходам.
@@ -118,22 +139,30 @@ async function applyToUncategorized(userId, opts = {}) {
   const { dryRun = false, limit = null } = opts;
 
   const rules = await CategoryRule.findByUserId(userId, { activeOnly: true });
-  const txs = await getUncategorizedExpenses(userId, limit);
+  const all = await expenseRows(userId);
+  const open = all.filter((r) => isUncategorized(r.category) || !r.subcategory);
+  const txs = limit ? open.slice(0, limit) : open;
 
   const suggestions = [];
   for (const tx of txs) {
-    const rule = firstMatch(rules, tx);
-    if (!rule) continue;
-    // Если транзакция уже в нужной категории — не считаем изменением.
-    if (!isUncategorized(tx.category) && String(tx.category) === rule.set_category) {
-      continue;
+    // First matching rule that changes something: on an uncategorized row that is simply the
+    // first match (as before); on a categorized row only a deeper path of its own top level counts.
+    let rule = null;
+    let change = null;
+    for (const r of rules) {
+      if (!ruleMatches(r, tx)) continue;
+      change = ruleChange(r, tx);
+      if (change || isUncategorized(tx.category)) { rule = r; break; }
     }
+    if (!rule || !change) continue;
     suggestions.push({
       transactionId: tx.id,
       ruleId: rule.id,
       description: tx.description,
       from: tx.category == null ? null : tx.category,
       to: rule.set_category,
+      category: change.category,
+      subcategory: change.subcategory,
     });
   }
 
@@ -148,15 +177,25 @@ async function applyToUncategorized(userId, opts = {}) {
     for (const s of suggestions) {
       const result = await run(
         `UPDATE transactions
-            SET category = ?, updated_at = CURRENT_TIMESTAMP
+            SET category = ?, subcategory = ?, updated_at = CURRENT_TIMESTAMP
           WHERE id = ? AND user_id = ?`,
-        [s.to, s.transactionId, userId]
+        [s.category, s.subcategory || null, s.transactionId, userId]
       );
       if (result.changes > 0) updated += 1;
     }
   });
 
   return { updated, suggestions };
+}
+
+// The first active rule on the person's own note (match_field 'note') that matches this note,
+// or null. Used when a note is written on a transaction (models/transaction.js): only note
+// rules run there, so a description rule («Amazon» -> Shopping) never undoes the note.
+async function noteRuleFor(userId, note) {
+  if (!note) return null;
+  const rules = (await CategoryRule.findByUserId(userId, { activeOnly: true }))
+    .filter((r) => r.match_field === 'note');
+  return firstMatch(rules, { note });
 }
 
 // Тест-предпросмотр: применить правила к произвольному списку транзакций
@@ -175,8 +214,10 @@ function previewRules(rules, txs) {
 
 module.exports = {
   applyToUncategorized,
+  ruleChange,
   ruleMatches,
   firstMatch,
+  noteRuleFor,
   previewRules,
   isUncategorized,
   getUncategorizedExpenses,

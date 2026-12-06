@@ -146,6 +146,20 @@
     return gunzip(plain);
   }
 
+  // Файл (фото чека, 05.12): "FMF1" | iv(12) | AES-GCM(vaultKey, bytes), AAD привязан к
+  // пользователю и id файла — подменить фото одного чека другим на сервере нельзя.
+  const FILE_MAGIC = new Uint8Array([0x46, 0x4d, 0x46, 0x31]);
+  const fileAad = (userId, fileId) => `finman-file:v1:${userId}:${fileId}`;
+  async function encryptFile(vaultKey, bytes, userId, fileId) {
+    const { iv, ct } = await seal(vaultKey, bytes, fileAad(userId, fileId));
+    return concat(FILE_MAGIC, iv, ct);
+  }
+  async function decryptFile(vaultKey, blob, userId, fileId) {
+    const b = blob instanceof Uint8Array ? blob : new Uint8Array(blob);
+    for (let i = 0; i < 4; i++) if (b[i] !== FILE_MAGIC[i]) throw new Error('Not a Finman file');
+    return open(vaultKey, b.subarray(4, 16), b.subarray(16), fileAad(userId, fileId));
+  }
+
   // ---- ключ восстановления: FM1-XXXX-… (Crockford base32, 256 бит) -------------
   const ALPH = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   function toB32(bytes) {
@@ -180,7 +194,7 @@
   return {
     DEFAULT_PARAMS, b64, unb64, hex, randomBytes,
     deriveMaster, hkdf, authToken, kekFromMaster, kekFromRecovery, kekFromGrant,
-    wrap, unwrap, wrapAad, blobAad, encryptVault, decryptVault,
+    wrap, unwrap, wrapAad, blobAad, encryptVault, decryptVault, encryptFile, decryptFile,
     newRecoveryKey, parseRecoveryKey: fromB32, gzip, gunzip,
     newSalt: () => b64(randomBytes(16)),
     newVaultKey: () => randomBytes(32),

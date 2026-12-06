@@ -127,7 +127,7 @@ router.get(
     const limit = clampInt(req.query.limit, 100, 1, 500);
     const offset = clampInt(req.query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
     const params = [req.user.id];
-    let sql = `SELECT id, account_id, date, description, category, amount, type, created_at
+    let sql = `SELECT id, account_id, date, description, note, category, amount, type, created_at
                  FROM transactions
                 WHERE user_id = ?`;
     if (req.query.accountId) {

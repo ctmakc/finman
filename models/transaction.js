@@ -4,6 +4,33 @@ const Account = require('./account');
 const money = require('../lib/money');
 const { AppError } = require('../middleware/error');
 const { cashflowOnly } = require('../lib/txFilter');
+const { cleanNote } = require('../lib/txNote');
+const rulesEngine = require('../services/rulesEngine');
+const Tag = require('./tag');
+const { splitPath, cleanSubcategory, hasPath, SEP } = require('../lib/categoryPath');
+const { cleanSupplier, detectSupplier } = require('../lib/supplier');
+
+// A rule or a typed category may be a path («Shopping › Household Supplies › Towels»): its first
+// level goes to category, the rest to subcategory. A plain name keeps the subcategory given apart.
+function placeCategory(category, subcategory) {
+  if (hasPath(category)) return splitPath(category);
+  return { category, subcategory };
+}
+
+// Rows for the list / home / reports: the supplier read from the description when none is stored
+// (supplier_auto = true), and the tag names.
+async function decorate(rows) {
+  if (!rows.length) return rows;
+  const tags = await Tag.namesFor(rows.map((r) => r.id));
+  for (const r of rows) {
+    if (!r.supplier && (r.type === 'income' || r.type === 'expense')) {
+      const s = detectSupplier(r.description);
+      if (s) { r.supplier = s; r.supplier_auto = true; }
+    }
+    r.tags = tags.get(r.id) || [];
+  }
+  return rows;
+}
 
 // Знак хранимой суммы задаётся типом (единое правило для всех писателей —
 // UI, импорт, чеки, регулярные платежи):
@@ -32,20 +59,39 @@ class Transaction {
     // Округляем сумму до копеек, знак — по типу.
     const type = normalizeType(transactionData.type, transactionData.amount);
     const amount = signedAmount(transactionData.amount, type);
-    return transaction(async () => {
+    const note = cleanNote(transactionData.note) || null;
+    // A note with no category picked: the person's note rules choose it (rule «household
+    // supplies» -> «Household supplies»). A category the person typed always wins.
+    let category = transactionData.category || 'Other';
+    if (note && rulesEngine.isUncategorized(category)) {
+      const rule = await rulesEngine.noteRuleFor(transactionData.userId, note);
+      if (rule) category = rule.set_category;
+    }
+    let subcategory = cleanSubcategory(transactionData.subcategory) || null;
+    ({ category, subcategory } = placeCategory(category, subcategory));
+    category = category || 'Other';
+    // Who the money went to: typed / from a receipt, else read from the bank description.
+    const supplier = cleanSupplier(transactionData.supplier)
+      || ((type === 'income' || type === 'expense') ? detectSupplier(transactionData.description) : null)
+      || null;
+    const tagNames = Tag.cleanNames(transactionData.tags);
+    const created = await transaction(async () => {
       const result = await run(
         `INSERT INTO transactions
-         (account_id, user_id, date, description, category, amount, type, client_tx_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         (account_id, user_id, date, description, category, amount, type, client_tx_id, note, supplier, subcategory)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           transactionData.accountId,
           transactionData.userId,
           transactionData.date,
           transactionData.description || '',
-          transactionData.category || 'Other',
+          category,
           amount,
           type,
-          transactionData.clientTxId || null
+          transactionData.clientTxId || null,
+          note,
+          supplier,
+          subcategory
         ]
       );
       await Account.updateBalance(
@@ -53,8 +99,13 @@ class Transaction {
         transactionData.userId,
         amount
       );
-      return { id: result.id, ...transactionData, amount, type };
+      return { id: result.id, ...transactionData, category, subcategory, note, supplier, amount, type };
     });
+    if (tagNames && tagNames.length) {
+      await Tag.setTransactionTagNames(created.id, transactionData.userId, tagNames);
+    }
+    created.tags = tagNames || [];
+    return created;
   }
   
   // Создание нескольких транзакций (импорт)
@@ -186,10 +237,28 @@ class Transaction {
         params.push(endDate);
       }
 
-      // Фильтрация по категории
+      // Фильтрация по категории; путь «Shopping › Household Supplies» — эта ветка целиком.
       if (category) {
+        const p = splitPath(category);
         sql += ` AND t.category = ?`;
-        params.push(category);
+        params.push(p.category);
+        if (p.subcategory) {
+          sql += ` AND (t.subcategory = ? OR t.subcategory LIKE ?)`;
+          params.push(p.subcategory, `${p.subcategory}${SEP}%`);
+        }
+      }
+
+      // Поставщик (как его видно в списке: сохранённый; автоопределённые без сохранения — в отчёте)
+      if (options.supplier) {
+        sql += ` AND LOWER(t.supplier) = LOWER(?)`;
+        params.push(String(options.supplier));
+      }
+
+      // Тег
+      if (options.tag) {
+        sql += ` AND EXISTS (SELECT 1 FROM transaction_tags tt JOIN tags tg ON tg.id = tt.tag_id
+                              WHERE tt.transaction_id = t.id AND tg.user_id = t.user_id AND LOWER(tg.name) = LOWER(?))`;
+        params.push(String(options.tag));
       }
 
       // Фильтрация по типу (доход/расход)
@@ -211,9 +280,11 @@ class Transaction {
 
       // Поиск по описанию
       if (search) {
-        sql += ` AND (t.description LIKE ? OR t.category LIKE ?)`;
+        sql += ` AND (t.description LIKE ? OR t.category LIKE ? OR t.note LIKE ? OR t.supplier LIKE ? OR t.subcategory LIKE ?
+                 OR EXISTS (SELECT 1 FROM transaction_tags tt JOIN tags tg ON tg.id = tt.tag_id
+                             WHERE tt.transaction_id = t.id AND tg.name LIKE ?))`;
         const searchTerm = `%${search}%`;
-        params.push(searchTerm, searchTerm);
+        params.push(searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm);
       }
 
       // Сортировка и пагинация
@@ -233,8 +304,8 @@ class Transaction {
       params.push(limit, offset);
 
       const transactions = await query(sql, params);
-      
-      return transactions;
+
+      return decorate(transactions);
     } catch (error) {
       throw error;
     }
@@ -250,8 +321,8 @@ class Transaction {
          WHERE t.id = ? AND t.user_id = ?`,
         [id, userId]
       );
-      
-      return transaction;
+
+      return transaction ? (await decorate([transaction]))[0] : transaction;
     } catch (error) {
       throw error;
     }
@@ -291,13 +362,29 @@ class Transaction {
       newAmount = signedAmount(hasAmount ? transactionData.amount : currentTransaction.amount, newType);
     }
     const balanceDifference = money.sub(newAmount, currentTransaction.amount);
+    const nc = await this.noteAndCategory(currentTransaction, userId, transactionData);
+    const note = nc.note;
+    // Category path / subcategory: a path sets both; a new top level without a subcategory clears
+    // the old one (it belonged to the other category).
+    let subcategory = cleanSubcategory(transactionData.subcategory);
+    let category = nc.category;
+    if (category && hasPath(category)) {
+      ({ category, subcategory } = splitPath(category));
+    } else if (category && subcategory === undefined && category !== currentTransaction.category) {
+      subcategory = null;
+    }
+    const supplier = cleanSupplier(transactionData.supplier);
+    const tagNames = Tag.cleanNames(transactionData.tags);
 
-    return transaction(async () => {
+    const ok = await transaction(async () => {
       const updateFields = [];
       const params = [];
       if (transactionData.date) { updateFields.push('date = ?'); params.push(transactionData.date); }
       if (transactionData.description !== undefined) { updateFields.push('description = ?'); params.push(transactionData.description); }
-      if (transactionData.category) { updateFields.push('category = ?'); params.push(transactionData.category); }
+      if (category) { updateFields.push('category = ?'); params.push(category); }
+      if (note !== undefined) { updateFields.push('note = ?'); params.push(note); }
+      if (subcategory !== undefined) { updateFields.push('subcategory = ?'); params.push(subcategory); }
+      if (supplier !== undefined) { updateFields.push('supplier = ?'); params.push(supplier); }
       if (newAmount !== currentTransaction.amount) { updateFields.push('amount = ?'); params.push(newAmount); }
       if (newType !== currentTransaction.type) { updateFields.push('type = ?'); params.push(newType); }
       updateFields.push('updated_at = CURRENT_TIMESTAMP');
@@ -316,6 +403,24 @@ class Transaction {
       }
       return result.changes > 0;
     });
+    if (tagNames !== undefined) await Tag.setTransactionTagNames(id, userId, tagNames);
+    return ok;
+  }
+
+  // Note of an edit (undefined = not sent) and the category to write. When the note changes
+  // and the person left the category as it was, the first active note rule that matches the
+  // new note sets the category (Amazon «Shopping» + note «household supplies» ->
+  // «Household supplies»). Runs before transaction(): rule reads must not nest in it.
+  static async noteAndCategory(current, userId, data) {
+    const note = cleanNote(data.note);
+    let category = data.category || undefined;
+    const noteChanged = note !== undefined && (note || null) !== (current.note || null);
+    const categoryKept = !category || category === current.category;
+    if (noteChanged && note && categoryKept && !current.transfer_id && current.type !== 'opening') {
+      const rule = await rulesEngine.noteRuleFor(userId, note);
+      if (rule) category = rule.set_category;
+    }
+    return { note, category };
   }
 
   // Правка перевода через любую из его ног. Обе строки с этим transfer_id
@@ -333,6 +438,7 @@ class Transaction {
         throw new AppError(400, 'INVALID_AMOUNT', 'Transfer amount must be positive');
       }
     }
+    const note = cleanNote(transactionData.note);
 
     return transaction(async () => {
       const legs = await query(
@@ -352,6 +458,7 @@ class Transaction {
         if (transactionData.date) { updateFields.push('date = ?'); params.push(transactionData.date); }
         if (transactionData.description !== undefined) { updateFields.push('description = ?'); params.push(transactionData.description); }
         if (transactionData.category) { updateFields.push('category = ?'); params.push(transactionData.category); }
+        if (note !== undefined) { updateFields.push('note = ?'); params.push(note); }
         if (newAbs !== null) {
           const newAmount = row.amount < 0 ? -newAbs : newAbs;
           const delta = money.sub(newAmount, row.amount);

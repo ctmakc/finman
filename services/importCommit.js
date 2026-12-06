@@ -9,6 +9,7 @@
 'use strict';
 
 const Transaction = require('../models/transaction');
+const { detectSupplier } = require('../lib/supplier');
 const csvImportService = require('./csvImportService');
 const { query, run, transaction } = require('../db/database');
 const money = require('../lib/money');
@@ -73,10 +74,12 @@ async function commitPrepared(account, userId, prepared, { skipDuplicates = true
         skipped++;
         continue;
       }
+      // Supplier read from the bank description (lib/supplier.js); the fingerprint above stays
+      // date|amount|description, so duplicate detection does not see it.
       await run(
-        `INSERT INTO transactions (account_id, user_id, date, description, category, amount, type)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [account.id, userId, tx.date, tx.description, tx.category, tx.amount, tx.type]
+        `INSERT INTO transactions (account_id, user_id, date, description, category, amount, type, supplier)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [account.id, userId, tx.date, tx.description, tx.category, tx.amount, tx.type, detectSupplier(tx.description)]
       );
       inserted++;
       delta = money.add(delta, tx.amount);

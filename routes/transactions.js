@@ -10,6 +10,7 @@ const currencyService = require('../services/currencyService');
 const dates = require('../lib/dates');
 const { AccountPermission } = require('../models/permission');
 
+const { linkReceipt, receiptIdOf, releaseReceipt } = require('../lib/receiptLink');
 const router = express.Router();
 
 // Middleware для проверки аутентификации
@@ -86,6 +87,8 @@ router.get('/', authenticate, async (req, res) => {
       minAmount,
       maxAmount,
       search,
+      supplier: typeof req.query.supplier === 'string' ? req.query.supplier.slice(0, 80) : undefined,
+      tag: typeof req.query.tag === 'string' ? req.query.tag.slice(0, 40) : undefined,
       page: parsedPage,
       limit: parsedLimit,
       sortBy,
@@ -111,7 +114,11 @@ router.post('/', authenticate, async (req, res) => {
       description,
       category,
       amount,
-      type
+      type,
+      note,
+      supplier,
+      subcategory,
+      tags
     } = req.body;
 
     // Проверка обязательных полей
@@ -189,13 +196,25 @@ router.post('/', authenticate, async (req, res) => {
         category,
         amount,
         type: type || (amount >= 0 ? 'income' : 'expense'),
-        clientTxId
+        clientTxId,
+        note,
+        supplier,
+        subcategory,
+        tags
       });
     } catch (err) {
       // Два одновременных повтора: второй упирается в уникальный индекс.
       const dup = /UNIQUE constraint failed: .*client_tx_id/.test((err && err.message) || '') && await findExisting();
       if (dup) return res.status(200).json({ ...dup, accountId: dup.account_id, userId: dup.user_id });
       throw err;
+    }
+
+    // A receipt photo read in the form (owner 05.12): the transaction keeps the link.
+    const rid = receiptIdOf(req.body);
+    if (rid) {
+      try { newTransaction.receipt_id = await linkReceipt(account.user_id, newTransaction.id, rid); } catch (e) {
+        if (e.code !== 'RECEIPT_NOT_FOUND') throw e;
+      }
     }
 
     res.status(201).json(newTransaction);
@@ -299,18 +318,30 @@ router.put('/:id', authenticate, async (req, res, next) => {
       description, 
       category, 
       amount, 
-      type 
+      type,
+      note,
+      supplier,
+      subcategory,
+      tags
     } = req.body;
     
-    // Обновление транзакции
+    // Обновление транзакции (note — своя заметка; описание банка не трогаем, им живёт поиск дублей)
     const success = await Transaction.update(req.params.id, req.user.id, {
       date,
       description,
       category,
       amount,
-      type
+      type,
+      note,
+      supplier,
+      subcategory,
+      tags
     });
     
+    // Attach a receipt to an existing transaction (or detach with receiptId: null).
+    const rid = receiptIdOf(req.body);
+    if (success && rid !== undefined) await linkReceipt(req.user.id, req.params.id, rid);
+
     if (success) {
       const updatedTransaction = await Transaction.findById(req.params.id, req.user.id);
       res.json(updatedTransaction);
@@ -323,6 +354,7 @@ router.put('/:id', authenticate, async (req, res, next) => {
   } catch (error) {
     // AppError (400 за попытку сменить тип ноги перевода и т.п.) — через
     // глобальный errorHandler { success:false, error:{code,message} }.
+    if (error && error.code === 'RECEIPT_NOT_FOUND') return res.status(404).json({ error: true, code: error.code, message: error.message });
     if (error && error.name === 'AppError') {
       return next(error);
     }
@@ -337,12 +369,16 @@ router.put('/:id', authenticate, async (req, res, next) => {
 // Удаление транзакции
 router.delete('/:id', authenticate, async (req, res) => {
   try {
+    const before = await Transaction.findById(req.params.id, req.user.id);
     const success = await Transaction.delete(req.params.id, req.user.id);
     
     if (success) {
+      // The last transaction of a receipt takes the receipt with it; the browser then deletes the photo.
+      const fileId = before && before.receipt_id ? await releaseReceipt(req.user.id, before.receipt_id) : null;
       res.json({ 
         success: true, 
-        message: 'Transaction deleted' 
+        message: 'Transaction deleted',
+        purged_files: fileId ? [fileId] : []
       });
     } else {
       res.status(404).json({ 

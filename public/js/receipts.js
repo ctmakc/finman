@@ -302,7 +302,10 @@ const ReceiptsModule = {
   async delete(id) {
     if (!confirm(t('receipts.confirmDelete'))) return;
     try {
-      await fetch(`/api/receipts/${Number(id)}`, { method: 'DELETE', headers: this.headers() });
+      const res = await fetch(`/api/receipts/${Number(id)}`, { method: 'DELETE', headers: this.headers() });
+      const body = await res.json().catch(() => ({}));
+      // The receipt photo lives on the server (encrypted): delete it too.
+      if (res.ok && window.FMReceipt) await FMReceipt.dropFiles(body.purged_files);
       await this.loadReceipts();
       await this.loadStats();
     } catch (error) {

@@ -1629,6 +1629,928 @@ var require_error = __commonJS({
   }
 });
 
+// lib/txNote.js
+var require_txNote = __commonJS({
+  "lib/txNote.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var NOTE_MAX = 500;
+    function cleanNote(v) {
+      if (v === void 0) return void 0;
+      if (v === null) return null;
+      const s = String(v).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, NOTE_MAX);
+      return s === "" ? null : s;
+    }
+    module2.exports = { cleanNote, NOTE_MAX };
+  }
+});
+
+// models/categoryRule.js
+var require_categoryRule = __commonJS({
+  "models/categoryRule.js"(exports2, module2) {
+    init_globals();
+    var { query, get, run } = require_database();
+    var MATCH_FIELDS = ["description", "note", "supplier", "category", "amount"];
+    var MATCH_OPS = ["contains", "equals", "gt", "lt", "regex"];
+    function normalizeField(field) {
+      return MATCH_FIELDS.includes(field) ? field : "description";
+    }
+    function normalizeOp(op) {
+      return MATCH_OPS.includes(op) ? op : "contains";
+    }
+    var CategoryRule = class {
+      static get MATCH_FIELDS() {
+        return MATCH_FIELDS.slice();
+      }
+      static get MATCH_OPS() {
+        return MATCH_OPS.slice();
+      }
+      // Создать правило
+      static async create(userId, data = {}) {
+        const match_field = normalizeField(data.match_field);
+        const match_op = normalizeOp(data.match_op);
+        const match_value = data.match_value == null ? "" : String(data.match_value);
+        const set_category = data.set_category == null ? "" : String(data.set_category).trim();
+        const priority = Number.isFinite(Number(data.priority)) ? parseInt(data.priority, 10) : 100;
+        const is_active = data.is_active === void 0 ? 1 : data.is_active ? 1 : 0;
+        if (!set_category) {
+          return { error: true, message: "Category is required (set_category)" };
+        }
+        if (!match_value) {
+          return { error: true, message: "Condition value is required (match_value)" };
+        }
+        const result = await run(
+          `INSERT INTO category_rules
+         (user_id, priority, match_field, match_op, match_value, set_category, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [userId, priority, match_field, match_op, match_value, set_category, is_active]
+        );
+        return this.findById(result.id, userId);
+      }
+      // Найти правило по ID (в пределах пользователя)
+      static async findById(id, userId) {
+        return get(
+          `SELECT * FROM category_rules WHERE id = ? AND user_id = ?`,
+          [id, userId]
+        );
+      }
+      // Все правила пользователя в порядке приоритета
+      static async findByUserId(userId, { activeOnly = false } = {}) {
+        let sql = `SELECT * FROM category_rules WHERE user_id = ?`;
+        if (activeOnly) sql += ` AND is_active = 1`;
+        sql += ` ORDER BY priority ASC, id ASC`;
+        return query(sql, [userId]);
+      }
+      // Обновить правило (частичное)
+      static async update(id, userId, data = {}) {
+        const current = await this.findById(id, userId);
+        if (!current) return null;
+        const fields = [];
+        const values = [];
+        if (data.priority !== void 0) {
+          const p = parseInt(data.priority, 10);
+          fields.push("priority = ?");
+          values.push(Number.isFinite(p) ? p : current.priority);
+        }
+        if (data.match_field !== void 0) {
+          fields.push("match_field = ?");
+          values.push(normalizeField(data.match_field));
+        }
+        if (data.match_op !== void 0) {
+          fields.push("match_op = ?");
+          values.push(normalizeOp(data.match_op));
+        }
+        if (data.match_value !== void 0) {
+          fields.push("match_value = ?");
+          values.push(String(data.match_value));
+        }
+        if (data.set_category !== void 0) {
+          const cat = String(data.set_category).trim();
+          if (!cat) return { error: true, message: "Category cannot be empty" };
+          fields.push("set_category = ?");
+          values.push(cat);
+        }
+        if (data.is_active !== void 0) {
+          fields.push("is_active = ?");
+          values.push(data.is_active ? 1 : 0);
+        }
+        if (fields.length === 0) return current;
+        fields.push("updated_at = CURRENT_TIMESTAMP");
+        values.push(id, userId);
+        await run(
+          `UPDATE category_rules SET ${fields.join(", ")} WHERE id = ? AND user_id = ?`,
+          values
+        );
+        return this.findById(id, userId);
+      }
+      // Удалить правило
+      static async delete(id, userId) {
+        const result = await run(
+          `DELETE FROM category_rules WHERE id = ? AND user_id = ?`,
+          [id, userId]
+        );
+        return result.changes > 0;
+      }
+    };
+    module2.exports = CategoryRule;
+  }
+});
+
+// lib/categoryPath.js
+var require_categoryPath = __commonJS({
+  "lib/categoryPath.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var SEP = " \u203A ";
+    var PART_MAX = 60;
+    var SPLIT_RE = /\s*(?:›|>)\s*/;
+    function cleanPart(s) {
+      return String(s).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, PART_MAX);
+    }
+    function splitPath(input) {
+      if (input === void 0 || input === null) return { category: null, subcategory: null };
+      const parts = String(input).split(SPLIT_RE).map(cleanPart).filter(Boolean).slice(0, 6);
+      if (!parts.length) return { category: null, subcategory: null };
+      return { category: parts[0], subcategory: parts.length > 1 ? parts.slice(1).join(SEP) : null };
+    }
+    function cleanSubcategory(v) {
+      if (v === void 0) return void 0;
+      if (v === null) return null;
+      const parts = String(v).split(SPLIT_RE).map(cleanPart).filter(Boolean).slice(0, 5);
+      return parts.length ? parts.join(SEP) : null;
+    }
+    function joinPath(category, subcategory) {
+      if (!category) return subcategory || "";
+      return subcategory ? `${category}${SEP}${subcategory}` : String(category);
+    }
+    function hasPath(input) {
+      return typeof input === "string" && SPLIT_RE.test(input);
+    }
+    module2.exports = { SEP, splitPath, cleanSubcategory, joinPath, hasPath };
+  }
+});
+
+// lib/merchants.js
+var require_merchants = __commonJS({
+  "lib/merchants.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var M = (key, name, domain, color, match) => ({ key, name, domain, color, match });
+    var MERCHANTS = [
+      // money transfers first: an e-transfer description carries a person's name («… TO MIKE ROGERS»)
+      M("interac", "Interac", "interac.ca", "#FFB800", ["INTERAC E-TRANSFER", "INTERAC ETRNSFR", "INTERAC E-TRF", "E-TRANSFER", "ETRANSFER", "E-TFR", "E TRANSFER", "INTERAC TRANSFER", "VIREMENT INTERAC"]),
+      // telecom
+      M("rogers", "Rogers", "rogers.com", "#DA291C", ["ROGERS", "ROGERS WIRELESS", "ROGERS COMMUNICATIONS", "ROGERS.COM", "ROGERS CABLE", "ROGERS BANK"]),
+      M("bell", "Bell", "bell.ca", "#00549A", ["BELL CANADA", "BELL MOBILITY", "BELL MTS", "BELL ALIANT", "BELL INTERNET", "BELL TV", "BELL FIBE", "BELL.CA"]),
+      M("telus", "Telus", "telus.com", "#4B286D", ["TELUS", "TELUS MOBILITY", "TELUS COMMUNICATIONS"]),
+      M("fido", "Fido", "fido.ca", "#FFD100", ["FIDO", "FIDO MOBILE", "FIDO SOLUTIONS", "FIDO.CA"]),
+      M("koodo", "Koodo", "koodomobile.com", "#00B2A9", ["KOODO", "KOODO MOBILE"]),
+      M("freedommobile", "Freedom Mobile", "freedommobile.ca", "#E35205", ["FREEDOM MOBILE", "FREEDOMMOBILE", "SHAW FREEDOM"]),
+      M("virginplus", "Virgin Plus", "virginplus.ca", "#E10A0A", ["VIRGIN PLUS", "VIRGINPLUS", "VIRGIN MOBILE", "VIRGIN MOBILE CANADA"]),
+      M("videotron", "Videotron", "videotron.com", "#FFD200", ["VIDEOTRON", "VID\xC9OTRON"]),
+      M("shaw", "Shaw", "shaw.ca", "#0097D7", ["SHAW CABLE", "SHAW COMMUNICATIONS", "SHAW DIRECT", "SHAW.CA", "SHAW CABLESYSTEMS"]),
+      M("chatr", "Chatr", "chatrwireless.com", "#E5007D", ["CHATR", "CHATR WIRELESS"]),
+      M("publicmobile", "Public Mobile", "publicmobile.ca", "#1D4E89", ["PUBLIC MOBILE", "PUBLICMOBILE"]),
+      M("luckymobile", "Lucky Mobile", "luckymobile.ca", "#FFDD00", ["LUCKY MOBILE", "LUCKYMOBILE"]),
+      M("eastlink", "Eastlink", "eastlink.ca", "#00A0DF", ["EASTLINK"]),
+      M("cogeco", "Cogeco", "cogeco.ca", "#0067B1", ["COGECO"]),
+      M("starlink", "Starlink", "starlink.com", "#000000", ["STARLINK"]),
+      M("tmobile", "T-Mobile", "t-mobile.com", "#E20074", ["T-MOBILE", "TMOBILE", "T MOBILE", "METRO BY T-MOBILE"]),
+      M("verizon", "Verizon", "verizon.com", "#CD040B", ["VERIZON", "VERIZON WIRELESS", "VZWRLSS"]),
+      M("att", "AT&T", "att.com", "#00A8E0", ["AT&T", "AT & T", "ATT BILL", "ATT PAYMENT", "AT&T MOBILITY"]),
+      M("xfinity", "Xfinity", "xfinity.com", "#000000", ["XFINITY", "COMCAST"]),
+      M("vodafone", "Vodafone", "vodafone.com", "#E60000", ["VODAFONE"]),
+      // groceries
+      M("farmboy", "Farm Boy", "farmboy.ca", "#00703C", ["FARM BOY", "FARMBOY"]),
+      M("loblaws", "Loblaws", "loblaws.ca", "#F15A22", ["LOBLAWS", "LOBLAW"]),
+      M("superstore", "Real Canadian Superstore", "realcanadiansuperstore.ca", "#E31837", ["REAL CANADIAN SUPERSTORE", "REAL CDN SUPERSTORE", "RCSS", "ATLANTIC SUPERSTORE", "SUPERSTORE"]),
+      M("nofrills", "No Frills", "nofrills.ca", "#FFE600", ["NO FRILLS", "NOFRILLS"]),
+      M("metro", "Metro", "metro.ca", "#E2001A", ["METRO", "METRO INC", "METRO ONTARIO", "METRO PLUS", "METRO.CA", "METRO EPICERIE"]),
+      M("sobeys", "Sobeys", "sobeys.com", "#007A3D", ["SOBEYS", "SOBEY"]),
+      M("foodbasics", "Food Basics", "foodbasics.ca", "#FFCB05", ["FOOD BASICS", "FOODBASICS"]),
+      M("freshco", "FreshCo", "freshco.com", "#7AB800", ["FRESHCO", "FRESH CO"]),
+      M("gianttiger", "Giant Tiger", "gianttiger.com", "#E21C2A", ["GIANT TIGER", "GIANTTIGER"]),
+      M("instacart", "Instacart", "instacart.ca", "#43B02A", ["INSTACART"]),
+      M("wholefoods", "Whole Foods", "wholefoodsmarket.com", "#00674B", ["WHOLE FOODS", "WHOLEFOODS", "WHOLEFDS", "WHOLE FOODS MARKET"]),
+      M("traderjoes", "Trader Joe's", "traderjoes.com", "#C8102E", ["TRADER JOE'S", "TRADER JOES", "TRADER JOE"]),
+      M("kroger", "Kroger", "kroger.com", "#134E9C", ["KROGER"]),
+      M("tesco", "Tesco", "tesco.com", "#00539F", ["TESCO", "TESCO STORES"]),
+      M("sainsburys", "Sainsbury's", "sainsburys.co.uk", "#F06C00", ["SAINSBURY'S", "SAINSBURYS", "SAINSBURY"]),
+      M("aldi", "Aldi", "aldi.us", "#00005F", ["ALDI", "ALDI SUED", "ALDI S\xDCD", "ALDI NORD"]),
+      M("lidl", "Lidl", "lidl.com", "#0050AA", ["LIDL"]),
+      M("carrefour", "Carrefour", "carrefour.fr", "#004E9F", ["CARREFOUR"]),
+      M("rewe", "Rewe", "rewe.de", "#CC071E", ["REWE", "REWE MARKT"]),
+      M("edeka", "Edeka", "edeka.de", "#005CA9", ["EDEKA"]),
+      // big box, home, hardware
+      M("walmart", "Walmart", "walmart.ca", "#0071CE", ["WALMART", "WAL-MART", "WAL MART", "WM SUPERCENTER", "WALMART.CA", "WALMART.COM"]),
+      M("costco", "Costco", "costco.ca", "#E31837", ["COSTCO", "COSTCO WHOLESALE", "COSTCO GAS", "COSTCO.CA"]),
+      M("canadiantire", "Canadian Tire", "canadiantire.ca", "#D52B1E", ["CANADIAN TIRE", "CDN TIRE", "CANADIAN TIRE GAS", "CANADIANTIRE"]),
+      M("homedepot", "Home Depot", "homedepot.ca", "#F96302", ["HOME DEPOT", "HOMEDEPOT", "THE HOME DEPOT"]),
+      M("lowes", "Lowe's", "lowes.com", "#004990", ["LOWE'S", "LOWES", "LOWES.CA", "LOWES.COM"]),
+      M("rona", "RONA", "rona.ca", "#003DA5", ["RONA", "RONA INC", "RONA.CA", "RONA+"]),
+      M("ikea", "IKEA", "ikea.com", "#0058A3", ["IKEA"]),
+      M("bestbuy", "Best Buy", "bestbuy.ca", "#0046BE", ["BEST BUY", "BESTBUY", "BESTBUY.CA"]),
+      M("staples", "Staples", "staples.ca", "#CC0000", ["STAPLES", "STAPLES.CA", "STAPLES CANADA"]),
+      M("structube", "Structube", "structube.com", "#000000", ["STRUCTUBE"]),
+      M("wayfair", "Wayfair", "wayfair.ca", "#7F187F", ["WAYFAIR"]),
+      M("michaels", "Michaels", "michaels.com", "#C8102E", ["MICHAELS STORES", "MICHAELS.COM", "MICHAELS ARTS", "MICHAELS CRAFT", "MICHAELS STORE"]),
+      M("dollarama", "Dollarama", "dollarama.com", "#009A44", ["DOLLARAMA"]),
+      M("target", "Target", "target.com", "#CC0000", ["TARGET", "TARGET.COM", "TARGET STORE"]),
+      M("toysrus", "Toys R Us", "toysrus.ca", "#005CB9", ["TOYS R US", "TOYSRUS"]),
+      M("mediamarkt", "MediaMarkt", "mediamarkt.de", "#DF0000", ["MEDIA MARKT", "MEDIAMARKT"]),
+      // pharmacy, drugstore
+      M("shoppers", "Shoppers Drug Mart", "shoppersdrugmart.ca", "#D71920", ["SHOPPERS DRUG MART", "SHOPPERS DRUG", "SHOPPERSDRUGMART", "SDM", "PHARMAPRIX"]),
+      M("rexall", "Rexall", "rexall.ca", "#0055A5", ["REXALL"]),
+      M("jeancoutu", "Jean Coutu", "jeancoutu.com", "#003DA5", ["JEAN COUTU", "JEANCOUTU"]),
+      M("cvs", "CVS", "cvs.com", "#CC0000", ["CVS", "CVS/PHARMACY", "CVS PHARMACY"]),
+      M("walgreens", "Walgreens", "walgreens.com", "#E31837", ["WALGREENS"]),
+      M("dm", "dm", "dm.de", "#003E7E", ["DM DROGERIE", "DM-DROGERIE", "DM DROGERIEMARKT", "DM-DROGERIE MARKT", "DM FIL"]),
+      M("rossmann", "Rossmann", "rossmann.de", "#C3002D", ["ROSSMANN"]),
+      M("sephora", "Sephora", "sephora.com", "#000000", ["SEPHORA"]),
+      // clothing, sport, books
+      M("homesense", "HomeSense", "homesense.ca", "#B5121B", ["HOMESENSE", "HOME SENSE"]),
+      M("winners", "Winners", "winners.ca", "#C8102E", ["WINNERS", "WINNERS.CA"]),
+      M("marshalls", "Marshalls", "marshalls.ca", "#00205B", ["MARSHALLS"]),
+      M("sportchek", "Sport Chek", "sportchek.ca", "#D2232A", ["SPORT CHEK", "SPORTCHEK", "SPORT-CHEK"]),
+      M("indigo", "Indigo", "indigo.ca", "#0F4C81", ["INDIGO BOOKS", "INDIGO.CA", "INDIGO CHAPTERS", "CHAPTERS", "INDIGO RETAIL"]),
+      M("hudsonsbay", "Hudson's Bay", "thebay.com", "#000000", ["HUDSON'S BAY", "HUDSONS BAY", "THEBAY.COM", "THE BAY", "HBC"]),
+      M("simons", "Simons", "simons.ca", "#000000", ["SIMONS", "LA MAISON SIMONS", "SIMONS.CA"]),
+      M("roots", "Roots", "roots.com", "#5C3A21", ["ROOTS CANADA", "ROOTS.COM", "ROOTS LTD", "ROOTS STORE"]),
+      M("lululemon", "Lululemon", "lululemon.com", "#D22030", ["LULULEMON"]),
+      M("aritzia", "Aritzia", "aritzia.com", "#000000", ["ARITZIA"]),
+      M("oldnavy", "Old Navy", "oldnavy.ca", "#003764", ["OLD NAVY", "OLDNAVY"]),
+      M("gap", "Gap", "gap.com", "#002D62", ["GAP STORE", "GAP OUTLET", "GAP.COM", "GAP.CA", "GAP CANADA", "GAP KIDS", "GAPKIDS", "GAP FACTORY"]),
+      M("zara", "Zara", "zara.com", "#000000", ["ZARA", "ZARA.COM", "ZARA HOME"]),
+      M("hm", "H&M", "hm.com", "#E50010", ["H&M", "H & M", "HENNES", "HENNES & MAURITZ"]),
+      M("uniqlo", "Uniqlo", "uniqlo.com", "#FF0000", ["UNIQLO"]),
+      M("nike", "Nike", "nike.com", "#111111", ["NIKE", "NIKE.COM", "NIKE STORE", "NIKE FACTORY"]),
+      M("adidas", "Adidas", "adidas.com", "#000000", ["ADIDAS"]),
+      M("decathlon", "Decathlon", "decathlon.ca", "#0082C3", ["DECATHLON"]),
+      M("petsmart", "PetSmart", "petsmart.ca", "#E31837", ["PETSMART", "PET SMART"]),
+      M("petvalu", "Pet Valu", "petvalu.com", "#5BA23E", ["PET VALU", "PETVALU"]),
+      // coffee, fast food, restaurants, delivery
+      M("timhortons", "Tim Hortons", "timhortons.ca", "#C8102E", ["TIM HORTONS", "TIM HORTON'S", "TIMHORTONS", "TIM HORTON"]),
+      M("starbucks", "Starbucks", "starbucks.com", "#00704A", ["STARBUCKS", "STARBUCKS COFFEE"]),
+      M("secondcup", "Second Cup", "secondcup.com", "#7B2C3E", ["SECOND CUP"]),
+      M("dunkin", "Dunkin'", "dunkindonuts.com", "#FF671F", ["DUNKIN'", "DUNKIN", "DUNKIN DONUTS"]),
+      M("mcdonalds", "McDonald's", "mcdonalds.com", "#FFC72C", ["MCDONALD'S", "MCDONALDS", "MC DONALDS", "MC DONALD'S"]),
+      M("aw", "A&W", "aw.ca", "#E85A1B", ["A&W", "A & W", "A&W RESTAURANT"]),
+      M("subway", "Subway", "subway.com", "#008C15", ["SUBWAY"]),
+      M("harveys", "Harvey's", "harveys.ca", "#E2231A", ["HARVEY'S", "HARVEYS"]),
+      M("swisschalet", "Swiss Chalet", "swisschalet.com", "#C8102E", ["SWISS CHALET"]),
+      M("wendys", "Wendy's", "wendys.com", "#E2203D", ["WENDY'S", "WENDYS"]),
+      M("burgerking", "Burger King", "bk.com", "#D62300", ["BURGER KING", "BURGERKING"]),
+      M("kfc", "KFC", "kfc.ca", "#A3080C", ["KFC"]),
+      M("popeyes", "Popeyes", "popeyes.com", "#FF7900", ["POPEYES"]),
+      M("tacobell", "Taco Bell", "tacobell.com", "#702082", ["TACO BELL", "TACOBELL"]),
+      M("dairyqueen", "Dairy Queen", "dairyqueen.com", "#EE3E42", ["DAIRY QUEEN", "DAIRYQUEEN"]),
+      M("fiveguys", "Five Guys", "fiveguys.com", "#D21033", ["FIVE GUYS"]),
+      M("chickfila", "Chick-fil-A", "chick-fil-a.com", "#E51636", ["CHICK-FIL-A", "CHICKFILA", "CHICK FIL A"]),
+      M("chipotle", "Chipotle", "chipotle.com", "#A81612", ["CHIPOTLE", "CHIPOTLE MEXICAN"]),
+      M("pizzapizza", "Pizza Pizza", "pizzapizza.ca", "#F26522", ["PIZZA PIZZA", "PIZZAPIZZA"]),
+      M("pizzahut", "Pizza Hut", "pizzahut.ca", "#EE3124", ["PIZZA HUT", "PIZZAHUT"]),
+      M("dominos", "Domino's", "dominos.ca", "#006491", ["DOMINO'S", "DOMINOS", "DOMINOS PIZZA"]),
+      M("bostonpizza", "Boston Pizza", "bostonpizza.com", "#B7141F", ["BOSTON PIZZA"]),
+      M("doordash", "DoorDash", "doordash.com", "#FF3008", ["DOORDASH", "DD DOORDASH"]),
+      M("ubereats", "Uber Eats", "ubereats.com", "#06C167", ["UBER EATS", "UBEREATS", "UBER *EATS", "UBER* EATS"]),
+      M("skipthedishes", "SkipTheDishes", "skipthedishes.com", "#FF8000", ["SKIPTHEDISHES", "SKIP THE DISHES", "SKIPTHEDISHES.COM"]),
+      // transport
+      M("uber", "Uber", "uber.com", "#000000", ["UBER", "UBER* TRIP", "UBER *TRIP", "UBER TRIP", "UBER CANADA", "UBER BV", "UBER.COM"]),
+      M("lyft", "Lyft", "lyft.com", "#FF00BF", ["LYFT"]),
+      M("aircanada", "Air Canada", "aircanada.com", "#F01428", ["AIR CANADA", "AIRCANADA", "AIR CANADA ROUGE"]),
+      M("westjet", "WestJet", "westjet.com", "#00AEC7", ["WESTJET", "WEST JET"]),
+      M("porter", "Porter Airlines", "flyporter.com", "#002D62", ["PORTER AIRLINES", "PORTER AIR", "FLYPORTER", "PORTERAIRLINES"]),
+      M("viarail", "VIA Rail", "viarail.ca", "#FFC20E", ["VIA RAIL", "VIARAIL", "VIA RAIL CANADA"]),
+      M("ryanair", "Ryanair", "ryanair.com", "#073590", ["RYANAIR"]),
+      M("easyjet", "easyJet", "easyjet.com", "#FF6600", ["EASYJET", "EASYJET.COM"]),
+      M("deutschebahn", "Deutsche Bahn", "bahn.de", "#EC0016", ["DEUTSCHE BAHN", "DB FERNVERKEHR", "DB VERTRIEB", "BAHN.DE", "DB BAHN"]),
+      M("octranspo", "OC Transpo", "octranspo.com", "#C8102E", ["OC TRANSPO", "OCTRANSPO"]),
+      M("presto", "Presto", "prestocard.ca", "#4CA74D", ["PRESTO CARD", "PRESTOCARD", "PRESTO FARE", "PRESTO AUTOLOAD", "PRESTO MOBILE", "PRESTO ETIK", "PRESTO TRANSIT"]),
+      M("gotransit", "GO Transit", "gotransit.com", "#00853F", ["GO TRANSIT", "GOTRANSIT", "METROLINX", "UP EXPRESS"]),
+      M("ttc", "TTC", "ttc.ca", "#DA291C", ["TTC", "TORONTO TRANSIT"]),
+      M("stm", "STM", "stm.info", "#009EE0", ["STM", "TRANSPORT DE MONTREAL", "STM.INFO"]),
+      M("hertz", "Hertz", "hertz.com", "#FFD100", ["HERTZ"]),
+      M("enterprise", "Enterprise", "enterprise.com", "#00843D", ["ENTERPRISE RENT", "ENTERPRISE RAC", "ENTERPRISE CAR", "ENTERPRISE RENT-A-CAR"]),
+      // fuel
+      M("petrocanada", "Petro-Canada", "petro-canada.ca", "#E31837", ["PETRO-CANADA", "PETRO CANADA", "PETROCANADA", "PETRO CAN", "PETRO-CAN", "PETROCAN"]),
+      M("esso", "Esso", "esso.ca", "#E2001A", ["ESSO", "IMPERIAL OIL"]),
+      M("shell", "Shell", "shell.ca", "#FBCE07", ["SHELL", "SHELL OIL", "SHELL CANADA", "SHELL EASYPAY"]),
+      M("ultramar", "Ultramar", "ultramar.ca", "#00539B", ["ULTRAMAR"]),
+      M("pioneer", "Pioneer", "pioneer.ca", "#ED1C24", ["PIONEER PETROLEUM", "PIONEER GAS", "PIONEER ENERGY", "PIONEER STN", "PIONEER STATION"]),
+      M("husky", "Husky", "myhusky.ca", "#E31837", ["HUSKY ENERGY", "HUSKY GAS", "HUSKY MARKET", "HUSKY TRAVEL", "HUSKY CAR WASH", "HUSKY OIL"]),
+      M("circlek", "Circle K", "circlek.com", "#EE2E24", ["CIRCLE K", "CIRCLEK", "COUCHE-TARD", "COUCHE TARD"]),
+      // utilities
+      M("hydroottawa", "Hydro Ottawa", "hydroottawa.com", "#00A3E0", ["HYDRO OTTAWA", "HYDROOTTAWA"]),
+      M("hydroone", "Hydro One", "hydroone.com", "#0062A9", ["HYDRO ONE", "HYDROONE"]),
+      M("torontohydro", "Toronto Hydro", "torontohydro.com", "#0061A0", ["TORONTO HYDRO", "TORONTOHYDRO"]),
+      M("hydroquebec", "Hydro-Qu\xE9bec", "hydroquebec.com", "#1F5199", ["HYDRO-QUEBEC", "HYDRO QUEBEC", "HYDRO-QU\xC9BEC", "HYDRO QU\xC9BEC", "HYDROQUEBEC"]),
+      M("enbridge", "Enbridge", "enbridgegas.com", "#FDB913", ["ENBRIDGE", "ENBRIDGE GAS"]),
+      // streaming, software, subscriptions
+      M("netflix", "Netflix", "netflix.com", "#E50914", ["NETFLIX", "NETFLIX.COM"]),
+      M("spotify", "Spotify", "spotify.com", "#1DB954", ["SPOTIFY"]),
+      M("disneyplus", "Disney+", "disneyplus.com", "#113CCF", ["DISNEY+", "DISNEY PLUS", "DISNEYPLUS", "DISNEY +"]),
+      M("crave", "Crave", "crave.ca", "#0A2240", ["CRAVE.CA", "CRAVETV", "CRAVE TV", "BELL MEDIA", "CRAVE STREAMING"]),
+      M("paramountplus", "Paramount+", "paramountplus.com", "#0064FF", ["PARAMOUNT+", "PARAMOUNT PLUS", "PARAMOUNTPLUS"]),
+      M("cineplex", "Cineplex", "cineplex.com", "#0B2265", ["CINEPLEX"]),
+      M("ticketmaster", "Ticketmaster", "ticketmaster.ca", "#026CDF", ["TICKETMASTER"]),
+      M("eventbrite", "Eventbrite", "eventbrite.com", "#F05537", ["EVENTBRITE"]),
+      M("audible", "Audible", "audible.ca", "#F8991C", ["AUDIBLE"]),
+      M("youtube", "YouTube", "youtube.com", "#FF0000", ["YOUTUBE", "YOUTUBEPREMIUM", "YOUTUBE PREMIUM", "YOUTUBE TV", "YOUTUBE MUSIC"]),
+      M("apple", "Apple", "apple.com", "#000000", ["APPLE.COM/BILL", "APPLE.COM", "ITUNES", "APPLE STORE", "APPLE ONLINE"]),
+      M("google", "Google", "google.com", "#4285F4", ["GOOGLE", "GOOGLE *", "GOOGLE PLAY", "GOOGLE ONE", "GOOGLE STORAGE", "GOOGLE CLOUD", "GOOGLE WORKSPACE", "GSUITE"]),
+      M("microsoft", "Microsoft", "microsoft.com", "#00A4EF", ["MICROSOFT", "MSFT", "XBOX"]),
+      M("playstation", "PlayStation", "playstation.com", "#003791", ["PLAYSTATION", "PLAYSTATION NETWORK", "SONY INTERACTIVE"]),
+      M("nintendo", "Nintendo", "nintendo.com", "#E60012", ["NINTENDO"]),
+      M("steam", "Steam", "steampowered.com", "#171A21", ["STEAMGAMES", "STEAM GAMES", "STEAMPOWERED", "STEAM PURCHASE", "STEAM STORE"]),
+      M("adobe", "Adobe", "adobe.com", "#FA0F00", ["ADOBE"]),
+      M("dropbox", "Dropbox", "dropbox.com", "#0061FF", ["DROPBOX"]),
+      M("openai", "OpenAI", "openai.com", "#10A37F", ["OPENAI", "CHATGPT"]),
+      M("anthropic", "Anthropic", "anthropic.com", "#D97757", ["ANTHROPIC", "CLAUDE.AI"]),
+      M("github", "GitHub", "github.com", "#181717", ["GITHUB"]),
+      M("canva", "Canva", "canva.com", "#00C4CC", ["CANVA", "CANVA.COM"]),
+      M("zoom", "Zoom", "zoom.us", "#2D8CFF", ["ZOOM.US", "ZOOM VIDEO", "ZOOM COMMUNICATIONS", "ZOOM.COM"]),
+      M("linkedin", "LinkedIn", "linkedin.com", "#0A66C2", ["LINKEDIN"]),
+      M("patreon", "Patreon", "patreon.com", "#FF424D", ["PATREON"]),
+      M("duolingo", "Duolingo", "duolingo.com", "#58CC02", ["DUOLINGO"]),
+      M("goodlife", "GoodLife Fitness", "goodlifefitness.com", "#E4002B", ["GOODLIFE", "GOODLIFE FITNESS", "GOOD LIFE FITNESS"]),
+      M("planetfitness", "Planet Fitness", "planetfitness.com", "#5C2D91", ["PLANET FITNESS", "PLANET FIT"]),
+      // online shopping (marketplaces above Amazon so «AMAZON WHOLE FOODS»-like mixes go right)
+      M("amazon", "Amazon", "amazon.ca", "#FF9900", ["AMAZON", "AMZN", "AMZ MKTP", "AMZN MKTP", "AMZN MKTP CA", "AMAZON.CA", "AMAZON.COM", "AMZNMKTPLACE", "AMAZON MKTPL", "AMAZON PRIME"]),
+      M("temu", "Temu", "temu.com", "#FB7701", ["TEMU", "TEMU.COM"]),
+      M("aliexpress", "AliExpress", "aliexpress.com", "#E62E04", ["ALIEXPRESS", "ALI EXPRESS"]),
+      M("ebay", "eBay", "ebay.com", "#E53238", ["EBAY"]),
+      M("etsy", "Etsy", "etsy.com", "#F1641E", ["ETSY", "ETSY.COM"]),
+      M("shein", "Shein", "shein.com", "#000000", ["SHEIN", "SHEIN.COM"]),
+      // travel, stays
+      M("airbnb", "Airbnb", "airbnb.com", "#FF5A5F", ["AIRBNB"]),
+      M("booking", "Booking.com", "booking.com", "#003580", ["BOOKING.COM", "BOOKING COM", "BOOKINGCOM"]),
+      M("expedia", "Expedia", "expedia.ca", "#191E3B", ["EXPEDIA"]),
+      M("marriott", "Marriott", "marriott.com", "#8B1E2B", ["MARRIOTT"]),
+      M("hilton", "Hilton", "hilton.com", "#104C97", ["HILTON"]),
+      // alcohol
+      M("lcbo", "LCBO", "lcbo.com", "#00754A", ["LCBO", "LCBO/RAO"]),
+      M("saq", "SAQ", "saq.com", "#6E1E3A", ["SAQ", "SAQ.COM", "SOCIETE DES ALCOOLS"]),
+      M("beerstore", "The Beer Store", "thebeerstore.ca", "#D41F26", ["BEER STORE", "THE BEER STORE", "BEERSTORE"]),
+      // post, couriers
+      M("canadapost", "Canada Post", "canadapost-postescanada.ca", "#E3001B", ["CANADA POST", "CANADAPOST", "POSTES CANADA", "POSTESCANADA"]),
+      M("fedex", "FedEx", "fedex.com", "#4D148C", ["FEDEX"]),
+      M("ups", "UPS", "ups.com", "#351C15", ["UPS", "THE UPS STORE", "UPS STORE"]),
+      M("purolator", "Purolator", "purolator.com", "#D71920", ["PUROLATOR"]),
+      // government, insurance
+      M("cra", "Canada Revenue Agency", "canada.ca", "#D52B1E", ["CANADA REVENUE", "REVENU CANADA", "CRA ARC", "CRA-ARC", "GST CANADA", "CANADA GST", "CANADA CCB", "CCB CANADA", "CRA TAX", "CRA PAYMENT"]),
+      M("serviceontario", "ServiceOntario", "ontario.ca", "#1A5A96", ["SERVICEONTARIO", "SERVICE ONTARIO"]),
+      M("intact", "Intact Insurance", "intact.ca", "#E31837", ["INTACT INSURANCE", "INTACT INS", "INTACT ASSURANCE", "INTACT FINANCIAL"]),
+      // payment services (below merchants: «PAYPAL *NETFLIX» stays Netflix)
+      M("paypal", "PayPal", "paypal.com", "#003087", ["PAYPAL"]),
+      M("wise", "Wise", "wise.com", "#9FE870", ["WISE.COM", "TRANSFERWISE", "WISE PAYMENTS", "WISE CANADA", "WISE EUROPE", "WISE US INC"]),
+      // banks, brokers, cards
+      M("td", "TD", "td.com", "#008A00", ["TD BANK", "TD CANADA", "TD CANADA TRUST", "TD VISA", "TD INSURANCE", "TD DIRECT", "TD WATERHOUSE", "TD ATM", "TD MORTGAGE", "TD LOAN", "TD MASTERCARD"]),
+      M("rbc", "RBC", "rbc.com", "#005DAA", ["RBC", "ROYAL BANK", "RBC ROYAL BANK"]),
+      M("scotiabank", "Scotiabank", "scotiabank.com", "#EC111A", ["SCOTIABANK", "SCOTIA BANK", "SCOTIALINE", "SCOTIA VISA", "SCOTIA MORTGAGE", "SCOTIA ITRADE", "SCOTIA MOMENTUM"]),
+      M("bmo", "BMO", "bmo.com", "#0079C1", ["BMO", "BANK OF MONTREAL"]),
+      M("cibc", "CIBC", "cibc.com", "#C41F3E", ["CIBC"]),
+      M("desjardins", "Desjardins", "desjardins.com", "#00874E", ["DESJARDINS"]),
+      M("tangerine", "Tangerine", "tangerine.ca", "#F28500", ["TANGERINE"]),
+      M("simplii", "Simplii", "simplii.com", "#E1007A", ["SIMPLII", "SIMPLII FINANCIAL"]),
+      M("eqbank", "EQ Bank", "eqbank.ca", "#5A2D82", ["EQ BANK", "EQBANK", "EQUITABLE BANK"]),
+      M("wealthsimple", "Wealthsimple", "wealthsimple.com", "#32302F", ["WEALTHSIMPLE"]),
+      M("questrade", "Questrade", "questrade.com", "#0EA34B", ["QUESTRADE"]),
+      M("amex", "American Express", "americanexpress.com", "#006FCF", ["AMERICAN EXPRESS", "AMEX"]),
+      M("visa", "Visa", "visa.ca", "#1A1F71", ["VISA PAYMENT", "PAYMENT VISA", "VISA PMT"]),
+      M("mastercard", "Mastercard", "mastercard.ca", "#EB001B", ["MASTERCARD PAYMENT", "PAYMENT MASTERCARD", "MASTERCARD PMT"])
+    ];
+    module2.exports = { MERCHANTS };
+  }
+});
+
+// lib/supplier.js
+var require_supplier = __commonJS({
+  "lib/supplier.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var { MERCHANTS } = require_merchants();
+    var SUPPLIER_MAX = 80;
+    function cleanSupplier(v) {
+      if (v === void 0) return void 0;
+      if (v === null) return null;
+      const s = String(v).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, SUPPLIER_MAX);
+      return s === "" ? null : s;
+    }
+    function shape(desc) {
+      return ` ${String(desc || "").toUpperCase().replace(/[*_]+/g, " ").replace(/\s+/g, " ").trim()} `;
+    }
+    var COMPILED = MERCHANTS.map((m) => ({
+      m,
+      res: (m.match || []).map((p) => {
+        const esc = String(p).toUpperCase().replace(/[*_]+/g, " ").replace(/\s+/g, " ").trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return new RegExp(`(?:^|[^A-Z0-9])${esc}(?=$|[^A-Z0-9])`);
+      })
+    }));
+    function knownMerchant(desc) {
+      const s = shape(desc);
+      if (s.trim() === "") return null;
+      for (const { m, res } of COMPILED) {
+        if (res.some((re) => re.test(s))) return m;
+      }
+      return null;
+    }
+    var NOISE = /* @__PURE__ */ new Set([
+      "POS",
+      "PURCHASE",
+      "PURCHASES",
+      "DEBIT",
+      "CREDIT",
+      "VISA",
+      "MC",
+      "MASTERCARD",
+      "INTERAC",
+      "IDP",
+      "PAYMENT",
+      "PMT",
+      "PREAUTHORIZED",
+      "PRE-AUTHORIZED",
+      "PAP",
+      "BILL",
+      "ONLINE",
+      "CONTACTLESS",
+      "TAP",
+      "RECURRING",
+      "SQ",
+      "TST",
+      "SP",
+      "PP",
+      "APOS",
+      "FPOS",
+      "OPOS",
+      "WWW",
+      "CARD",
+      "TRANSACTION",
+      "RETAIL",
+      "INT",
+      "INTL",
+      "ACH",
+      "EFT",
+      "DIRECT",
+      "DR",
+      "CR"
+    ]);
+    var PROVINCES = /* @__PURE__ */ new Set(["ON", "QC", "BC", "AB", "MB", "SK", "NS", "NB", "NL", "PE", "YT", "NT", "NU", "CA", "CAN", "US", "USA"]);
+    function titleCase(w) {
+      if (w.length <= 2 || w.includes("&") || !/[AEIOUY]/.test(w)) return w;
+      return w.charAt(0) + w.slice(1).toLowerCase();
+    }
+    function guessFromDescription(desc) {
+      let s = String(desc || "").toUpperCase().replace(/https?:\/\/\S+/g, " ").replace(/\b(?:WWW\.)?([A-Z0-9-]+)\.(?:COM|CA|NET|ORG|IO|CO|UK|DE)\b(?:\/\S*)?/g, "$1").replace(/[*_#|]+/g, " ").replace(/\s+/g, " ").trim();
+      const words = s.split(" ").filter(Boolean);
+      const out = [];
+      for (const w of words) {
+        const bare = w.replace(/[^A-Z0-9&'.-]/g, "");
+        if (!bare) continue;
+        if (NOISE.has(bare)) {
+          if (out.length) break;
+          continue;
+        }
+        if (/\d/.test(bare)) {
+          if (out.length) break;
+          continue;
+        }
+        if (out.length && PROVINCES.has(bare)) break;
+        out.push(bare);
+        if (out.length >= 3) break;
+      }
+      if (!out.length) return null;
+      const name = out.map(titleCase).join(" ").replace(/[.-]+$/, "");
+      return name.length >= 2 ? name.slice(0, SUPPLIER_MAX) : null;
+    }
+    function detectSupplier(desc) {
+      const m = knownMerchant(desc);
+      if (m) return m.name;
+      return guessFromDescription(desc);
+    }
+    function supplierKey(name) {
+      return String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+    }
+    module2.exports = { cleanSupplier, detectSupplier, knownMerchant, guessFromDescription, supplierKey, SUPPLIER_MAX };
+  }
+});
+
+// services/rulesEngine.js
+var require_rulesEngine = __commonJS({
+  "services/rulesEngine.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var { query, get, run, transaction } = require_database();
+    var CategoryRule = require_categoryRule();
+    var { splitPath } = require_categoryPath();
+    var { detectSupplier } = require_supplier();
+    var PLACEHOLDER_CATEGORIES = ["other", "uncategorized", "\u043F\u0440\u043E\u0447\u0435\u0435", "\u0431\u0435\u0437 \u043A\u0430\u0442\u0435\u0433\u043E\u0440\u0438\u0438"];
+    function isUncategorized(category) {
+      if (category == null) return true;
+      const c = String(category).trim().toLowerCase();
+      if (c === "") return true;
+      return PLACEHOLDER_CATEGORIES.includes(c);
+    }
+    function safeRegex(pattern) {
+      try {
+        return new RegExp(pattern, "i");
+      } catch (_) {
+        return null;
+      }
+    }
+    function ruleMatches(rule, tx) {
+      const field = rule.match_field;
+      const op = rule.match_op;
+      const value = rule.match_value;
+      if (field === "amount") {
+        const txAmount = Math.abs(Number(tx.amount));
+        const target = Math.abs(Number(value));
+        if (!Number.isFinite(txAmount)) return false;
+        if ((op === "gt" || op === "lt" || op === "equals") && !Number.isFinite(target)) return false;
+        switch (op) {
+          case "gt":
+            return txAmount > target;
+          case "lt":
+            return txAmount < target;
+          case "equals":
+            return txAmount === target;
+          case "contains":
+            return String(txAmount).includes(String(value));
+          case "regex": {
+            const re = safeRegex(value);
+            return re ? re.test(String(txAmount)) : false;
+          }
+          default:
+            return false;
+        }
+      }
+      const haystack = String(tx[field] == null ? "" : tx[field]).toLowerCase();
+      const needle = String(value == null ? "" : value).toLowerCase();
+      switch (op) {
+        case "contains":
+          return needle !== "" && haystack.includes(needle);
+        case "equals":
+          return haystack === needle;
+        case "regex": {
+          const re = safeRegex(value);
+          return re ? re.test(String(tx[field] == null ? "" : tx[field])) : false;
+        }
+        case "gt":
+          return Number(tx[field]) > Number(value);
+        case "lt":
+          return Number(tx[field]) < Number(value);
+        default:
+          return false;
+      }
+    }
+    function firstMatch(rules, tx) {
+      for (const rule of rules) {
+        if (ruleMatches(rule, tx)) return rule;
+      }
+      return null;
+    }
+    async function expenseRows(userId) {
+      const rows = await query(
+        `SELECT id, date, description, note, category, subcategory, supplier, amount, type
+       FROM transactions
+      WHERE user_id = ? AND type = 'expense'
+      ORDER BY date DESC, id DESC`,
+        [userId]
+      );
+      for (const r of rows) if (!r.supplier) r.supplier = detectSupplier(r.description) || "";
+      return rows;
+    }
+    async function getUncategorizedExpenses(userId, limit) {
+      const rows = await expenseRows(userId);
+      const uncats = rows.filter((r) => isUncategorized(r.category));
+      return limit ? uncats.slice(0, limit) : uncats;
+    }
+    function ruleChange(rule, tx) {
+      const target = splitPath(rule.set_category);
+      if (!target.category) return null;
+      if (isUncategorized(tx.category)) return target;
+      if (target.subcategory && !tx.subcategory && String(tx.category).toLowerCase() === target.category.toLowerCase()) return target;
+      return null;
+    }
+    async function applyToUncategorized(userId, opts = {}) {
+      const { dryRun = false, limit = null } = opts;
+      const rules = await CategoryRule.findByUserId(userId, { activeOnly: true });
+      const all = await expenseRows(userId);
+      const open2 = all.filter((r) => isUncategorized(r.category) || !r.subcategory);
+      const txs = limit ? open2.slice(0, limit) : open2;
+      const suggestions = [];
+      for (const tx of txs) {
+        let rule = null;
+        let change = null;
+        for (const r of rules) {
+          if (!ruleMatches(r, tx)) continue;
+          change = ruleChange(r, tx);
+          if (change || isUncategorized(tx.category)) {
+            rule = r;
+            break;
+          }
+        }
+        if (!rule || !change) continue;
+        suggestions.push({
+          transactionId: tx.id,
+          ruleId: rule.id,
+          description: tx.description,
+          from: tx.category == null ? null : tx.category,
+          to: rule.set_category,
+          category: change.category,
+          subcategory: change.subcategory
+        });
+      }
+      if (dryRun || suggestions.length === 0) {
+        return { updated: 0, suggestions };
+      }
+      let updated = 0;
+      await transaction(async () => {
+        for (const s of suggestions) {
+          const result = await run(
+            `UPDATE transactions
+            SET category = ?, subcategory = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND user_id = ?`,
+            [s.category, s.subcategory || null, s.transactionId, userId]
+          );
+          if (result.changes > 0) updated += 1;
+        }
+      });
+      return { updated, suggestions };
+    }
+    async function noteRuleFor(userId, note) {
+      if (!note) return null;
+      const rules = (await CategoryRule.findByUserId(userId, { activeOnly: true })).filter((r) => r.match_field === "note");
+      return firstMatch(rules, { note });
+    }
+    function previewRules(rules, txs) {
+      const sorted = [...rules].filter((r) => r.is_active === void 0 || r.is_active).sort((a, b) => a.priority - b.priority || a.id - b.id);
+      const out = [];
+      for (const tx of txs) {
+        const rule = firstMatch(sorted, tx);
+        if (rule) out.push({ transactionId: tx.id, to: rule.set_category, ruleId: rule.id });
+      }
+      return out;
+    }
+    module2.exports = {
+      applyToUncategorized,
+      ruleChange,
+      ruleMatches,
+      firstMatch,
+      noteRuleFor,
+      previewRules,
+      isUncategorized,
+      getUncategorizedExpenses
+    };
+  }
+});
+
+// models/tag.js
+var require_tag = __commonJS({
+  "models/tag.js"(exports2, module2) {
+    init_globals();
+    var { query, get, run } = require_database();
+    var Tag = class {
+      // Создать тег
+      static async create(userId, name, color = "#5D5CDE") {
+        try {
+          const result = await run(
+            `INSERT INTO tags (user_id, name, color) VALUES (?, ?, ?)`,
+            [userId, name.trim(), color]
+          );
+          return this.findById(result.id, userId);
+        } catch (error) {
+          if (error.message.includes("UNIQUE")) {
+            return { error: true, message: "A tag with this name already exists" };
+          }
+          throw error;
+        }
+      }
+      // Найти по ID
+      static async findById(id, userId) {
+        return get(`SELECT * FROM tags WHERE id = ? AND user_id = ?`, [id, userId]);
+      }
+      // Получить все теги пользователя
+      static async findByUserId(userId) {
+        return query(
+          `SELECT t.*, COUNT(tt.transaction_id) as usage_count
+       FROM tags t
+       LEFT JOIN transaction_tags tt ON t.id = tt.tag_id
+       WHERE t.user_id = ?
+       GROUP BY t.id
+       ORDER BY usage_count DESC, t.name ASC`,
+          [userId]
+        );
+      }
+      // Обновить тег
+      static async update(id, userId, data) {
+        const { name, color } = data;
+        const fields = [];
+        const values = [];
+        if (name !== void 0) {
+          fields.push("name = ?");
+          values.push(name.trim());
+        }
+        if (color !== void 0) {
+          fields.push("color = ?");
+          values.push(color);
+        }
+        if (fields.length === 0) return true;
+        values.push(id, userId);
+        try {
+          await run(
+            `UPDATE tags SET ${fields.join(", ")} WHERE id = ? AND user_id = ?`,
+            values
+          );
+          return true;
+        } catch (error) {
+          if (error.message.includes("UNIQUE")) {
+            return { error: true, message: "A tag with this name already exists" };
+          }
+          throw error;
+        }
+      }
+      // Удалить тег
+      static async delete(id, userId) {
+        const result = await run(
+          `DELETE FROM tags WHERE id = ? AND user_id = ?`,
+          [id, userId]
+        );
+        return result.changes > 0;
+      }
+      // Tags as the person types them: «towels, cottage» or ['towels','cottage'] -> unique names
+      // (case-insensitive), at most 12, each one line of at most 40 chars. undefined -> undefined.
+      static cleanNames(v) {
+        if (v === void 0) return void 0;
+        if (v === null) return [];
+        const list = Array.isArray(v) ? v : String(v).split(",");
+        const seen = /* @__PURE__ */ new Set();
+        const out = [];
+        for (const raw of list) {
+          const name = String(raw == null ? "" : raw).replace(/[\u0000-\u001f\u007f#]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+          if (!name || seen.has(name.toLowerCase())) continue;
+          seen.add(name.toLowerCase());
+          out.push(name);
+          if (out.length >= 12) break;
+        }
+        return out;
+      }
+      // Replace a transaction's tags by names; a name the person never used before becomes a tag
+      // (matched case-insensitively against the existing ones). Only the owner's transaction is touched.
+      static async setTransactionTagNames(transactionId, userId, names) {
+        const own = await get("SELECT id FROM transactions WHERE id = ? AND user_id = ?", [transactionId, userId]);
+        if (!own) return [];
+        const existing = await query("SELECT id, name FROM tags WHERE user_id = ?", [userId]);
+        const byName = new Map(existing.map((t) => [String(t.name).toLowerCase(), t]));
+        const ids = [];
+        for (const name of names) {
+          let tag = byName.get(name.toLowerCase());
+          if (!tag) {
+            const r = await run("INSERT OR IGNORE INTO tags (user_id, name) VALUES (?, ?)", [userId, name]);
+            tag = r.changes ? { id: r.id, name } : await get("SELECT id, name FROM tags WHERE user_id = ? AND name = ?", [userId, name]);
+            if (!tag) continue;
+            byName.set(name.toLowerCase(), tag);
+          }
+          ids.push(tag.id);
+        }
+        await run("DELETE FROM transaction_tags WHERE transaction_id = ?", [transactionId]);
+        for (const id of ids) {
+          await run("INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?)", [transactionId, id]);
+        }
+        return names;
+      }
+      // Tag names of many transactions at once: Map(transactionId -> [name, …]).
+      static async namesFor(transactionIds) {
+        const map = /* @__PURE__ */ new Map();
+        const ids = [...new Set(transactionIds.filter((x) => x != null))];
+        for (let i = 0; i < ids.length; i += 400) {
+          const chunk = ids.slice(i, i + 400);
+          const rows = await query(
+            `SELECT tt.transaction_id AS tx, t.name FROM transaction_tags tt JOIN tags t ON t.id = tt.tag_id
+          WHERE tt.transaction_id IN (${chunk.map(() => "?").join(",")}) ORDER BY t.name`,
+            chunk
+          );
+          for (const r of rows) {
+            if (!map.has(r.tx)) map.set(r.tx, []);
+            map.get(r.tx).push(r.name);
+          }
+        }
+        return map;
+      }
+      // Добавить тег к транзакции
+      static async addToTransaction(transactionId, tagId) {
+        try {
+          await run(
+            `INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?)`,
+            [transactionId, tagId]
+          );
+          return true;
+        } catch (error) {
+          console.error("Error adding tag:", error);
+          return false;
+        }
+      }
+      // Удалить тег из транзакции
+      static async removeFromTransaction(transactionId, tagId) {
+        await run(
+          `DELETE FROM transaction_tags WHERE transaction_id = ? AND tag_id = ?`,
+          [transactionId, tagId]
+        );
+        return true;
+      }
+      // Установить теги для транзакции (заменяет все существующие)
+      // userId: only the caller's own tags are attached; foreign ids are ignored.
+      static async setTransactionTags(transactionId, tagIds, userId) {
+        const own = await query(`SELECT id FROM tags WHERE user_id = ?`, [userId]);
+        const allowed = new Set(own.map((t) => String(t.id)));
+        tagIds = tagIds.filter((id) => allowed.has(String(id)));
+        await run(
+          `DELETE FROM transaction_tags WHERE transaction_id = ?`,
+          [transactionId]
+        );
+        for (const tagId of tagIds) {
+          await this.addToTransaction(transactionId, tagId);
+        }
+        return true;
+      }
+      // Получить теги транзакции
+      static async getTransactionTags(transactionId) {
+        return query(
+          `SELECT t.* FROM tags t
+       JOIN transaction_tags tt ON t.id = tt.tag_id
+       WHERE tt.transaction_id = ?
+       ORDER BY t.name`,
+          [transactionId]
+        );
+      }
+      // Получить транзакции по тегу
+      static async getTransactionsByTag(tagId, userId, limit = 100) {
+        return query(
+          `SELECT tr.* FROM transactions tr
+       JOIN transaction_tags tt ON tr.id = tt.transaction_id
+       WHERE tt.tag_id = ? AND tr.user_id = ?
+       ORDER BY tr.date DESC
+       LIMIT ?`,
+          [tagId, userId, limit]
+        );
+      }
+      // Найти или создать тег по имени
+      static async findOrCreate(userId, name, color = "#5D5CDE") {
+        let tag = await get(
+          `SELECT * FROM tags WHERE user_id = ? AND name = ?`,
+          [userId, name.trim()]
+        );
+        if (!tag) {
+          const result = await this.create(userId, name, color);
+          if (result.error) return null;
+          tag = result;
+        }
+        return tag;
+      }
+      // Получить популярные теги
+      static async getPopular(userId, limit = 10) {
+        return query(
+          `SELECT t.*, COUNT(tt.transaction_id) as usage_count
+       FROM tags t
+       JOIN transaction_tags tt ON t.id = tt.tag_id
+       WHERE t.user_id = ?
+       GROUP BY t.id
+       ORDER BY usage_count DESC
+       LIMIT ?`,
+          [userId, limit]
+        );
+      }
+      // Поиск тегов
+      static async search(userId, searchTerm) {
+        return query(
+          `SELECT * FROM tags
+       WHERE user_id = ? AND name LIKE ?
+       ORDER BY name`,
+          [userId, `%${searchTerm}%`]
+        );
+      }
+      // Статистика по тегу
+      static async getTagStats(tagId, userId) {
+        const stats = await get(
+          `SELECT
+         COUNT(*) as transaction_count,
+         SUM(CASE WHEN tr.type = 'income' THEN tr.amount ELSE 0 END) as total_income,
+         SUM(CASE WHEN tr.type = 'expense' THEN ABS(tr.amount) ELSE 0 END) as total_expense
+       FROM transactions tr
+       JOIN transaction_tags tt ON tr.id = tt.transaction_id
+       WHERE tt.tag_id = ? AND tr.user_id = ?`,
+          [tagId, userId]
+        );
+        return {
+          transactionCount: stats.transaction_count || 0,
+          totalIncome: stats.total_income || 0,
+          totalExpense: stats.total_expense || 0
+        };
+      }
+    };
+    module2.exports = Tag;
+  }
+});
+
 // engine/shims/node-net.js
 var require_node_net = __commonJS({
   "engine/shims/node-net.js"(exports2, module2) {
@@ -2652,6 +3574,30 @@ var require_transaction = __commonJS({
     var money = require_money();
     var { AppError } = require_error();
     var { cashflowOnly } = require_txFilter();
+    var { cleanNote } = require_txNote();
+    var rulesEngine = require_rulesEngine();
+    var Tag = require_tag();
+    var { splitPath, cleanSubcategory, hasPath, SEP } = require_categoryPath();
+    var { cleanSupplier, detectSupplier } = require_supplier();
+    function placeCategory(category, subcategory) {
+      if (hasPath(category)) return splitPath(category);
+      return { category, subcategory };
+    }
+    async function decorate(rows) {
+      if (!rows.length) return rows;
+      const tags = await Tag.namesFor(rows.map((r) => r.id));
+      for (const r of rows) {
+        if (!r.supplier && (r.type === "income" || r.type === "expense")) {
+          const s = detectSupplier(r.description);
+          if (s) {
+            r.supplier = s;
+            r.supplier_auto = true;
+          }
+        }
+        r.tags = tags.get(r.id) || [];
+      }
+      return rows;
+    }
     function normalizeType(type, amount) {
       if (type) return type;
       return Number(amount) >= 0 ? "income" : "expense";
@@ -2667,20 +3613,34 @@ var require_transaction = __commonJS({
       static async create(transactionData) {
         const type = normalizeType(transactionData.type, transactionData.amount);
         const amount = signedAmount(transactionData.amount, type);
-        return transaction(async () => {
+        const note = cleanNote(transactionData.note) || null;
+        let category = transactionData.category || "Other";
+        if (note && rulesEngine.isUncategorized(category)) {
+          const rule = await rulesEngine.noteRuleFor(transactionData.userId, note);
+          if (rule) category = rule.set_category;
+        }
+        let subcategory = cleanSubcategory(transactionData.subcategory) || null;
+        ({ category, subcategory } = placeCategory(category, subcategory));
+        category = category || "Other";
+        const supplier = cleanSupplier(transactionData.supplier) || (type === "income" || type === "expense" ? detectSupplier(transactionData.description) : null) || null;
+        const tagNames = Tag.cleanNames(transactionData.tags);
+        const created = await transaction(async () => {
           const result = await run(
             `INSERT INTO transactions
-         (account_id, user_id, date, description, category, amount, type, client_tx_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         (account_id, user_id, date, description, category, amount, type, client_tx_id, note, supplier, subcategory)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               transactionData.accountId,
               transactionData.userId,
               transactionData.date,
               transactionData.description || "",
-              transactionData.category || "Other",
+              category,
               amount,
               type,
-              transactionData.clientTxId || null
+              transactionData.clientTxId || null,
+              note,
+              supplier,
+              subcategory
             ]
           );
           await Account.updateBalance(
@@ -2688,8 +3648,13 @@ var require_transaction = __commonJS({
             transactionData.userId,
             amount
           );
-          return { id: result.id, ...transactionData, amount, type };
+          return { id: result.id, ...transactionData, category, subcategory, note, supplier, amount, type };
         });
+        if (tagNames && tagNames.length) {
+          await Tag.setTransactionTagNames(created.id, transactionData.userId, tagNames);
+        }
+        created.tags = tagNames || [];
+        return created;
       }
       // Создание нескольких транзакций (импорт)
       static async bulkCreate(transactions) {
@@ -2804,8 +3769,22 @@ var require_transaction = __commonJS({
             params.push(endDate);
           }
           if (category) {
+            const p = splitPath(category);
             sql += ` AND t.category = ?`;
-            params.push(category);
+            params.push(p.category);
+            if (p.subcategory) {
+              sql += ` AND (t.subcategory = ? OR t.subcategory LIKE ?)`;
+              params.push(p.subcategory, `${p.subcategory}${SEP}%`);
+            }
+          }
+          if (options.supplier) {
+            sql += ` AND LOWER(t.supplier) = LOWER(?)`;
+            params.push(String(options.supplier));
+          }
+          if (options.tag) {
+            sql += ` AND EXISTS (SELECT 1 FROM transaction_tags tt JOIN tags tg ON tg.id = tt.tag_id
+                              WHERE tt.transaction_id = t.id AND tg.user_id = t.user_id AND LOWER(tg.name) = LOWER(?))`;
+            params.push(String(options.tag));
           }
           if (type) {
             sql += ` AND t.type = ?`;
@@ -2820,9 +3799,11 @@ var require_transaction = __commonJS({
             params.push(maxAmount);
           }
           if (search) {
-            sql += ` AND (t.description LIKE ? OR t.category LIKE ?)`;
+            sql += ` AND (t.description LIKE ? OR t.category LIKE ? OR t.note LIKE ? OR t.supplier LIKE ? OR t.subcategory LIKE ?
+                 OR EXISTS (SELECT 1 FROM transaction_tags tt JOIN tags tg ON tg.id = tt.tag_id
+                             WHERE tt.transaction_id = t.id AND tg.name LIKE ?))`;
             const searchTerm = `%${search}%`;
-            params.push(searchTerm, searchTerm);
+            params.push(searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm);
           }
           const validSortColumns = ["date", "amount", "category", "description", "created_at"];
           const validSortOrders = ["ASC", "DESC"];
@@ -2833,7 +3814,7 @@ var require_transaction = __commonJS({
           sql += ` LIMIT ? OFFSET ?`;
           params.push(limit, offset);
           const transactions = await query(sql, params);
-          return transactions;
+          return decorate(transactions);
         } catch (error) {
           throw error;
         }
@@ -2848,7 +3829,7 @@ var require_transaction = __commonJS({
          WHERE t.id = ? AND t.user_id = ?`,
             [id, userId]
           );
-          return transaction2;
+          return transaction2 ? (await decorate([transaction2]))[0] : transaction2;
         } catch (error) {
           throw error;
         }
@@ -2881,7 +3862,18 @@ var require_transaction = __commonJS({
           newAmount = signedAmount(hasAmount ? transactionData.amount : currentTransaction.amount, newType);
         }
         const balanceDifference = money.sub(newAmount, currentTransaction.amount);
-        return transaction(async () => {
+        const nc = await this.noteAndCategory(currentTransaction, userId, transactionData);
+        const note = nc.note;
+        let subcategory = cleanSubcategory(transactionData.subcategory);
+        let category = nc.category;
+        if (category && hasPath(category)) {
+          ({ category, subcategory } = splitPath(category));
+        } else if (category && subcategory === void 0 && category !== currentTransaction.category) {
+          subcategory = null;
+        }
+        const supplier = cleanSupplier(transactionData.supplier);
+        const tagNames = Tag.cleanNames(transactionData.tags);
+        const ok = await transaction(async () => {
           const updateFields = [];
           const params = [];
           if (transactionData.date) {
@@ -2892,9 +3884,21 @@ var require_transaction = __commonJS({
             updateFields.push("description = ?");
             params.push(transactionData.description);
           }
-          if (transactionData.category) {
+          if (category) {
             updateFields.push("category = ?");
-            params.push(transactionData.category);
+            params.push(category);
+          }
+          if (note !== void 0) {
+            updateFields.push("note = ?");
+            params.push(note);
+          }
+          if (subcategory !== void 0) {
+            updateFields.push("subcategory = ?");
+            params.push(subcategory);
+          }
+          if (supplier !== void 0) {
+            updateFields.push("supplier = ?");
+            params.push(supplier);
           }
           if (newAmount !== currentTransaction.amount) {
             updateFields.push("amount = ?");
@@ -2918,6 +3922,23 @@ var require_transaction = __commonJS({
           }
           return result.changes > 0;
         });
+        if (tagNames !== void 0) await Tag.setTransactionTagNames(id, userId, tagNames);
+        return ok;
+      }
+      // Note of an edit (undefined = not sent) and the category to write. When the note changes
+      // and the person left the category as it was, the first active note rule that matches the
+      // new note sets the category (Amazon «Shopping» + note «household supplies» ->
+      // «Household supplies»). Runs before transaction(): rule reads must not nest in it.
+      static async noteAndCategory(current, userId, data) {
+        const note = cleanNote(data.note);
+        let category = data.category || void 0;
+        const noteChanged = note !== void 0 && (note || null) !== (current.note || null);
+        const categoryKept = !category || category === current.category;
+        if (noteChanged && note && categoryKept && !current.transfer_id && current.type !== "opening") {
+          const rule = await rulesEngine.noteRuleFor(userId, note);
+          if (rule) category = rule.set_category;
+        }
+        return { note, category };
       }
       // Правка перевода через любую из его ног. Обе строки с этим transfer_id
       // меняются вместе: дата/описание/категория — одинаково; сумма — по модулю
@@ -2934,6 +3955,7 @@ var require_transaction = __commonJS({
             throw new AppError(400, "INVALID_AMOUNT", "Transfer amount must be positive");
           }
         }
+        const note = cleanNote(transactionData.note);
         return transaction(async () => {
           const legs = await query(
             `SELECT t.id, t.account_id, t.amount, a.currency
@@ -2959,6 +3981,10 @@ var require_transaction = __commonJS({
             if (transactionData.category) {
               updateFields.push("category = ?");
               params.push(transactionData.category);
+            }
+            if (note !== void 0) {
+              updateFields.push("note = ?");
+              params.push(note);
             }
             if (newAbs !== null) {
               const newAmount = row.amount < 0 ? -newAbs : newAbs;
@@ -5229,6 +6255,60 @@ var require_csvImportService = __commonJS({
   }
 });
 
+// lib/receiptLink.js
+var require_receiptLink = __commonJS({
+  "lib/receiptLink.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var { get, run } = require_database();
+    function receiptIdOf(body) {
+      if (!body) return void 0;
+      const v = body.receiptId !== void 0 ? body.receiptId : body.receipt_id;
+      if (v === void 0) return void 0;
+      if (v === null || v === "" || v === 0) return null;
+      const n = parseInt(v, 10);
+      return Number.isInteger(n) && n > 0 ? n : void 0;
+    }
+    async function linkReceipt(userId, txId, receiptId) {
+      if (receiptId === void 0) return void 0;
+      if (receiptId === null) {
+        await run("UPDATE transactions SET receipt_id = NULL WHERE id = ? AND user_id = ?", [txId, userId]);
+        return null;
+      }
+      const r = await get("SELECT id, transaction_id FROM receipts WHERE id = ? AND user_id = ?", [receiptId, userId]);
+      if (!r) {
+        const e = new Error("Receipt not found");
+        e.status = 404;
+        e.code = "RECEIPT_NOT_FOUND";
+        throw e;
+      }
+      await run("UPDATE transactions SET receipt_id = ? WHERE id = ? AND user_id = ?", [receiptId, txId, userId]);
+      if (!r.transaction_id) {
+        await run("UPDATE receipts SET transaction_id = ?, is_processed = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?", [txId, receiptId, userId]);
+      }
+      return receiptId;
+    }
+    async function releaseReceipt(userId, receiptId) {
+      const rid = parseInt(receiptId, 10);
+      if (!Number.isInteger(rid) || rid <= 0) return null;
+      const still = await get("SELECT 1 AS x FROM transactions WHERE receipt_id = ? AND user_id = ? LIMIT 1", [rid, userId]);
+      if (still) return null;
+      const r = await get("SELECT file_id FROM receipts WHERE id = ? AND user_id = ?", [rid, userId]);
+      if (!r) return null;
+      await run("DELETE FROM receipts WHERE id = ? AND user_id = ?", [rid, userId]);
+      return r.file_id || null;
+    }
+    async function deleteReceipt(userId, receiptId) {
+      const r = await get("SELECT id, file_id FROM receipts WHERE id = ? AND user_id = ?", [receiptId, userId]);
+      if (!r) return { deleted: false, file_id: null };
+      await run("UPDATE transactions SET receipt_id = NULL WHERE receipt_id = ? AND user_id = ?", [r.id, userId]);
+      await run("DELETE FROM receipts WHERE id = ? AND user_id = ?", [r.id, userId]);
+      return { deleted: true, file_id: r.file_id || null };
+    }
+    module2.exports = { linkReceipt, receiptIdOf, releaseReceipt, deleteReceipt };
+  }
+});
+
 // routes/transactions.js
 var require_transactions = __commonJS({
   "routes/transactions.js"(exports2, module2) {
@@ -5244,6 +6324,7 @@ var require_transactions = __commonJS({
     var currencyService = require_currencyService();
     var dates = require_dates();
     var { AccountPermission } = require_permission();
+    var { linkReceipt, receiptIdOf, releaseReceipt } = require_receiptLink();
     var router = express.Router();
     var authenticate = passport.authenticate("jwt", { session: false });
     var storage = multer.diskStorage({
@@ -5306,6 +6387,8 @@ var require_transactions = __commonJS({
           minAmount,
           maxAmount,
           search,
+          supplier: typeof req.query.supplier === "string" ? req.query.supplier.slice(0, 80) : void 0,
+          tag: typeof req.query.tag === "string" ? req.query.tag.slice(0, 40) : void 0,
           page: parsedPage,
           limit: parsedLimit,
           sortBy,
@@ -5328,7 +6411,11 @@ var require_transactions = __commonJS({
           description,
           category,
           amount,
-          type
+          type,
+          note,
+          supplier,
+          subcategory,
+          tags
         } = req.body;
         if (!accountId || !date || amount === void 0) {
           return res.status(400).json({
@@ -5386,12 +6473,24 @@ var require_transactions = __commonJS({
             category,
             amount,
             type: type || (amount >= 0 ? "income" : "expense"),
-            clientTxId
+            clientTxId,
+            note,
+            supplier,
+            subcategory,
+            tags
           });
         } catch (err) {
           const dup = /UNIQUE constraint failed: .*client_tx_id/.test(err && err.message || "") && await findExisting();
           if (dup) return res.status(200).json({ ...dup, accountId: dup.account_id, userId: dup.user_id });
           throw err;
+        }
+        const rid = receiptIdOf(req.body);
+        if (rid) {
+          try {
+            newTransaction.receipt_id = await linkReceipt(account.user_id, newTransaction.id, rid);
+          } catch (e) {
+            if (e.code !== "RECEIPT_NOT_FOUND") throw e;
+          }
         }
         res.status(201).json(newTransaction);
       } catch (error) {
@@ -5470,15 +6569,25 @@ var require_transactions = __commonJS({
           description,
           category,
           amount,
-          type
+          type,
+          note,
+          supplier,
+          subcategory,
+          tags
         } = req.body;
         const success = await Transaction.update(req.params.id, req.user.id, {
           date,
           description,
           category,
           amount,
-          type
+          type,
+          note,
+          supplier,
+          subcategory,
+          tags
         });
+        const rid = receiptIdOf(req.body);
+        if (success && rid !== void 0) await linkReceipt(req.user.id, req.params.id, rid);
         if (success) {
           const updatedTransaction = await Transaction.findById(req.params.id, req.user.id);
           res.json(updatedTransaction);
@@ -5489,6 +6598,7 @@ var require_transactions = __commonJS({
           });
         }
       } catch (error) {
+        if (error && error.code === "RECEIPT_NOT_FOUND") return res.status(404).json({ error: true, code: error.code, message: error.message });
         if (error && error.name === "AppError") {
           return next(error);
         }
@@ -5501,11 +6611,14 @@ var require_transactions = __commonJS({
     });
     router.delete("/:id", authenticate, async (req, res) => {
       try {
+        const before = await Transaction.findById(req.params.id, req.user.id);
         const success = await Transaction.delete(req.params.id, req.user.id);
         if (success) {
+          const fileId = before && before.receipt_id ? await releaseReceipt(req.user.id, before.receipt_id) : null;
           res.json({
             success: true,
-            message: "Transaction deleted"
+            message: "Transaction deleted",
+            purged_files: fileId ? [fileId] : []
           });
         } else {
           res.status(404).json({
@@ -6748,6 +7861,7 @@ var require_importCommit = __commonJS({
     "use strict";
     init_globals();
     var Transaction = require_transaction();
+    var { detectSupplier } = require_supplier();
     var csvImportService = require_csvImportService();
     var { query, run, transaction } = require_database();
     var money = require_money();
@@ -6805,9 +7919,9 @@ var require_importCommit = __commonJS({
             continue;
           }
           await run(
-            `INSERT INTO transactions (account_id, user_id, date, description, category, amount, type)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [account.id, userId, tx.date, tx.description, tx.category, tx.amount, tx.type]
+            `INSERT INTO transactions (account_id, user_id, date, description, category, amount, type, supplier)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [account.id, userId, tx.date, tx.description, tx.category, tx.amount, tx.type, detectSupplier(tx.description)]
           );
           inserted++;
           delta = money.add(delta, tx.amount);
@@ -9283,194 +10397,6 @@ var require_recurring = __commonJS({
       }
     });
     module2.exports = router;
-  }
-});
-
-// models/tag.js
-var require_tag = __commonJS({
-  "models/tag.js"(exports2, module2) {
-    init_globals();
-    var { query, get, run } = require_database();
-    var Tag = class {
-      // Создать тег
-      static async create(userId, name, color = "#5D5CDE") {
-        try {
-          const result = await run(
-            `INSERT INTO tags (user_id, name, color) VALUES (?, ?, ?)`,
-            [userId, name.trim(), color]
-          );
-          return this.findById(result.id, userId);
-        } catch (error) {
-          if (error.message.includes("UNIQUE")) {
-            return { error: true, message: "A tag with this name already exists" };
-          }
-          throw error;
-        }
-      }
-      // Найти по ID
-      static async findById(id, userId) {
-        return get(`SELECT * FROM tags WHERE id = ? AND user_id = ?`, [id, userId]);
-      }
-      // Получить все теги пользователя
-      static async findByUserId(userId) {
-        return query(
-          `SELECT t.*, COUNT(tt.transaction_id) as usage_count
-       FROM tags t
-       LEFT JOIN transaction_tags tt ON t.id = tt.tag_id
-       WHERE t.user_id = ?
-       GROUP BY t.id
-       ORDER BY usage_count DESC, t.name ASC`,
-          [userId]
-        );
-      }
-      // Обновить тег
-      static async update(id, userId, data) {
-        const { name, color } = data;
-        const fields = [];
-        const values = [];
-        if (name !== void 0) {
-          fields.push("name = ?");
-          values.push(name.trim());
-        }
-        if (color !== void 0) {
-          fields.push("color = ?");
-          values.push(color);
-        }
-        if (fields.length === 0) return true;
-        values.push(id, userId);
-        try {
-          await run(
-            `UPDATE tags SET ${fields.join(", ")} WHERE id = ? AND user_id = ?`,
-            values
-          );
-          return true;
-        } catch (error) {
-          if (error.message.includes("UNIQUE")) {
-            return { error: true, message: "A tag with this name already exists" };
-          }
-          throw error;
-        }
-      }
-      // Удалить тег
-      static async delete(id, userId) {
-        const result = await run(
-          `DELETE FROM tags WHERE id = ? AND user_id = ?`,
-          [id, userId]
-        );
-        return result.changes > 0;
-      }
-      // Добавить тег к транзакции
-      static async addToTransaction(transactionId, tagId) {
-        try {
-          await run(
-            `INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?)`,
-            [transactionId, tagId]
-          );
-          return true;
-        } catch (error) {
-          console.error("Error adding tag:", error);
-          return false;
-        }
-      }
-      // Удалить тег из транзакции
-      static async removeFromTransaction(transactionId, tagId) {
-        await run(
-          `DELETE FROM transaction_tags WHERE transaction_id = ? AND tag_id = ?`,
-          [transactionId, tagId]
-        );
-        return true;
-      }
-      // Установить теги для транзакции (заменяет все существующие)
-      // userId: only the caller's own tags are attached; foreign ids are ignored.
-      static async setTransactionTags(transactionId, tagIds, userId) {
-        const own = await query(`SELECT id FROM tags WHERE user_id = ?`, [userId]);
-        const allowed = new Set(own.map((t) => String(t.id)));
-        tagIds = tagIds.filter((id) => allowed.has(String(id)));
-        await run(
-          `DELETE FROM transaction_tags WHERE transaction_id = ?`,
-          [transactionId]
-        );
-        for (const tagId of tagIds) {
-          await this.addToTransaction(transactionId, tagId);
-        }
-        return true;
-      }
-      // Получить теги транзакции
-      static async getTransactionTags(transactionId) {
-        return query(
-          `SELECT t.* FROM tags t
-       JOIN transaction_tags tt ON t.id = tt.tag_id
-       WHERE tt.transaction_id = ?
-       ORDER BY t.name`,
-          [transactionId]
-        );
-      }
-      // Получить транзакции по тегу
-      static async getTransactionsByTag(tagId, userId, limit = 100) {
-        return query(
-          `SELECT tr.* FROM transactions tr
-       JOIN transaction_tags tt ON tr.id = tt.transaction_id
-       WHERE tt.tag_id = ? AND tr.user_id = ?
-       ORDER BY tr.date DESC
-       LIMIT ?`,
-          [tagId, userId, limit]
-        );
-      }
-      // Найти или создать тег по имени
-      static async findOrCreate(userId, name, color = "#5D5CDE") {
-        let tag = await get(
-          `SELECT * FROM tags WHERE user_id = ? AND name = ?`,
-          [userId, name.trim()]
-        );
-        if (!tag) {
-          const result = await this.create(userId, name, color);
-          if (result.error) return null;
-          tag = result;
-        }
-        return tag;
-      }
-      // Получить популярные теги
-      static async getPopular(userId, limit = 10) {
-        return query(
-          `SELECT t.*, COUNT(tt.transaction_id) as usage_count
-       FROM tags t
-       JOIN transaction_tags tt ON t.id = tt.tag_id
-       WHERE t.user_id = ?
-       GROUP BY t.id
-       ORDER BY usage_count DESC
-       LIMIT ?`,
-          [userId, limit]
-        );
-      }
-      // Поиск тегов
-      static async search(userId, searchTerm) {
-        return query(
-          `SELECT * FROM tags
-       WHERE user_id = ? AND name LIKE ?
-       ORDER BY name`,
-          [userId, `%${searchTerm}%`]
-        );
-      }
-      // Статистика по тегу
-      static async getTagStats(tagId, userId) {
-        const stats = await get(
-          `SELECT
-         COUNT(*) as transaction_count,
-         SUM(CASE WHEN tr.type = 'income' THEN tr.amount ELSE 0 END) as total_income,
-         SUM(CASE WHEN tr.type = 'expense' THEN ABS(tr.amount) ELSE 0 END) as total_expense
-       FROM transactions tr
-       JOIN transaction_tags tt ON tr.id = tt.transaction_id
-       WHERE tt.tag_id = ? AND tr.user_id = ?`,
-          [tagId, userId]
-        );
-        return {
-          transactionCount: stats.transaction_count || 0,
-          totalIncome: stats.total_income || 0,
-          totalExpense: stats.total_expense || 0
-        };
-      }
-    };
-    module2.exports = Tag;
   }
 });
 
@@ -14093,7 +15019,7 @@ var require_ledgerExport = __commonJS({
         [userId]
       );
       const transactions = await query(
-        `SELECT t.id, t.account_id, t.date, t.description, t.category, t.amount,
+        `SELECT t.id, t.account_id, t.date, t.description, t.note, t.category, t.amount,
             t.type, a.name AS account_name, a.bank_name AS account_bank,
             a.currency AS account_currency
        FROM transactions t
@@ -14180,6 +15106,7 @@ var require_ledgerExport = __commonJS({
         const narration = bcString(t.description || t.category || "Transaction");
         const mag = money.round(Math.abs(Number(t.amount) || 0));
         lines.push(`${date} * "${narration}"`);
+        if (t.note) lines.push(`  note: "${bcString(t.note)}"`);
         if (t.type === "income") {
           lines.push(`  ${asset}  ${amountStr(mag, ccy)}`);
           lines.push(`  ${catLeg}  ${amountStr(-mag, ccy)}`);
@@ -14271,7 +15198,8 @@ var require_export = __commonJS({
     router.get("/transactions/csv", async (req, res) => {
       try {
         const { startDate, endDate, accountId } = req.query;
-        let sql = `SELECT t.date, t.description, t.category, t.amount, t.type, a.name as account_name, a.currency
+        let sql = `SELECT t.id, t.date, t.description, t.category, t.amount, t.type, a.name as account_name, a.currency, t.note,
+      t.subcategory, t.supplier
       FROM transactions t LEFT JOIN accounts a ON t.account_id = a.id WHERE t.user_id = ?`;
         const params = [req.user.id];
         if (startDate) {
@@ -14288,7 +15216,9 @@ var require_export = __commonJS({
         }
         sql += " ORDER BY t.date DESC";
         const transactions = await query(sql, params);
-        const headers = ["Date", "Description", "Category", "Amount", "Type", "Account", "Currency"];
+        const tagMap = await require_tag().namesFor(transactions.map((t) => t.id));
+        const q = (v) => v ? '"' + String(v).replace(/"/g, '""') + '"' : "";
+        const headers = ["Date", "Description", "Category", "Amount", "Type", "Account", "Currency", "Note", "Subcategory", "Supplier", "Tags"];
         const rows = transactions.map((t) => [
           t.date,
           '"' + (t.description || "").replace(/"/g, '""') + '"',
@@ -14296,7 +15226,11 @@ var require_export = __commonJS({
           t.amount,
           t.type === "income" ? "Income" : "Expense",
           t.account_name || "",
-          t.currency || DEFAULT_CURRENCY
+          t.currency || DEFAULT_CURRENCY,
+          t.note ? '"' + String(t.note).replace(/"/g, '""') + '"' : "",
+          q(t.subcategory),
+          q(t.supplier),
+          q((tagMap.get(t.id) || []).join(", "))
         ]);
         const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
         res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -16749,6 +17683,241 @@ var require_billingService = __commonJS({
   }
 });
 
+// services/receiptReader.js
+var require_receiptReader = __commonJS({
+  "services/receiptReader.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var platform = require_aiProvider();
+    var ocr = require_ocrService();
+    var money = require_money();
+    var logger;
+    try {
+      logger = require_logger();
+    } catch (_) {
+      logger = { info() {
+      }, warn() {
+      }, error() {
+      } };
+    }
+    var IMAGE_MIMES = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/webp"]);
+    function sniffMime(buf, given) {
+      if (buf && buf.length >= 12) {
+        if (buf[0] === 255 && buf[1] === 216) return "image/jpeg";
+        if (buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71) return "image/png";
+        if (buf.subarray(0, 4).toString("latin1") === "RIFF" && buf.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
+      }
+      return IMAGE_MIMES.has(given) ? given : null;
+    }
+    function visionReady() {
+      try {
+        const p = proc.env.STATEMENT_AI_PROVIDER || void 0;
+        return platform.isConfigured(p) && ["google", "gemini-oauth"].includes(platform.describe(p).provider);
+      } catch (_) {
+        return false;
+      }
+    }
+    function prompt(categories, today) {
+      const cats = (categories || []).filter(Boolean).slice(0, 80);
+      return [
+        "This is a photo of a purchase receipt (store, restaurant, gas station, online order).",
+        "Read it and answer with ONLY one JSON object, no markdown, with these keys:",
+        '"merchant": store or business name as printed at the top (short, e.g. "Walmart", "Costco Wholesale"), or null;',
+        '"date_printed": the purchase date exactly as printed on the receipt (e.g. "09/08/21"), or null;',
+        '"date": the same date as YYYY-MM-DD, or null. US and Canadian receipts print MM/DD/YY; today is ' + today + ", a receipt is never in the future;",
+        '"currency": ISO 4217 code (CAD, USD, EUR, UAH...) from symbols, tax names (HST/GST/PST/QST = CAD) or address; null if unknown;',
+        '"subtotal": number or null; "tax": total of all tax lines (number) or null; "total": the final amount paid (number) or null;',
+        '"items": array of purchased lines {"name": short readable product name, "qty": number or null, "price": the line amount (number, negative for discounts/coupons/instant savings)}.',
+        "Do not list subtotal, tax, total, payment, change, card or loyalty lines as items.",
+        cats.length ? '"category" on each item and at the top level: the best fitting name from this list, exactly as written: ' + JSON.stringify(cats) + "." : '"category" on each item and at the top level: one word such as groceries, household, clothing, electronics, restaurants, fuel, health, other.',
+        "Never invent values: use null for anything not visible."
+      ].join("\n");
+    }
+    function num(v) {
+      if (typeof v === "number" && Number.isFinite(v)) return money.round(v);
+      if (typeof v === "string" && v.trim()) {
+        const n = ocr.parseAmount(v);
+        return Number.isFinite(n) ? money.round(n) : null;
+      }
+      return null;
+    }
+    function pickCategory(v, categories) {
+      if (typeof v !== "string" || !v.trim()) return null;
+      const s = v.trim();
+      if (!categories || !categories.length) return s.slice(0, 60);
+      const hit = categories.find((c) => c.toLowerCase() === s.toLowerCase());
+      return hit || null;
+    }
+    function calendarDate(y, mo, d, now) {
+      const dt = new Date(Date.UTC(y, mo - 1, d));
+      if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+      const iso = dt.toISOString().slice(0, 10);
+      const t = now instanceof Date ? now : /* @__PURE__ */ new Date();
+      const max = new Date(t.getTime() + 36 * 3600 * 1e3).toISOString().slice(0, 10);
+      const min = `${t.getUTCFullYear() - 10}-01-01`;
+      return iso >= min && iso <= max ? iso : null;
+    }
+    function printedDate(raw, currency, now) {
+      if (typeof raw !== "string") return null;
+      const t = raw.trim();
+      let m = t.match(/^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})\b/);
+      if (m) return calendarDate(+m[1], +m[2], +m[3], now);
+      m = t.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})\b/);
+      if (!m) return null;
+      const a = +m[1];
+      const b = +m[2];
+      let y = +m[3];
+      if (m[3].length === 2) y += 2e3;
+      let mo;
+      let d;
+      if (a > 12 && b <= 12) {
+        d = a;
+        mo = b;
+      } else if (b > 12 && a <= 12) {
+        mo = a;
+        d = b;
+      } else if (["USD", "CAD", null].includes(currency || null)) {
+        mo = a;
+        d = b;
+      } else {
+        d = a;
+        mo = b;
+      }
+      return calendarDate(y, mo, d, now);
+    }
+    function parseJson(text) {
+      if (!text) return null;
+      let raw = String(text).trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
+      const a = raw.indexOf("{");
+      const b = raw.lastIndexOf("}");
+      if (a < 0 || b <= a) return null;
+      try {
+        return JSON.parse(raw.slice(a, b + 1));
+      } catch (_) {
+        return null;
+      }
+    }
+    function normalize(obj, { categories, now }) {
+      if (!obj || typeof obj !== "object") return null;
+      const items = Array.isArray(obj.items) ? obj.items.filter((it) => it && typeof it === "object" && typeof it.name === "string" && it.name.trim()).slice(0, 200).map((it) => ({
+        name: it.name.trim().replace(/\s{2,}/g, " ").slice(0, 120),
+        qty: num(it.qty),
+        price: num(it.price),
+        category: pickCategory(it.category, categories)
+      })) : [];
+      let currency = null;
+      if (typeof obj.currency === "string" && /^[a-z]{3}$/i.test(obj.currency.trim())) currency = obj.currency.trim().toUpperCase();
+      let date = printedDate(obj.date_printed, currency, now);
+      if (!date && typeof obj.date === "string") {
+        const m = obj.date.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+        date = m ? calendarDate(+m[1], +m[2], +m[3], now) : ocr.detectDate(obj.date, now);
+      }
+      const merchant = typeof obj.merchant === "string" && obj.merchant.trim() ? obj.merchant.trim().replace(/\s{2,}/g, " ").slice(0, 80) : null;
+      let total = num(obj.total);
+      if (total !== null) total = Math.abs(total);
+      return {
+        merchant,
+        date,
+        currency,
+        subtotal: num(obj.subtotal),
+        tax: num(obj.tax),
+        total,
+        items,
+        category: pickCategory(obj.category, categories)
+      };
+    }
+    async function readWithVision(buffer, mime, ctx2) {
+      const p = proc.env.STATEMENT_AI_PROVIDER || void 0;
+      const first = proc.env.RECEIPT_AI_MODEL || proc.env.STATEMENT_AI_MODEL || void 0;
+      const strong = proc.env.STATEMENT_AI_VISION_MODEL || void 0;
+      const models = strong && strong !== first ? [first, strong] : [first];
+      const parts = [{ text: prompt(ctx2.categories, ctx2.today) }, { mime, data: buffer.toString("base64") }];
+      for (const model of models) {
+        try {
+          const r = await platform.generate({ parts, json: true, maxTokens: 8192, provider: p, model, timeout: 6e4 });
+          const out = normalize(parseJson(r && r.text), ctx2);
+          if (out && (out.total !== null || out.merchant)) return { ...out, engine: "vision", model: r && r.model || model || null };
+          logger.warn({ model }, "Receipt read: model answer had no total or merchant");
+        } catch (e) {
+          logger.warn({ model, err: e && e.message }, "Receipt read: model failed");
+        }
+      }
+      return null;
+    }
+    async function readWithTesseract(buffer, ctx2) {
+      const r = await ocr.processImage(buffer, { vision: false, now: ctx2.now });
+      if (!r || r.ocr_status !== "completed") return null;
+      const total = r.total_amount === null || r.total_amount === void 0 ? null : Math.abs(r.total_amount);
+      const items = (r.items || []).map((it) => ({ name: String(it.name || "").slice(0, 120), qty: null, price: num(it.price), category: null })).filter((it) => it.price !== null && Math.abs(it.price) < (total || 1e5) && !/\b(visa|master|debit|tend|change|ref|aid|terminal|items sold|id)\b|#/i.test(it.name));
+      return {
+        engine: "tesseract",
+        model: null,
+        merchant: r.merchant || null,
+        date: r.receipt_date || null,
+        currency: r.currency || null,
+        subtotal: null,
+        tax: null,
+        total,
+        items,
+        category: null
+      };
+    }
+    async function readReceipt({ buffer, mime, categories, today, now = /* @__PURE__ */ new Date() } = {}) {
+      const t0 = Date.now();
+      const type = sniffMime(buffer, mime);
+      if (!type) {
+        const e = new Error("Only JPEG, PNG or WEBP photos can be read");
+        e.code = "RECEIPT_NOT_IMAGE";
+        e.status = 415;
+        throw e;
+      }
+      const cats = Array.isArray(categories) ? categories.map((c) => String(c || "").trim().slice(0, 60)).filter(Boolean) : [];
+      const ctx2 = { categories: cats, today: today || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10), now };
+      let out = null;
+      if (visionReady()) out = await readWithVision(buffer, type, ctx2);
+      if (!out) out = await readWithTesseract(buffer, ctx2);
+      if (!out) {
+        const e = new Error("Could not read the receipt. Fill in the fields yourself; the photo will still be attached.");
+        e.code = "RECEIPT_UNREADABLE";
+        e.status = 422;
+        throw e;
+      }
+      if (!out.category) {
+        const guess = ocr.categorizeReceipt([out.merchant || "", ...out.items.map((i) => i.name)].join("\n"));
+        out.category = cats.length ? pickCategory(guess, cats) : guess;
+      }
+      return { ...out, ms: Date.now() - t0 };
+    }
+    module2.exports = { readReceipt, normalize, parseJson, prompt, visionReady, sniffMime, printedDate };
+  }
+});
+
+// engine/shims/tracker.js
+var require_tracker = __commonJS({
+  "engine/shims/tracker.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var TEST_EMAIL = /(\.test$|\+smoke@|@example\.(com|org)$)/i;
+    module2.exports = {
+      normalizeAttribution: () => null,
+      sourceLabel: () => null,
+      deviceFromUa: () => null,
+      clientIp: () => null,
+      isTestEmail: (email) => TEST_EMAIL.test(String(email || "")),
+      track: () => {
+      },
+      identify: () => {
+      },
+      recordAcquisition: async () => null,
+      appOpen: async () => null,
+      getAcquisition: async () => null,
+      opConfig: () => null,
+      flush: async () => {
+      }
+    };
+  }
+});
+
 // routes/receipts.js
 var require_receipts = __commonJS({
   "routes/receipts.js"(exports2, module2) {
@@ -16786,6 +17955,108 @@ var require_receipts = __commonJS({
         requireProForAi(req, null, (err) => resolve(!err));
       });
     }
+    var multer = require_multer();
+    var receiptReader = require_receiptReader();
+    var readUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 1 } });
+    var READ_DAILY = () => parseInt(proc.env.RECEIPT_READ_DAILY, 10) || 40;
+    var FILE_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
+    router.post("/read", (req, res) => {
+      readUpload.single("file")(req, res, async (err) => {
+        if (err) return res.status(400).json({ error: true, code: "UPLOAD", message: err.code === "LIMIT_FILE_SIZE" ? "The photo is larger than 12 MB" : err.message || "Upload failed" });
+        if (!req.file) return res.status(400).json({ error: true, code: "UPLOAD", message: "No photo uploaded" });
+        if (String(req.body && req.body.consent || "") !== "1") {
+          return res.status(400).json({ error: true, code: "RECEIPT_CONSENT", message: "Reading a receipt with Finman AI needs your consent" });
+        }
+        const tracker = require_tracker();
+        try {
+          const used = await get(
+            "SELECT COUNT(*) AS n FROM analytics_events WHERE user_id = ? AND event = 'receipt_read' AND created_at >= datetime('now', '-1 day')",
+            [req.user.id]
+          ).catch(() => null);
+          if (used && used.n >= READ_DAILY()) {
+            return res.status(429).json({ error: true, code: "RECEIPT_DAILY_LIMIT", message: `Finman AI reads ${READ_DAILY()} receipts a day per person. Fill in the fields yourself; the photo will still be attached.` });
+          }
+          let categories = [];
+          try {
+            categories = JSON.parse(String(req.body && req.body.categories || "[]"));
+          } catch (_) {
+            categories = [];
+          }
+          const today = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body && req.body.today)) ? req.body.today : void 0;
+          const reading = await receiptReader.readReceipt({ buffer: req.file.buffer, mime: req.file.mimetype, categories: Array.isArray(categories) ? categories : [], today });
+          tracker.track("receipt_read", {
+            userId: req.user.id,
+            req,
+            test: tracker.isTestEmail(req.user.email),
+            props: { engine: reading.engine, items: reading.items.length, ms: reading.ms }
+          });
+          return res.json({ reading });
+        } catch (e) {
+          tracker.track("receipt_read_failed", { userId: req.user.id, req, test: tracker.isTestEmail(req.user.email), props: { code: e.code || "ERROR" } });
+          const status = e.status && e.status >= 400 && e.status < 600 ? e.status : 500;
+          if (status >= 500) logger.error({ err: e && e.message }, "Receipt read failed");
+          return res.status(status).json({ error: true, code: e.code || "RECEIPT_ERROR", message: status >= 500 ? "The receipt could not be read. Fill in the fields yourself; the photo will still be attached." : e.message });
+        }
+      });
+    });
+    var numOrNull = (v) => {
+      if (v === null || v === void 0 || v === "") return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+    };
+    var textOrNull = (v, max) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+    router.post("/attach", async (req, res) => {
+      try {
+        const b = req.body || {};
+        const fileId = b.file_id ? String(b.file_id) : null;
+        if (fileId && !FILE_ID_RE.test(fileId)) return res.status(400).json({ error: true, code: "BAD_FILE", message: "Bad file id" });
+        let thumb = typeof b.thumb === "string" ? b.thumb : null;
+        if (thumb && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(thumb) || thumb.length > 12e4)) thumb = null;
+        if (!fileId && !thumb) return res.status(400).json({ error: true, code: "NO_PHOTO", message: "The receipt photo is missing" });
+        const items = Array.isArray(b.items) ? b.items.slice(0, 200).map((it) => ({
+          name: textOrNull(it && it.name, 120) || "",
+          qty: numOrNull(it && it.qty),
+          price: numOrNull(it && it.price),
+          category: textOrNull(it && it.category, 60)
+        })).filter((it) => it.name) : [];
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.receipt_date || "")) ? b.receipt_date : null;
+        const engine = ["vision", "tesseract", "manual"].includes(b.ocr_engine) ? b.ocr_engine : "manual";
+        const r = await run(
+          `INSERT INTO receipts (user_id, file_id, thumb, merchant, supplier, total_amount, tax_amount, subtotal, currency,
+         receipt_date, category, items, ocr_status, ocr_engine, is_processed, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+          [
+            req.user.id,
+            fileId,
+            thumb,
+            textOrNull(b.merchant, 80),
+            textOrNull(b.supplier, 120),
+            numOrNull(b.total_amount),
+            numOrNull(b.tax_amount),
+            numOrNull(b.subtotal),
+            /^[A-Za-z]{3}$/.test(String(b.currency || "")) ? String(b.currency).toUpperCase() : null,
+            date,
+            textOrNull(b.category, 60),
+            JSON.stringify(items),
+            engine === "manual" ? "manual" : "completed",
+            engine,
+            textOrNull(b.notes, 500)
+          ]
+        );
+        return res.status(201).json({ id: r.id, file_id: fileId });
+      } catch (error) {
+        logger.error({ err: error && error.message }, "Receipt attach failed");
+        return res.status(500).json({ error: true, message: "Could not save the receipt" });
+      }
+    });
+    router.get("/file-ids", async (req, res) => {
+      try {
+        const rows = await query("SELECT file_id FROM receipts WHERE user_id = ? AND file_id IS NOT NULL", [req.user.id]);
+        res.json({ file_ids: rows.map((r) => r.file_id) });
+      } catch (error) {
+        res.status(500).json({ message: error.message });
+      }
+    });
     router.get("/", async (req, res) => {
       try {
         const { status, limit = 50 } = req.query;
@@ -16982,8 +18253,8 @@ var require_receipts = __commonJS({
     });
     router.delete("/:id", async (req, res) => {
       try {
-        await run("DELETE FROM receipts WHERE id = ? AND user_id = ?", [req.params.id, req.user.id]);
-        res.json({ message: "Receipt deleted" });
+        const r = await require_receiptLink().deleteReceipt(req.user.id, req.params.id);
+        res.json({ message: "Receipt deleted", purged_files: r.file_id ? [r.file_id] : [] });
       } catch (error) {
         res.status(500).json({ message: error.message });
       }
@@ -17322,6 +18593,108 @@ var require_reportService = __commonJS({
   }
 });
 
+// services/breakdownService.js
+var require_breakdownService = __commonJS({
+  "services/breakdownService.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var { query } = require_database();
+    var { cashflowOnly } = require_txFilter();
+    var fx = require_fx();
+    var money = require_money();
+    var Tag = require_tag();
+    var { detectSupplier, supplierKey } = require_supplier();
+    var { SEP } = require_categoryPath();
+    var BY = ["supplier", "category", "tag"];
+    var CFT = cashflowOnly("t");
+    function sortRows(rows, sort, dir) {
+      const k = dir === "asc" ? 1 : -1;
+      if (sort === "name") return rows.sort((a, b) => k * String(a.name).localeCompare(String(b.name)));
+      if (sort === "count") return rows.sort((a, b) => k * (a.count - b.count) || b.total - a.total);
+      return rows.sort((a, b) => k * (a.total - b.total) || String(a.name).localeCompare(String(b.name)));
+    }
+    async function breakdown(userId, opts = {}) {
+      const by = BY.includes(opts.by) ? opts.by : "supplier";
+      const type = opts.type === "income" ? "income" : "expense";
+      const sort = ["total", "name", "count"].includes(opts.sort) ? opts.sort : "total";
+      const dir = opts.dir === "asc" ? "asc" : "desc";
+      const conv = await fx.converterForUser(userId);
+      const rows = await query(
+        `SELECT t.id, t.description, t.supplier, t.category, t.subcategory, ABS(t.amount) AS amount, a.currency AS currency
+       FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id
+      WHERE t.user_id = ? AND t.type = ? AND t.date >= ? AND t.date <= ?${CFT.sql}`,
+        [userId, type, opts.start, opts.end, ...CFT.params]
+      );
+      for (const r of rows) r.value = await conv.convert(r.amount, r.currency);
+      const total = money.sum(rows.map((r) => r.value));
+      let out = [];
+      if (by === "supplier") {
+        const groups = /* @__PURE__ */ new Map();
+        for (const r of rows) {
+          const name = r.supplier || detectSupplier(r.description) || "Unknown";
+          const key = supplierKey(name) || "unknown";
+          const g = groups.get(key) || { key, name, total: 0, count: 0 };
+          g.total = money.add(g.total, r.value);
+          g.count += 1;
+          groups.set(key, g);
+        }
+        out = sortRows([...groups.values()], sort, dir).map((g) => ({ ...g, depth: 0 }));
+      } else if (by === "tag") {
+        const tags = await Tag.namesFor(rows.map((r) => r.id));
+        const groups = /* @__PURE__ */ new Map();
+        for (const r of rows) {
+          const names = tags.get(r.id);
+          for (const name of names && names.length ? names : [null]) {
+            const key = name ? name.toLowerCase() : "";
+            const g = groups.get(key) || { key, name: name || "Untagged", untagged: !name, total: 0, count: 0 };
+            g.total = money.add(g.total, r.value);
+            g.count += 1;
+            groups.set(key, g);
+          }
+        }
+        const tagged = sortRows([...groups.values()].filter((g) => !g.untagged), sort, dir);
+        out = [...tagged, ...[...groups.values()].filter((g) => g.untagged)].map((g) => ({ ...g, depth: 0 }));
+      } else {
+        const root = { children: /* @__PURE__ */ new Map() };
+        for (const r of rows) {
+          const parts = [r.category || "Uncategorized", ...r.subcategory ? String(r.subcategory).split(SEP) : []];
+          let node = root;
+          const path = [];
+          for (const part of parts) {
+            path.push(part);
+            const key = part.toLowerCase();
+            if (!node.children.has(key)) node.children.set(key, { name: part, path: path.join(SEP), total: 0, count: 0, children: /* @__PURE__ */ new Map() });
+            node = node.children.get(key);
+            node.total = money.add(node.total, r.value);
+            node.count += 1;
+          }
+        }
+        const walk = (node, depth) => {
+          for (const c of sortRows([...node.children.values()], sort, dir)) {
+            out.push({ key: c.path.toLowerCase(), name: c.name, path: c.path, depth, total: c.total, count: c.count, hasChildren: c.children.size > 0 });
+            walk(c, depth + 1);
+          }
+        };
+        walk(root, 0);
+      }
+      for (const r of out) r.percent = total > 0 ? Math.round(r.total / total * 1e3) / 10 : 0;
+      return {
+        period: { start: opts.start, end: opts.end },
+        by,
+        type,
+        sort,
+        dir,
+        currency: conv.baseCurrency,
+        total,
+        count: rows.length,
+        rows: out,
+        missingRates: conv.missingRates
+      };
+    }
+    module2.exports = { breakdown, BY };
+  }
+});
+
 // routes/reports.js
 var require_reports = __commonJS({
   "routes/reports.js"(exports2, module2) {
@@ -17441,6 +18814,19 @@ var require_reports = __commonJS({
         });
       } catch (error) {
         res.status(error.status === 400 ? 400 : 500).json({ message: error.message });
+      }
+    });
+    router.get("/breakdown", async (req, res, next) => {
+      try {
+        const year = (/* @__PURE__ */ new Date()).getFullYear();
+        const iso = /^\d{4}-\d{2}-\d{2}$/;
+        const start = iso.test(String(req.query.start || "")) ? String(req.query.start) : `${year}-01-01`;
+        const end = iso.test(String(req.query.end || "")) ? String(req.query.end) : `${year}-12-31`;
+        if (start > end) return next(badRequest("start must not be after end"));
+        const { breakdown } = require_breakdownService();
+        res.json(await breakdown(req.user.id, { start, end, by: req.query.by, type: req.query.type, sort: req.query.sort, dir: req.query.dir }));
+      } catch (error) {
+        next(error);
       }
     });
     router.get("/:id/download", async (req, res, next) => {
@@ -19614,32 +21000,6 @@ var require_presets = __commonJS({
   }
 });
 
-// engine/shims/tracker.js
-var require_tracker = __commonJS({
-  "engine/shims/tracker.js"(exports2, module2) {
-    "use strict";
-    init_globals();
-    var TEST_EMAIL = /(\.test$|\+smoke@|@example\.(com|org)$)/i;
-    module2.exports = {
-      normalizeAttribution: () => null,
-      sourceLabel: () => null,
-      deviceFromUa: () => null,
-      clientIp: () => null,
-      isTestEmail: (email) => TEST_EMAIL.test(String(email || "")),
-      track: () => {
-      },
-      identify: () => {
-      },
-      recordAcquisition: async () => null,
-      appOpen: async () => null,
-      getAcquisition: async () => null,
-      opConfig: () => null,
-      flush: async () => {
-      }
-    };
-  }
-});
-
 // services/journey.js
 var require_journey = __commonJS({
   "services/journey.js"(exports2, module2) {
@@ -20917,6 +22277,8 @@ var require_txTools = __commonJS({
     init_globals();
     var { get, query } = require_database();
     var Transaction = require_transaction();
+    var Tag = require_tag();
+    var { detectSupplier } = require_supplier();
     var { AccountPermission } = require_permission();
     var dates = require_dates();
     var { cashflowOnly } = require_txFilter();
@@ -20950,7 +22312,11 @@ var require_txTools = __commonJS({
         id: t.id,
         date: t.date,
         description: t.description,
+        note: t.note || void 0,
         category: t.category,
+        subcategory: t.subcategory || void 0,
+        supplier: t.supplier || void 0,
+        tags: t.tags && t.tags.length ? t.tags : void 0,
         type: t.type,
         amount: r2(t.amount),
         currency: t.currency || void 0,
@@ -20990,7 +22356,7 @@ var require_txTools = __commonJS({
       {
         name: "list_transactions",
         title: "List or search transactions",
-        description: "Transactions of this account, newest first. Filter by account, dates, type, category, amount range, or search in description and category. Amounts are signed: expenses negative, income positive, in the account currency.",
+        description: "Transactions of this account, newest first. Filter by account, dates, type, category, amount range, or search in the description, the person's own note and the category. Amounts are signed: expenses negative, income positive, in the account currency.",
         inputSchema: {
           type: "object",
           properties: {
@@ -20999,7 +22365,8 @@ var require_txTools = __commonJS({
             end_date: dateProp("To date YYYY-MM-DD (inclusive)"),
             type: { type: "string", enum: ["income", "expense", "transfer"] },
             category: { type: "string", description: "Exact category name, see list_categories" },
-            search: { type: "string", description: "Part of the description or category" },
+            search: { type: "string", description: "Part of the description, the person's note, the supplier or the category" },
+            supplier: { type: "string", description: 'Only this supplier, e.g. "Amazon"' },
             min_amount: { type: "number", description: "Minimum absolute amount" },
             max_amount: { type: "number", description: "Maximum absolute amount" },
             limit: { type: "integer", minimum: 1, maximum: 200, description: "Default 50" },
@@ -21029,13 +22396,19 @@ var require_txTools = __commonJS({
           if (clip(a.category, 100)) add("t.category = ?", clip(a.category, 100));
           if (clip(a.search, 100)) {
             const q = `%${clip(a.search, 100)}%`;
-            add("(t.description LIKE ? OR t.category LIKE ?)", q, q);
+            add("(t.description LIKE ? OR t.category LIKE ? OR t.note LIKE ? OR t.supplier LIKE ? OR t.subcategory LIKE ?)", q, q, q, q, q);
           }
+          if (clip(a.supplier, 80)) add("LOWER(t.supplier) = LOWER(?)", clip(a.supplier, 80));
           if (a.min_amount !== void 0 && a.min_amount !== null && a.min_amount !== "") add("ABS(t.amount) >= ?", Math.abs(num(a.min_amount, "min_amount")));
           if (a.max_amount !== void 0 && a.max_amount !== null && a.max_amount !== "") add("ABS(t.amount) <= ?", Math.abs(num(a.max_amount, "max_amount")));
           sql += " ORDER BY t.date DESC, t.id DESC LIMIT ? OFFSET ?";
           params.push(limit, (page - 1) * limit);
           const rows = await query(sql, params);
+          const tagMap = await Tag.namesFor(rows.map((r) => r.id));
+          for (const r of rows) {
+            r.tags = tagMap.get(r.id) || [];
+            if (!r.supplier && (r.type === "income" || r.type === "expense")) r.supplier = detectSupplier(r.description);
+          }
           return { count: rows.length, page, transactions: rows.map(txOut), more: rows.length === limit ? `page ${page + 1}` : void 0 };
         }
       },
@@ -21170,6 +22543,10 @@ var require_txTools = __commonJS({
             date: dateProp("Date YYYY-MM-DD, default today"),
             description: { type: "string", description: 'e.g. "Groceries, Metro"' },
             category: { type: "string", description: 'Category name, default "Other"' },
+            note: { type: "string", description: `The person's own note on what it was, e.g. "household supplies". With no category, the person's note rules may pick one` },
+            subcategory: { type: "string", description: 'Levels under the category, e.g. "Household Supplies \u203A Towels" (category "Shopping"). A category given as a path "Shopping \u203A Household Supplies \u203A Towels" works too' },
+            supplier: { type: "string", description: 'Who the money went to, e.g. "Amazon". Default: read from the description' },
+            tags: { type: "array", items: { type: "string" }, description: 'Free tags, e.g. ["towels", "cottage"]' },
             client_tx_id: { type: "string", description: "Optional idempotency key: the same key never adds twice" }
           }
         },
@@ -21198,15 +22575,19 @@ var require_txTools = __commonJS({
             type: a.type,
             description: clip(a.description, 500) || "",
             category: clip(a.category, 100) || "Other",
-            clientTxId: key
+            clientTxId: key,
+            note: a.note === void 0 ? void 0 : clip(a.note, 500),
+            subcategory: a.subcategory === void 0 ? void 0 : clip(a.subcategory, 200),
+            supplier: a.supplier === void 0 ? void 0 : clip(a.supplier, 80),
+            tags: Array.isArray(a.tags) ? a.tags.map((x) => clip(x, 40)) : void 0
           });
-          return { transaction: txOut({ id: t.id, date, description: t.description, category: t.category, type: t.type, amount: t.amount, account_id: accountId, account_name: acc.name, currency: acc.currency }) };
+          return { transaction: txOut({ id: t.id, date, description: t.description, note: t.note, category: t.category, subcategory: t.subcategory, supplier: t.supplier, tags: t.tags, type: t.type, amount: t.amount, account_id: accountId, account_name: acc.name, currency: acc.currency }) };
         }
       },
       {
         name: "update_transaction",
         title: "Edit transaction",
-        description: "Changes the date, description, category, amount or type of one transaction. Only the fields given change. For a transfer both legs change together; its type stays.",
+        description: "Changes the date, description, note, category or subcategory, supplier, tags, amount or type of one transaction. Only the fields given change. Prefer the note for what was bought: the bank description is what duplicate detection on import compares. A new note with the category left as it was lets the person's note rules set the category. For a transfer both legs change together; its type stays.",
         inputSchema: {
           type: "object",
           required: ["transaction_id"],
@@ -21214,7 +22595,11 @@ var require_txTools = __commonJS({
             transaction_id: { type: "integer" },
             date: dateProp("New date YYYY-MM-DD"),
             description: { type: "string" },
-            category: { type: "string" },
+            note: { type: "string", description: "The person's own note; empty string clears it" },
+            category: { type: "string", description: 'Category, or a path "Shopping \u203A Household Supplies \u203A Towels"' },
+            subcategory: { type: "string", description: "Levels under the category; empty string clears them" },
+            supplier: { type: "string", description: "Who the money went to; empty string goes back to reading it from the description" },
+            tags: { type: "array", items: { type: "string" }, description: "Replaces all tags; [] removes them" },
             amount: { type: "number", description: "New positive amount" },
             type: { type: "string", enum: ["income", "expense"] }
           }
@@ -21227,7 +22612,11 @@ var require_txTools = __commonJS({
           const data = {};
           if (a.date !== void 0) data.date = optDate(a.date, "date");
           if (a.description !== void 0) data.description = clip(a.description, 500);
-          if (a.category !== void 0 && clip(a.category, 100)) data.category = clip(a.category, 100);
+          if (a.note !== void 0) data.note = a.note === null ? null : clip(a.note, 500);
+          if (a.category !== void 0 && clip(a.category, 200)) data.category = clip(a.category, 200);
+          if (a.subcategory !== void 0) data.subcategory = a.subcategory === null ? null : clip(a.subcategory, 200);
+          if (a.supplier !== void 0) data.supplier = a.supplier === null ? null : clip(a.supplier, 80);
+          if (Array.isArray(a.tags)) data.tags = a.tags.map((x) => clip(x, 40));
           if (a.amount !== void 0) {
             const n = Math.abs(num(a.amount, "amount"));
             if (n === 0) throw new TxToolError("amount must not be zero");
@@ -27291,12 +28680,13 @@ var require_lifecycle = __commonJS({
       const cur = await query(`SELECT kind FROM lifecycle_emails WHERE user_id = 0 AND kind LIKE 'digest_fb:%'`).catch(() => []);
       const after = cur.reduce((m, r) => Math.max(m, Number(String(r.kind).split(":")[1]) || 0), 0);
       return query(
-        `SELECT id, user_id, kind, trigger, rating, answer, comment, device, created_at FROM feedback
-      WHERE id > ? AND is_test = 0 ORDER BY id`,
+        `SELECT f.id, f.user_id, u.email AS user_email, f.kind, f.trigger, f.rating, f.answer, f.comment, f.device, f.created_at
+       FROM feedback f LEFT JOIN users u ON u.id = f.user_id
+      WHERE f.id > ? AND f.is_test = 0 ORDER BY f.id`,
         [after]
       ).catch(() => []);
     }
-    var fbText = (f) => `#${f.user_id || "deleted"} \xB7 ${f.kind}/${f.trigger}${f.rating ? " \xB7 " + f.rating + "/5" : ""}${f.answer ? " \xB7 " + f.answer : ""}${f.comment ? ' \xB7 "' + String(f.comment).slice(0, 400) + '"' : ""}`;
+    var fbText = (f) => `${f.user_id ? "#" + f.user_id + (f.user_email ? " " + f.user_email : "") : "guest"} \xB7 ${f.kind}/${f.trigger}${f.rating ? " \xB7 " + f.rating + "/5" : ""}${f.answer ? " \xB7 " + f.answer : ""}${f.comment ? ' \xB7 "' + String(f.comment).slice(0, 400) + '"' : ""}`;
     async function runDigest({ now = /* @__PURE__ */ new Date() } = {}) {
       const to = (proc.env.ACTIVITY_DIGEST_TO || proc.env.LEAD_NOTIFY_TO || "ctmakc@gmail.com").split(",").map((s) => s.trim()).filter(Boolean);
       const groups = [
@@ -28038,256 +29428,6 @@ var require_engagement = __commonJS({
   }
 });
 
-// models/categoryRule.js
-var require_categoryRule = __commonJS({
-  "models/categoryRule.js"(exports2, module2) {
-    init_globals();
-    var { query, get, run } = require_database();
-    var MATCH_FIELDS = ["description", "category", "amount"];
-    var MATCH_OPS = ["contains", "equals", "gt", "lt", "regex"];
-    function normalizeField(field) {
-      return MATCH_FIELDS.includes(field) ? field : "description";
-    }
-    function normalizeOp(op) {
-      return MATCH_OPS.includes(op) ? op : "contains";
-    }
-    var CategoryRule = class {
-      static get MATCH_FIELDS() {
-        return MATCH_FIELDS.slice();
-      }
-      static get MATCH_OPS() {
-        return MATCH_OPS.slice();
-      }
-      // Создать правило
-      static async create(userId, data = {}) {
-        const match_field = normalizeField(data.match_field);
-        const match_op = normalizeOp(data.match_op);
-        const match_value = data.match_value == null ? "" : String(data.match_value);
-        const set_category = data.set_category == null ? "" : String(data.set_category).trim();
-        const priority = Number.isFinite(Number(data.priority)) ? parseInt(data.priority, 10) : 100;
-        const is_active = data.is_active === void 0 ? 1 : data.is_active ? 1 : 0;
-        if (!set_category) {
-          return { error: true, message: "Category is required (set_category)" };
-        }
-        if (!match_value) {
-          return { error: true, message: "Condition value is required (match_value)" };
-        }
-        const result = await run(
-          `INSERT INTO category_rules
-         (user_id, priority, match_field, match_op, match_value, set_category, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [userId, priority, match_field, match_op, match_value, set_category, is_active]
-        );
-        return this.findById(result.id, userId);
-      }
-      // Найти правило по ID (в пределах пользователя)
-      static async findById(id, userId) {
-        return get(
-          `SELECT * FROM category_rules WHERE id = ? AND user_id = ?`,
-          [id, userId]
-        );
-      }
-      // Все правила пользователя в порядке приоритета
-      static async findByUserId(userId, { activeOnly = false } = {}) {
-        let sql = `SELECT * FROM category_rules WHERE user_id = ?`;
-        if (activeOnly) sql += ` AND is_active = 1`;
-        sql += ` ORDER BY priority ASC, id ASC`;
-        return query(sql, [userId]);
-      }
-      // Обновить правило (частичное)
-      static async update(id, userId, data = {}) {
-        const current = await this.findById(id, userId);
-        if (!current) return null;
-        const fields = [];
-        const values = [];
-        if (data.priority !== void 0) {
-          const p = parseInt(data.priority, 10);
-          fields.push("priority = ?");
-          values.push(Number.isFinite(p) ? p : current.priority);
-        }
-        if (data.match_field !== void 0) {
-          fields.push("match_field = ?");
-          values.push(normalizeField(data.match_field));
-        }
-        if (data.match_op !== void 0) {
-          fields.push("match_op = ?");
-          values.push(normalizeOp(data.match_op));
-        }
-        if (data.match_value !== void 0) {
-          fields.push("match_value = ?");
-          values.push(String(data.match_value));
-        }
-        if (data.set_category !== void 0) {
-          const cat = String(data.set_category).trim();
-          if (!cat) return { error: true, message: "Category cannot be empty" };
-          fields.push("set_category = ?");
-          values.push(cat);
-        }
-        if (data.is_active !== void 0) {
-          fields.push("is_active = ?");
-          values.push(data.is_active ? 1 : 0);
-        }
-        if (fields.length === 0) return current;
-        fields.push("updated_at = CURRENT_TIMESTAMP");
-        values.push(id, userId);
-        await run(
-          `UPDATE category_rules SET ${fields.join(", ")} WHERE id = ? AND user_id = ?`,
-          values
-        );
-        return this.findById(id, userId);
-      }
-      // Удалить правило
-      static async delete(id, userId) {
-        const result = await run(
-          `DELETE FROM category_rules WHERE id = ? AND user_id = ?`,
-          [id, userId]
-        );
-        return result.changes > 0;
-      }
-    };
-    module2.exports = CategoryRule;
-  }
-});
-
-// services/rulesEngine.js
-var require_rulesEngine = __commonJS({
-  "services/rulesEngine.js"(exports2, module2) {
-    "use strict";
-    init_globals();
-    var { query, get, run, transaction } = require_database();
-    var CategoryRule = require_categoryRule();
-    var PLACEHOLDER_CATEGORIES = ["other", "uncategorized", "\u043F\u0440\u043E\u0447\u0435\u0435", "\u0431\u0435\u0437 \u043A\u0430\u0442\u0435\u0433\u043E\u0440\u0438\u0438"];
-    function isUncategorized(category) {
-      if (category == null) return true;
-      const c = String(category).trim().toLowerCase();
-      if (c === "") return true;
-      return PLACEHOLDER_CATEGORIES.includes(c);
-    }
-    function safeRegex(pattern) {
-      try {
-        return new RegExp(pattern, "i");
-      } catch (_) {
-        return null;
-      }
-    }
-    function ruleMatches(rule, tx) {
-      const field = rule.match_field;
-      const op = rule.match_op;
-      const value = rule.match_value;
-      if (field === "amount") {
-        const txAmount = Math.abs(Number(tx.amount));
-        const target = Math.abs(Number(value));
-        if (!Number.isFinite(txAmount)) return false;
-        if ((op === "gt" || op === "lt" || op === "equals") && !Number.isFinite(target)) return false;
-        switch (op) {
-          case "gt":
-            return txAmount > target;
-          case "lt":
-            return txAmount < target;
-          case "equals":
-            return txAmount === target;
-          case "contains":
-            return String(txAmount).includes(String(value));
-          case "regex": {
-            const re = safeRegex(value);
-            return re ? re.test(String(txAmount)) : false;
-          }
-          default:
-            return false;
-        }
-      }
-      const haystack = String(tx[field] == null ? "" : tx[field]).toLowerCase();
-      const needle = String(value == null ? "" : value).toLowerCase();
-      switch (op) {
-        case "contains":
-          return needle !== "" && haystack.includes(needle);
-        case "equals":
-          return haystack === needle;
-        case "regex": {
-          const re = safeRegex(value);
-          return re ? re.test(String(tx[field] == null ? "" : tx[field])) : false;
-        }
-        case "gt":
-          return Number(tx[field]) > Number(value);
-        case "lt":
-          return Number(tx[field]) < Number(value);
-        default:
-          return false;
-      }
-    }
-    function firstMatch(rules, tx) {
-      for (const rule of rules) {
-        if (ruleMatches(rule, tx)) return rule;
-      }
-      return null;
-    }
-    async function getUncategorizedExpenses(userId, limit) {
-      const rows = await query(
-        `SELECT id, date, description, category, amount, type
-       FROM transactions
-      WHERE user_id = ? AND type = 'expense'
-      ORDER BY date DESC, id DESC`,
-        [userId]
-      );
-      const uncats = rows.filter((r) => isUncategorized(r.category));
-      return limit ? uncats.slice(0, limit) : uncats;
-    }
-    async function applyToUncategorized(userId, opts = {}) {
-      const { dryRun = false, limit = null } = opts;
-      const rules = await CategoryRule.findByUserId(userId, { activeOnly: true });
-      const txs = await getUncategorizedExpenses(userId, limit);
-      const suggestions = [];
-      for (const tx of txs) {
-        const rule = firstMatch(rules, tx);
-        if (!rule) continue;
-        if (!isUncategorized(tx.category) && String(tx.category) === rule.set_category) {
-          continue;
-        }
-        suggestions.push({
-          transactionId: tx.id,
-          ruleId: rule.id,
-          description: tx.description,
-          from: tx.category == null ? null : tx.category,
-          to: rule.set_category
-        });
-      }
-      if (dryRun || suggestions.length === 0) {
-        return { updated: 0, suggestions };
-      }
-      let updated = 0;
-      await transaction(async () => {
-        for (const s of suggestions) {
-          const result = await run(
-            `UPDATE transactions
-            SET category = ?, updated_at = CURRENT_TIMESTAMP
-          WHERE id = ? AND user_id = ?`,
-            [s.to, s.transactionId, userId]
-          );
-          if (result.changes > 0) updated += 1;
-        }
-      });
-      return { updated, suggestions };
-    }
-    function previewRules(rules, txs) {
-      const sorted = [...rules].filter((r) => r.is_active === void 0 || r.is_active).sort((a, b) => a.priority - b.priority || a.id - b.id);
-      const out = [];
-      for (const tx of txs) {
-        const rule = firstMatch(sorted, tx);
-        if (rule) out.push({ transactionId: tx.id, to: rule.set_category, ruleId: rule.id });
-      }
-      return out;
-    }
-    module2.exports = {
-      applyToUncategorized,
-      ruleMatches,
-      firstMatch,
-      previewRules,
-      isUncategorized,
-      getUncategorizedExpenses
-    };
-  }
-});
-
 // routes/rules.js
 var require_rules = __commonJS({
   "routes/rules.js"(exports2, module2) {
@@ -28905,6 +30045,8 @@ var require_routes = __commonJS({
       ["POST", /^\/api\/currency\/rate\/?$/],
       ["*", /^\/api\/engagement\/(push|referral|event)(\/|$)/],
       ["POST", /^\/api\/statements\/read\/?$/],
+      // A receipt photo is read by the instance AI with consent; nothing is stored (routes/receipts.js).
+      ["POST", /^\/api\/receipts\/read\/?$/],
       // A shared template's public preview (the sign-up page of a ?tpl= link): server table.
       ["GET", /^\/api\/invoices\/shared\/[^/]+\/?$/]
     ];
@@ -28962,7 +30104,7 @@ var require_routes = __commonJS({
 var require_schema = __commonJS({
   "engine/schema.sql"(exports2, module2) {
     module2.exports = `-- engine/schema.sql \u2014 GENERATED by engine/build.js from db/database.js initDatabase() + migrations/.
--- Do not edit. 76 tables, 34 migrations.
+-- Do not edit. 77 tables, 38 migrations.
 CREATE TABLE IF NOT EXISTS users (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           username TEXT UNIQUE NOT NULL,
@@ -28998,7 +30140,7 @@ CREATE TABLE IF NOT EXISTS transactions (
           amount REAL NOT NULL,
           type TEXT NOT NULL,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, transfer_id TEXT, cleared BOOLEAN DEFAULT 0, client_tx_id TEXT,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, transfer_id TEXT, cleared BOOLEAN DEFAULT 0, client_tx_id TEXT, note TEXT, supplier TEXT, subcategory TEXT, receipt_id INTEGER,
           FOREIGN KEY (account_id) REFERENCES accounts (id),
           FOREIGN KEY (user_id) REFERENCES users (id)
         );
@@ -29463,7 +30605,7 @@ CREATE TABLE IF NOT EXISTS receipts (
           is_processed BOOLEAN DEFAULT 0,
           notes TEXT,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, file_id TEXT, thumb TEXT, tax_amount REAL, subtotal REAL, supplier TEXT, ocr_engine TEXT,
           FOREIGN KEY (user_id) REFERENCES users (id),
           FOREIGN KEY (transaction_id) REFERENCES transactions (id) ON DELETE SET NULL
         );
@@ -29950,7 +31092,7 @@ CREATE TABLE IF NOT EXISTS feedback (
         is_test INTEGER NOT NULL DEFAULT 0,
         status TEXT NOT NULL DEFAULT 'new',
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-      );
+      , done_note TEXT, done_url TEXT, done_at DATETIME, thanks_sent_at DATETIME, done_sent_at DATETIME);
 ;;
 CREATE TABLE IF NOT EXISTS invoice_links (
         token TEXT PRIMARY KEY,
@@ -29992,6 +31134,17 @@ CREATE TABLE IF NOT EXISTS vault_actions (
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         done_at DATETIME,
         result TEXT
+      );
+;;
+CREATE TABLE IF NOT EXISTS user_files (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL DEFAULT 'receipt',
+        mime TEXT,
+        encrypted INTEGER NOT NULL DEFAULT 1,
+        size INTEGER NOT NULL,
+        blob BLOB NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
 ;;
 CREATE TABLE IF NOT EXISTS onboarding_progress (
@@ -30113,6 +31266,12 @@ CREATE INDEX IF NOT EXISTS idx_mcp_pdf_drops_exp ON mcp_pdf_drops (expires_at);
 ;;
 CREATE INDEX IF NOT EXISTS idx_vault_actions_user ON vault_actions (user_id, done_at);
 ;;
+CREATE INDEX IF NOT EXISTS idx_transactions_user_supplier ON transactions (user_id, supplier);
+;;
+CREATE INDEX IF NOT EXISTS idx_transactions_receipt ON transactions (receipt_id);
+;;
+CREATE INDEX IF NOT EXISTS idx_user_files_user ON user_files (user_id);
+;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('001_users_subscription');
 ;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('002_ai_conversations');
@@ -30180,6 +31339,14 @@ INSERT OR IGNORE INTO schema_migrations (name) VALUES ('034_invoice_repeat');
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('035_mcp_pdf_drops');
 ;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('036_vault_actions');
+;;
+INSERT OR IGNORE INTO schema_migrations (name) VALUES ('037_transaction_note');
+;;
+INSERT OR IGNORE INTO schema_migrations (name) VALUES ('038_feedback_done');
+;;
+INSERT OR IGNORE INTO schema_migrations (name) VALUES ('039_tx_supplier_subcategory');
+;;
+INSERT OR IGNORE INTO schema_migrations (name) VALUES ('040_receipt_attach');
 `;
   }
 });
@@ -31312,6 +32479,104 @@ var require_vault_actions = __commonJS({
   }
 });
 
+// migrations/037_transaction_note.js
+var require_transaction_note = __commonJS({
+  "migrations/037_transaction_note.js"(exports2, module2) {
+    init_globals();
+    module2.exports = {
+      name: "037_transaction_note",
+      async up(db2, { columnExists }) {
+        if (!await columnExists(db2, "transactions", "note")) {
+          await db2.run(`ALTER TABLE transactions ADD COLUMN note TEXT`);
+        }
+      }
+    };
+  }
+});
+
+// migrations/038_feedback_done.js
+var require_feedback_done = __commonJS({
+  "migrations/038_feedback_done.js"(exports2, module2) {
+    init_globals();
+    module2.exports = {
+      name: "038_feedback_done",
+      async up(db2, { columnExists }) {
+        const cols = [
+          ["done_note", "TEXT"],
+          ["done_url", "TEXT"],
+          ["done_at", "DATETIME"],
+          ["thanks_sent_at", "DATETIME"],
+          ["done_sent_at", "DATETIME"]
+        ];
+        for (const [name, type] of cols) {
+          if (!await columnExists(db2, "feedback", name)) await db2.run(`ALTER TABLE feedback ADD COLUMN ${name} ${type}`);
+        }
+      }
+    };
+  }
+});
+
+// migrations/039_tx_supplier_subcategory.js
+var require_tx_supplier_subcategory = __commonJS({
+  "migrations/039_tx_supplier_subcategory.js"(exports2, module2) {
+    init_globals();
+    var { detectSupplier } = require_supplier();
+    module2.exports = {
+      name: "039_tx_supplier_subcategory",
+      async up(db2, { columnExists }) {
+        if (!await columnExists(db2, "transactions", "supplier")) {
+          await db2.run("ALTER TABLE transactions ADD COLUMN supplier TEXT");
+        }
+        if (!await columnExists(db2, "transactions", "subcategory")) {
+          await db2.run("ALTER TABLE transactions ADD COLUMN subcategory TEXT");
+        }
+        await db2.run("CREATE INDEX IF NOT EXISTS idx_transactions_user_supplier ON transactions (user_id, supplier)");
+        const rows = await db2.query(
+          `SELECT id, description FROM transactions
+        WHERE (supplier IS NULL OR supplier = '') AND type IN ('income', 'expense')
+          AND description IS NOT NULL AND description != ''`
+        );
+        for (const r of rows) {
+          const s = detectSupplier(r.description);
+          if (s) await db2.run("UPDATE transactions SET supplier = ? WHERE id = ?", [s, r.id]);
+        }
+      }
+    };
+  }
+});
+
+// migrations/040_receipt_attach.js
+var require_receipt_attach = __commonJS({
+  "migrations/040_receipt_attach.js"(exports2, module2) {
+    init_globals();
+    module2.exports = {
+      name: "040_receipt_attach",
+      async up(db2, { columnExists }) {
+        if (!await columnExists(db2, "transactions", "receipt_id")) {
+          await db2.run("ALTER TABLE transactions ADD COLUMN receipt_id INTEGER");
+        }
+        for (const [col, type] of [["file_id", "TEXT"], ["thumb", "TEXT"], ["tax_amount", "REAL"], ["subtotal", "REAL"], ["supplier", "TEXT"], ["ocr_engine", "TEXT"]]) {
+          if (!await columnExists(db2, "receipts", col)) await db2.run(`ALTER TABLE receipts ADD COLUMN ${col} ${type}`);
+        }
+        await db2.run("CREATE INDEX IF NOT EXISTS idx_transactions_receipt ON transactions (receipt_id)");
+        await db2.run(`
+      CREATE TABLE IF NOT EXISTS user_files (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL DEFAULT 'receipt',
+        mime TEXT,
+        encrypted INTEGER NOT NULL DEFAULT 1,
+        size INTEGER NOT NULL,
+        blob BLOB NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+        await db2.run("CREATE INDEX IF NOT EXISTS idx_user_files_user ON user_files (user_id)");
+      }
+    };
+  }
+});
+
 // finman-virtual:migrations
 var require_migrations = __commonJS({
   "finman-virtual:migrations"(exports2, module2) {
@@ -31350,7 +32615,11 @@ var require_migrations = __commonJS({
       { file: "033_invoice_links.js", mod: require_invoice_links() },
       { file: "034_invoice_repeat.js", mod: require_invoice_repeat() },
       { file: "035_mcp_pdf_drops.js", mod: require_mcp_pdf_drops() },
-      { file: "036_vault_actions.js", mod: require_vault_actions() }
+      { file: "036_vault_actions.js", mod: require_vault_actions() },
+      { file: "037_transaction_note.js", mod: require_transaction_note() },
+      { file: "038_feedback_done.js", mod: require_feedback_done() },
+      { file: "039_tx_supplier_subcategory.js", mod: require_tx_supplier_subcategory() },
+      { file: "040_receipt_attach.js", mod: require_receipt_attach() }
     ];
   }
 });

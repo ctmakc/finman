@@ -1044,6 +1044,17 @@
     afterPasswordChange(wrapped) { if (st.meta && wrapped) st.meta.wrapped_pw = wrapped; },
     lock: async () => { await onLogout(); location.reload(); },
     journal,
+    // Фото чека (05.12): шифруется ключом сейфа здесь, ключ из модуля не выходит.
+    // null — сейфа нет (старый аккаунт без шифрования): файл уходит как есть.
+    async sealFile(bytes, fileId) {
+      if (st.mode !== 'vault') return null;
+      if (!st.vaultKey || !st.user) throw new Error('Vault is locked');
+      return C.encryptFile(st.vaultKey, bytes, st.user.id, fileId);
+    },
+    async openFile(bytes, fileId) {
+      if (!st.vaultKey || !st.user) throw new Error('Vault is locked');
+      return C.decryptFile(st.vaultKey, bytes, st.user.id, fileId);
+    },
     // для MCP по согласию (страница OAuth): ключ сейфа заворачивается секретом гранта
     async wrapForGrant(secretBytes) {
       if (!st.vaultKey) throw new Error('Vault is locked');

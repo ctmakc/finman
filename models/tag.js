@@ -77,6 +77,68 @@ class Tag {
     return result.changes > 0;
   }
 
+  // Tags as the person types them: «towels, cottage» or ['towels','cottage'] -> unique names
+  // (case-insensitive), at most 12, each one line of at most 40 chars. undefined -> undefined.
+  static cleanNames(v) {
+    if (v === undefined) return undefined;
+    if (v === null) return [];
+    const list = Array.isArray(v) ? v : String(v).split(',');
+    const seen = new Set();
+    const out = [];
+    for (const raw of list) {
+      const name = String(raw == null ? '' : raw).replace(/[\u0000-\u001f\u007f#]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (!name || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      out.push(name);
+      if (out.length >= 12) break;
+    }
+    return out;
+  }
+
+  // Replace a transaction's tags by names; a name the person never used before becomes a tag
+  // (matched case-insensitively against the existing ones). Only the owner's transaction is touched.
+  static async setTransactionTagNames(transactionId, userId, names) {
+    const own = await get('SELECT id FROM transactions WHERE id = ? AND user_id = ?', [transactionId, userId]);
+    if (!own) return [];
+    const existing = await query('SELECT id, name FROM tags WHERE user_id = ?', [userId]);
+    const byName = new Map(existing.map((t) => [String(t.name).toLowerCase(), t]));
+    const ids = [];
+    for (const name of names) {
+      let tag = byName.get(name.toLowerCase());
+      if (!tag) {
+        const r = await run('INSERT OR IGNORE INTO tags (user_id, name) VALUES (?, ?)', [userId, name]);
+        tag = r.changes ? { id: r.id, name } : await get('SELECT id, name FROM tags WHERE user_id = ? AND name = ?', [userId, name]);
+        if (!tag) continue;
+        byName.set(name.toLowerCase(), tag);
+      }
+      ids.push(tag.id);
+    }
+    await run('DELETE FROM transaction_tags WHERE transaction_id = ?', [transactionId]);
+    for (const id of ids) {
+      await run('INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?)', [transactionId, id]);
+    }
+    return names;
+  }
+
+  // Tag names of many transactions at once: Map(transactionId -> [name, …]).
+  static async namesFor(transactionIds) {
+    const map = new Map();
+    const ids = [...new Set(transactionIds.filter((x) => x != null))];
+    for (let i = 0; i < ids.length; i += 400) {
+      const chunk = ids.slice(i, i + 400);
+      const rows = await query(
+        `SELECT tt.transaction_id AS tx, t.name FROM transaction_tags tt JOIN tags t ON t.id = tt.tag_id
+          WHERE tt.transaction_id IN (${chunk.map(() => '?').join(',')}) ORDER BY t.name`,
+        chunk
+      );
+      for (const r of rows) {
+        if (!map.has(r.tx)) map.set(r.tx, []);
+        map.get(r.tx).push(r.name);
+      }
+    }
+    return map;
+  }
+
   // Добавить тег к транзакции
   static async addToTransaction(transactionId, tagId) {
     try {

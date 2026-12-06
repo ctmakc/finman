@@ -4,12 +4,16 @@
 //                                        the exit survey is sent right before the account goes)
 //   GET    /api/feedback/mine?trigger=   has this person already answered this trigger (dedupe)
 //   GET    /api/feedback/admin           list + stats (ADMIN_EMAILS only)
-//   PATCH  /api/feedback/admin/:id       { status: new | seen | done }
+//   PATCH  /api/feedback/admin/:id       { status: new | seen | done } (+ doneNote, doneUrl: «implemented»)
 //   DELETE /api/feedback/admin/:id
 //
 // The comment is stored for the team and forwarded to the MMIX review inbox
 // (review.mmix.biz → Telegram); analytics get only kind / trigger / rating.
 // A comment that starts with "test" is a test: is_test=1, never forwarded.
+// Every forwarded message says who sent it (owner 05.12): «#<user id> <email>» from the
+// session, or «guest» when nobody is signed in. The team list on /admin shows the same.
+// «Implemented» (status done + what was done + link): scripts/feedback-done.js or the
+// PATCH below, both through services/feedbackDone.js.
 const express = require('express');
 const passport = require('passport');
 const rateLimit = require('express-rate-limit');
@@ -55,19 +59,29 @@ function requireAdmin(req, res, next) {
 const clip = (v, n) => (v == null ? null : String(v).slice(0, n));
 const isTestText = (s) => /^\W*test/i.test(String(s || ''));
 
-function forward(row, extra) {
-  if (row.is_test || process.env.NODE_ENV === 'test' || process.env.FEEDBACK_FORWARD === '0') return;
+// «#94 name@example.com» for a signed-in person, «guest» otherwise.
+function senderLabel(user) {
+  if (!user || !user.id) return 'guest';
+  return `#${user.id}${user.email ? ' ' + user.email : ''}`;
+}
+
+function forwardBody(row, extra, user) {
   const stars = row.rating ? ` ★${row.rating}` : '';
-  const head = `[Finman ${row.kind}/${row.trigger}${stars}${row.answer ? ' · ' + row.answer : ''}]`;
-  const body = {
+  const head = `[Finman ${row.kind}/${row.trigger}${stars}${row.answer ? ' · ' + row.answer : ''} · from ${senderLabel(user)}]`;
+  return {
     description: `${head} ${row.comment || '(no comment)'}`.slice(0, 3900),
-    email: '',
+    email: (user && user.email) || '',
     pageUrl: 'https://app.finman.money' + (String(row.page || '/').startsWith('/') ? row.page || '/' : '/' + row.page),
     viewport: clip(extra.viewport, 40) || '',
     lang: row.lang || '',
     userAgent: clip(extra.ua, 300) || '',
     website: '',
   };
+}
+
+function forward(row, extra, user) {
+  if (row.is_test || process.env.NODE_ENV === 'test' || process.env.FEEDBACK_FORWARD === '0') return;
+  const body = forwardBody(row, extra, user);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 3000);
   fetch(REVIEW_URL, {
@@ -131,8 +145,12 @@ router.post('/', postLimiter, optionalAuth, async (req, res) => {
         test: Boolean(row.is_test),
       });
     }
-    forward(row, { viewport: b.viewport, ua: req.headers['user-agent'] });
-    res.status(201).json({ ok: true, id: r.id });
+    forward(row, { viewport: b.viewport, ua: req.headers['user-agent'] }, req.user);
+    // The person gets a thank-you email right away (signed in, a real report; once per message).
+    const thanks = require('../services/feedbackThanks');
+    const mailed = Boolean(userId && req.user.email && thanks.isReport(row));
+    if (mailed) thanks.received(r.id).catch(() => {});
+    res.status(201).json({ ok: true, id: r.id, from: userId ? 'user' : 'guest', mailed });
   } catch (error) {
     console.error('feedback post failed:', error.message);
     res.status(500).json({ error: true, message: 'Could not save your message' });
@@ -187,8 +205,10 @@ router.get('/admin', authenticate, requireAdmin, async (req, res) => {
   const w = where.length ? 'WHERE ' + where.join(' AND ') : '';
   const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 500);
   const items = await query(
-    `SELECT id, user_id, kind, trigger, rating, answer, comment, page, app_version, lang, device, is_test, status, created_at
-       FROM feedback ${w} ORDER BY id DESC LIMIT ${limit}`,
+    `SELECT f.id, f.user_id, u.email AS user_email, f.kind, f.trigger, f.rating, f.answer, f.comment, f.page,
+            f.app_version, f.lang, f.device, f.is_test, f.status, f.created_at, f.done_note, f.done_url, f.done_at
+       FROM feedback f LEFT JOIN users u ON u.id = f.user_id
+       ${w.replace(/\b(kind|trigger|status|is_test) /g, 'f.$1 ')} ORDER BY f.id DESC LIMIT ${limit}`,
     params
   );
   const stats = await get(
@@ -206,9 +226,20 @@ router.get('/admin', authenticate, requireAdmin, async (req, res) => {
 });
 
 router.patch('/admin/:id', authenticate, requireAdmin, async (req, res) => {
-  const status = String((req.body || {}).status || '');
+  const b = req.body || {};
+  const status = String(b.status || '');
   if (!STATUSES.includes(status)) return res.status(400).json({ error: true, message: 'Unknown status' });
-  const r = await run('UPDATE feedback SET status = ? WHERE id = ?', [status, Number(req.params.id)]);
+  const id = Number(req.params.id);
+  // «done» with a line on what was done = implemented: stored, and the sender is thanked once.
+  if (status === 'done' && b.doneNote) {
+    try {
+      const out = await require('../services/feedbackDone').markDone(id, { what: b.doneNote, url: b.doneUrl });
+      return res.json({ ok: true, ...out });
+    } catch (e) {
+      return res.status(e.status || 500).json({ error: true, message: e.message });
+    }
+  }
+  const r = await run('UPDATE feedback SET status = ? WHERE id = ?', [status, id]);
   if (!r.changes) return res.status(404).json({ error: true, message: 'Not found' });
   res.json({ ok: true });
 });
@@ -222,3 +253,5 @@ router.delete('/admin/:id', authenticate, requireAdmin, async (req, res) => {
 module.exports = router;
 module.exports.isAdmin = isAdmin;
 module.exports.surveyGate = surveyGate;
+module.exports.senderLabel = senderLabel;
+module.exports.forwardBody = forwardBody;
