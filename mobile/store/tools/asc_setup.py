@@ -42,7 +42,7 @@ else:
 
 ver = get(f"/v1/apps/{APP}/appStoreVersions?filter[platform]=IOS")["data"][0]["id"]
 ok(patch(f"/v1/appStoreVersions/{ver}", {"data": {"type": "appStoreVersions", "id": ver, "attributes": {
-    "copyright": AP["copyright"], "versionString": "1.0.0", "releaseType": "AFTER_APPROVAL"}}}), "version")
+    "copyright": AP["copyright"], "versionString": os.environ.get("ASC_VERSION", "1.0"), "releaseType": "AFTER_APPROVAL"}}}), "version")
 vh = {x["attributes"]["locale"]: x["id"] for x in get(f"/v1/appStoreVersions/{ver}/appStoreVersionLocalizations?limit=50")["data"]}
 attrs = {"description": AP["description"], "keywords": AP["keywords"], "promotionalText": AP["promotional_text"],
          "supportUrl": U["support"], "marketingUrl": U["marketing"]}

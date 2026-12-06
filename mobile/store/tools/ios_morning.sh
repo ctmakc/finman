@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 REPO=ctmakc/finman
-SHOTS=/data/projects/finman-store-assets/store/screenshots
+SHOTS=${SHOTS:-/data/projects/finman-store-assets/store/screenshots}
 export ASC_APP=$(python3 -c "from asc import get;print(get('/v1/apps?filter[bundleId]=money.finman.app')['data'][0]['id'])")
 echo "ASC app $ASC_APP"
 

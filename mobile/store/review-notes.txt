@@ -1,14 +1,17 @@
-Finman is a personal finance app (budgets, statement import, goals, debts, net worth, AI assistant). Every feature is free; there are no in-app purchases, subscriptions or ads in the app.
+Finman is a personal finance app (budgets, statement import, goals, debts, net worth, AI CFO). Every feature is free; there are no in-app purchases, subscriptions or ads in the app.
 
 SIGN IN
-Demo account: DEMO_EMAIL (password in the demo account fields). On the first screen tap "Sign in", enter the email and password. The account already has sample accounts, transactions, budgets, goals and debts.
+Demo account: DEMO_EMAIL (password in the demo account fields). On the first screen tap the "Sign in" tab (the form opens on "Create account"), enter the email and password. The account already has sample accounts, transactions, budgets, goals, subscriptions and debts dated November 2026; use the month picker on a screen to see them if the current month is empty.
 You can also create a new account with any email, or use "Continue with Google" / "Sign in with Apple". A new account starts empty and offers "Explore with demo data".
 
+ENCRYPTION
+Financial data is encrypted on the device with a key derived from the user's password (Argon2id, AES-GCM through the system WebCrypto). The server stores only ciphertext. A new account sees its recovery key once after the first sign-in.
+
 STATEMENT IMPORT
-Dashboard or Transactions -> Import CSV. Pick a CSV, OFX or QFX bank statement file; Finman shows a preview of the rows and columns, and nothing is saved until you confirm. The app never asks for bank passwords and does not connect to banks.
+Home or Transactions -> "Import statement". Pick a CSV, OFX, QFX or QBO file (PDF and photo statements are also accepted); Finman shows a preview of the rows, and nothing is saved until you confirm. The app never asks for bank passwords and does not connect to banks.
 
 AI CFO
-Menu -> AI CFO. AI features are off until the user turns them on (opt-in prompt). Type a question, e.g. "How much can I save this month?". Answers use only the user's own data. The chat is private; users cannot message each other.
+Menu -> AI CFO. "What if" (spending cut simulator) and "Insights" (spending analysis) run on the device without any AI service. The chat uses the user's own AI provider key (OpenAI, Anthropic, Google Gemini, OpenRouter, Mistral or DeepSeek), added in Settings -> Your AI; Finman cannot read the encrypted data itself, so without a key the chat shows a note asking to connect one. Answers use only the user's own data. The chat is private; users cannot message each other.
 
 ACCOUNT DELETION
 Menu -> Settings -> Danger zone -> Delete account. Type DELETE (and the password for email accounts) and confirm; the account and all its data are erased. Web alternative: https://finman.money/delete-account/
