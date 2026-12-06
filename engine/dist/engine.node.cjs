@@ -5535,6 +5535,43 @@ var require_csvImportService = __commonJS({
   }
 });
 
+// lib/receiptLink.js
+var require_receiptLink = __commonJS({
+  "lib/receiptLink.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var { get, run } = require_database();
+    function receiptIdOf(body) {
+      if (!body) return void 0;
+      const v = body.receiptId !== void 0 ? body.receiptId : body.receipt_id;
+      if (v === void 0) return void 0;
+      if (v === null || v === "" || v === 0) return null;
+      const n = parseInt(v, 10);
+      return Number.isInteger(n) && n > 0 ? n : void 0;
+    }
+    async function linkReceipt(userId, txId, receiptId) {
+      if (receiptId === void 0) return void 0;
+      if (receiptId === null) {
+        await run("UPDATE transactions SET receipt_id = NULL WHERE id = ? AND user_id = ?", [txId, userId]);
+        return null;
+      }
+      const r = await get("SELECT id, transaction_id FROM receipts WHERE id = ? AND user_id = ?", [receiptId, userId]);
+      if (!r) {
+        const e = new Error("Receipt not found");
+        e.status = 404;
+        e.code = "RECEIPT_NOT_FOUND";
+        throw e;
+      }
+      await run("UPDATE transactions SET receipt_id = ? WHERE id = ? AND user_id = ?", [receiptId, txId, userId]);
+      if (!r.transaction_id) {
+        await run("UPDATE receipts SET transaction_id = ?, is_processed = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?", [txId, receiptId, userId]);
+      }
+      return receiptId;
+    }
+    module2.exports = { linkReceipt, receiptIdOf };
+  }
+});
+
 // routes/transactions.js
 var require_transactions = __commonJS({
   "routes/transactions.js"(exports2, module2) {
@@ -5550,6 +5587,7 @@ var require_transactions = __commonJS({
     var currencyService = require_currencyService();
     var dates = require_dates();
     var { AccountPermission } = require_permission();
+    var { linkReceipt, receiptIdOf } = require_receiptLink();
     var router = express.Router();
     var authenticate = passport.authenticate("jwt", { session: false });
     var storage = multer.diskStorage({
@@ -5701,6 +5739,14 @@ var require_transactions = __commonJS({
           if (dup) return res.status(200).json({ ...dup, accountId: dup.account_id, userId: dup.user_id });
           throw err;
         }
+        const rid = receiptIdOf(req.body);
+        if (rid) {
+          try {
+            newTransaction.receipt_id = await linkReceipt(account.user_id, newTransaction.id, rid);
+          } catch (e) {
+            if (e.code !== "RECEIPT_NOT_FOUND") throw e;
+          }
+        }
         res.status(201).json(newTransaction);
       } catch (error) {
         console.error("Error creating transaction:", error);
@@ -5789,6 +5835,8 @@ var require_transactions = __commonJS({
           type,
           note
         });
+        const rid = receiptIdOf(req.body);
+        if (success && rid !== void 0) await linkReceipt(req.user.id, req.params.id, rid);
         if (success) {
           const updatedTransaction = await Transaction.findById(req.params.id, req.user.id);
           res.json(updatedTransaction);
@@ -5799,6 +5847,7 @@ var require_transactions = __commonJS({
           });
         }
       } catch (error) {
+        if (error && error.code === "RECEIPT_NOT_FOUND") return res.status(404).json({ error: true, code: error.code, message: error.message });
         if (error && error.name === "AppError") {
           return next(error);
         }
@@ -17061,6 +17110,212 @@ var require_billingService = __commonJS({
   }
 });
 
+// services/receiptReader.js
+var require_receiptReader = __commonJS({
+  "services/receiptReader.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var platform = require_aiProvider();
+    var ocr = require_ocrService();
+    var money = require_money();
+    var logger;
+    try {
+      logger = require_logger();
+    } catch (_) {
+      logger = { info() {
+      }, warn() {
+      }, error() {
+      } };
+    }
+    var IMAGE_MIMES = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/webp"]);
+    function sniffMime(buf, given) {
+      if (buf && buf.length >= 12) {
+        if (buf[0] === 255 && buf[1] === 216) return "image/jpeg";
+        if (buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71) return "image/png";
+        if (buf.subarray(0, 4).toString("latin1") === "RIFF" && buf.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
+      }
+      return IMAGE_MIMES.has(given) ? given : null;
+    }
+    function visionReady() {
+      try {
+        const p = proc.env.STATEMENT_AI_PROVIDER || void 0;
+        return platform.isConfigured(p) && ["google", "gemini-oauth"].includes(platform.describe(p).provider);
+      } catch (_) {
+        return false;
+      }
+    }
+    function prompt(categories, today) {
+      const cats = (categories || []).filter(Boolean).slice(0, 80);
+      return [
+        "This is a photo of a purchase receipt (store, restaurant, gas station, online order).",
+        "Read it and answer with ONLY one JSON object, no markdown, with these keys:",
+        '"merchant": store or business name as printed at the top (short, e.g. "Walmart", "Costco Wholesale"), or null;',
+        '"date": purchase date as YYYY-MM-DD, or null. North American receipts print MM/DD/YY; today is ' + today + ", a receipt is never in the future;",
+        '"currency": ISO 4217 code (CAD, USD, EUR, UAH...) from symbols, tax names (HST/GST/PST/QST = CAD) or address; null if unknown;',
+        '"subtotal": number or null; "tax": total of all tax lines (number) or null; "total": the final amount paid (number) or null;',
+        '"items": array of purchased lines {"name": short readable product name, "qty": number or null, "price": the line amount (number, negative for discounts/coupons/instant savings)}.',
+        "Do not list subtotal, tax, total, payment, change, card or loyalty lines as items.",
+        cats.length ? '"category" on each item and at the top level: the best fitting name from this list, exactly as written: ' + JSON.stringify(cats) + "." : '"category" on each item and at the top level: one word such as groceries, household, clothing, electronics, restaurants, fuel, health, other.',
+        "Never invent values: use null for anything not visible."
+      ].join("\n");
+    }
+    function num(v) {
+      if (typeof v === "number" && Number.isFinite(v)) return money.round(v);
+      if (typeof v === "string" && v.trim()) {
+        const n = ocr.parseAmount(v);
+        return Number.isFinite(n) ? money.round(n) : null;
+      }
+      return null;
+    }
+    function pickCategory(v, categories) {
+      if (typeof v !== "string" || !v.trim()) return null;
+      const s = v.trim();
+      if (!categories || !categories.length) return s.slice(0, 60);
+      const hit = categories.find((c) => c.toLowerCase() === s.toLowerCase());
+      return hit || null;
+    }
+    function calendarDate(y, mo, d, now) {
+      const dt = new Date(Date.UTC(y, mo - 1, d));
+      if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+      const iso = dt.toISOString().slice(0, 10);
+      const t = now instanceof Date ? now : /* @__PURE__ */ new Date();
+      const max = new Date(t.getTime() + 36 * 3600 * 1e3).toISOString().slice(0, 10);
+      const min = `${t.getUTCFullYear() - 10}-01-01`;
+      return iso >= min && iso <= max ? iso : null;
+    }
+    function parseJson(text) {
+      if (!text) return null;
+      let raw = String(text).trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
+      const a = raw.indexOf("{");
+      const b = raw.lastIndexOf("}");
+      if (a < 0 || b <= a) return null;
+      try {
+        return JSON.parse(raw.slice(a, b + 1));
+      } catch (_) {
+        return null;
+      }
+    }
+    function normalize(obj, { categories, now }) {
+      if (!obj || typeof obj !== "object") return null;
+      const items = Array.isArray(obj.items) ? obj.items.filter((it) => it && typeof it === "object" && typeof it.name === "string" && it.name.trim()).slice(0, 200).map((it) => ({
+        name: it.name.trim().replace(/\s{2,}/g, " ").slice(0, 120),
+        qty: num(it.qty),
+        price: num(it.price),
+        category: pickCategory(it.category, categories)
+      })) : [];
+      let date = null;
+      if (typeof obj.date === "string") {
+        const m = obj.date.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+        date = m ? calendarDate(+m[1], +m[2], +m[3], now) : ocr.detectDate(obj.date, now);
+      }
+      let currency = null;
+      if (typeof obj.currency === "string" && /^[a-z]{3}$/i.test(obj.currency.trim())) currency = obj.currency.trim().toUpperCase();
+      const merchant = typeof obj.merchant === "string" && obj.merchant.trim() ? obj.merchant.trim().replace(/\s{2,}/g, " ").slice(0, 80) : null;
+      let total = num(obj.total);
+      if (total !== null) total = Math.abs(total);
+      return {
+        merchant,
+        date,
+        currency,
+        subtotal: num(obj.subtotal),
+        tax: num(obj.tax),
+        total,
+        items,
+        category: pickCategory(obj.category, categories)
+      };
+    }
+    async function readWithVision(buffer, mime, ctx2) {
+      const p = proc.env.STATEMENT_AI_PROVIDER || void 0;
+      const first = proc.env.RECEIPT_AI_MODEL || proc.env.STATEMENT_AI_MODEL || void 0;
+      const strong = proc.env.STATEMENT_AI_VISION_MODEL || void 0;
+      const models = strong && strong !== first ? [first, strong] : [first];
+      const parts = [{ text: prompt(ctx2.categories, ctx2.today) }, { mime, data: buffer.toString("base64") }];
+      for (const model of models) {
+        try {
+          const r = await platform.generate({ parts, json: true, maxTokens: 8192, provider: p, model, timeout: 6e4 });
+          const out = normalize(parseJson(r && r.text), ctx2);
+          if (out && (out.total !== null || out.merchant)) return { ...out, engine: "vision", model: r && r.model || model || null };
+          logger.warn({ model }, "Receipt read: model answer had no total or merchant");
+        } catch (e) {
+          logger.warn({ model, err: e && e.message }, "Receipt read: model failed");
+        }
+      }
+      return null;
+    }
+    async function readWithTesseract(buffer, ctx2) {
+      const r = await ocr.processImage(buffer, { vision: false, now: ctx2.now });
+      if (!r || r.ocr_status !== "completed") return null;
+      const total = r.total_amount === null || r.total_amount === void 0 ? null : Math.abs(r.total_amount);
+      const items = (r.items || []).map((it) => ({ name: String(it.name || "").slice(0, 120), qty: null, price: num(it.price), category: null })).filter((it) => it.price !== null && Math.abs(it.price) < (total || 1e5) && !/\b(visa|master|debit|tend|change|ref|aid|terminal|items sold|id)\b|#/i.test(it.name));
+      return {
+        engine: "tesseract",
+        model: null,
+        merchant: r.merchant || null,
+        date: r.receipt_date || null,
+        currency: r.currency || null,
+        subtotal: null,
+        tax: null,
+        total,
+        items,
+        category: null
+      };
+    }
+    async function readReceipt({ buffer, mime, categories, today, now = /* @__PURE__ */ new Date() } = {}) {
+      const t0 = Date.now();
+      const type = sniffMime(buffer, mime);
+      if (!type) {
+        const e = new Error("Only JPEG, PNG or WEBP photos can be read");
+        e.code = "RECEIPT_NOT_IMAGE";
+        e.status = 415;
+        throw e;
+      }
+      const cats = Array.isArray(categories) ? categories.map((c) => String(c || "").trim().slice(0, 60)).filter(Boolean) : [];
+      const ctx2 = { categories: cats, today: today || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10), now };
+      let out = null;
+      if (visionReady()) out = await readWithVision(buffer, type, ctx2);
+      if (!out) out = await readWithTesseract(buffer, ctx2);
+      if (!out) {
+        const e = new Error("Could not read the receipt. Fill in the fields yourself; the photo will still be attached.");
+        e.code = "RECEIPT_UNREADABLE";
+        e.status = 422;
+        throw e;
+      }
+      if (!out.category) {
+        const guess = ocr.categorizeReceipt([out.merchant || "", ...out.items.map((i) => i.name)].join("\n"));
+        out.category = cats.length ? pickCategory(guess, cats) : guess;
+      }
+      return { ...out, ms: Date.now() - t0 };
+    }
+    module2.exports = { readReceipt, normalize, parseJson, prompt, visionReady, sniffMime };
+  }
+});
+
+// engine/shims/tracker.js
+var require_tracker = __commonJS({
+  "engine/shims/tracker.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var TEST_EMAIL = /(\.test$|\+smoke@|@example\.(com|org)$)/i;
+    module2.exports = {
+      normalizeAttribution: () => null,
+      sourceLabel: () => null,
+      deviceFromUa: () => null,
+      clientIp: () => null,
+      isTestEmail: (email) => TEST_EMAIL.test(String(email || "")),
+      track: () => {
+      },
+      identify: () => {
+      },
+      recordAcquisition: async () => null,
+      appOpen: async () => null,
+      getAcquisition: async () => null,
+      opConfig: () => null,
+      flush: async () => {
+      }
+    };
+  }
+});
+
 // routes/receipts.js
 var require_receipts = __commonJS({
   "routes/receipts.js"(exports2, module2) {
@@ -17098,6 +17353,100 @@ var require_receipts = __commonJS({
         requireProForAi(req, null, (err) => resolve(!err));
       });
     }
+    var multer = require_multer();
+    var receiptReader = require_receiptReader();
+    var readUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 1 } });
+    var READ_DAILY = () => parseInt(proc.env.RECEIPT_READ_DAILY, 10) || 40;
+    var FILE_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
+    router.post("/read", (req, res) => {
+      readUpload.single("file")(req, res, async (err) => {
+        if (err) return res.status(400).json({ error: true, code: "UPLOAD", message: err.code === "LIMIT_FILE_SIZE" ? "The photo is larger than 12 MB" : err.message || "Upload failed" });
+        if (!req.file) return res.status(400).json({ error: true, code: "UPLOAD", message: "No photo uploaded" });
+        if (String(req.body && req.body.consent || "") !== "1") {
+          return res.status(400).json({ error: true, code: "RECEIPT_CONSENT", message: "Reading a receipt with Finman AI needs your consent" });
+        }
+        const tracker = require_tracker();
+        try {
+          const used = await get(
+            "SELECT COUNT(*) AS n FROM analytics_events WHERE user_id = ? AND event = 'receipt_read' AND created_at >= datetime('now', '-1 day')",
+            [req.user.id]
+          ).catch(() => null);
+          if (used && used.n >= READ_DAILY()) {
+            return res.status(429).json({ error: true, code: "RECEIPT_DAILY_LIMIT", message: `Finman AI reads ${READ_DAILY()} receipts a day per person. Fill in the fields yourself; the photo will still be attached.` });
+          }
+          let categories = [];
+          try {
+            categories = JSON.parse(String(req.body && req.body.categories || "[]"));
+          } catch (_) {
+            categories = [];
+          }
+          const today = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body && req.body.today)) ? req.body.today : void 0;
+          const reading = await receiptReader.readReceipt({ buffer: req.file.buffer, mime: req.file.mimetype, categories: Array.isArray(categories) ? categories : [], today });
+          tracker.track("receipt_read", {
+            userId: req.user.id,
+            req,
+            test: tracker.isTestEmail(req.user.email),
+            props: { engine: reading.engine, items: reading.items.length, ms: reading.ms }
+          });
+          return res.json({ reading });
+        } catch (e) {
+          tracker.track("receipt_read_failed", { userId: req.user.id, req, test: tracker.isTestEmail(req.user.email), props: { code: e.code || "ERROR" } });
+          const status = e.status && e.status >= 400 && e.status < 600 ? e.status : 500;
+          if (status >= 500) logger.error({ err: e && e.message }, "Receipt read failed");
+          return res.status(status).json({ error: true, code: e.code || "RECEIPT_ERROR", message: status >= 500 ? "The receipt could not be read. Fill in the fields yourself; the photo will still be attached." : e.message });
+        }
+      });
+    });
+    var numOrNull = (v) => {
+      if (v === null || v === void 0 || v === "") return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+    };
+    var textOrNull = (v, max) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+    router.post("/attach", async (req, res) => {
+      try {
+        const b = req.body || {};
+        const fileId = b.file_id ? String(b.file_id) : null;
+        if (fileId && !FILE_ID_RE.test(fileId)) return res.status(400).json({ error: true, code: "BAD_FILE", message: "Bad file id" });
+        let thumb = typeof b.thumb === "string" ? b.thumb : null;
+        if (thumb && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(thumb) || thumb.length > 12e4)) thumb = null;
+        if (!fileId && !thumb) return res.status(400).json({ error: true, code: "NO_PHOTO", message: "The receipt photo is missing" });
+        const items = Array.isArray(b.items) ? b.items.slice(0, 200).map((it) => ({
+          name: textOrNull(it && it.name, 120) || "",
+          qty: numOrNull(it && it.qty),
+          price: numOrNull(it && it.price),
+          category: textOrNull(it && it.category, 60)
+        })).filter((it) => it.name) : [];
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.receipt_date || "")) ? b.receipt_date : null;
+        const engine = ["vision", "tesseract", "manual"].includes(b.ocr_engine) ? b.ocr_engine : "manual";
+        const r = await run(
+          `INSERT INTO receipts (user_id, file_id, thumb, merchant, supplier, total_amount, tax_amount, subtotal, currency,
+         receipt_date, category, items, ocr_status, ocr_engine, is_processed, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+          [
+            req.user.id,
+            fileId,
+            thumb,
+            textOrNull(b.merchant, 80),
+            textOrNull(b.supplier, 120),
+            numOrNull(b.total_amount),
+            numOrNull(b.tax_amount),
+            numOrNull(b.subtotal),
+            /^[A-Za-z]{3}$/.test(String(b.currency || "")) ? String(b.currency).toUpperCase() : null,
+            date,
+            textOrNull(b.category, 60),
+            JSON.stringify(items),
+            engine === "manual" ? "manual" : "completed",
+            engine,
+            textOrNull(b.notes, 500)
+          ]
+        );
+        return res.status(201).json({ id: r.id, file_id: fileId });
+      } catch (error) {
+        logger.error({ err: error && error.message }, "Receipt attach failed");
+        return res.status(500).json({ error: true, message: "Could not save the receipt" });
+      }
+    });
     router.get("/", async (req, res) => {
       try {
         const { status, limit = 50 } = req.query;
@@ -19923,32 +20272,6 @@ var require_presets = __commonJS({
       return layout === "light" ? LIGHT_DEFAULTS : CLASSIC_DEFAULTS;
     }
     module2.exports = { BLANKS, OWNER_PRESETS, CLASSIC_DEFAULTS, LIGHT_DEFAULTS, defaultsFor };
-  }
-});
-
-// engine/shims/tracker.js
-var require_tracker = __commonJS({
-  "engine/shims/tracker.js"(exports2, module2) {
-    "use strict";
-    init_globals();
-    var TEST_EMAIL = /(\.test$|\+smoke@|@example\.(com|org)$)/i;
-    module2.exports = {
-      normalizeAttribution: () => null,
-      sourceLabel: () => null,
-      deviceFromUa: () => null,
-      clientIp: () => null,
-      isTestEmail: (email) => TEST_EMAIL.test(String(email || "")),
-      track: () => {
-      },
-      identify: () => {
-      },
-      recordAcquisition: async () => null,
-      appOpen: async () => null,
-      getAcquisition: async () => null,
-      opConfig: () => null,
-      flush: async () => {
-      }
-    };
   }
 });
 
@@ -27608,12 +27931,13 @@ var require_lifecycle = __commonJS({
       const cur = await query(`SELECT kind FROM lifecycle_emails WHERE user_id = 0 AND kind LIKE 'digest_fb:%'`).catch(() => []);
       const after = cur.reduce((m, r) => Math.max(m, Number(String(r.kind).split(":")[1]) || 0), 0);
       return query(
-        `SELECT id, user_id, kind, trigger, rating, answer, comment, device, created_at FROM feedback
-      WHERE id > ? AND is_test = 0 ORDER BY id`,
+        `SELECT f.id, f.user_id, u.email AS user_email, f.kind, f.trigger, f.rating, f.answer, f.comment, f.device, f.created_at
+       FROM feedback f LEFT JOIN users u ON u.id = f.user_id
+      WHERE f.id > ? AND f.is_test = 0 ORDER BY f.id`,
         [after]
       ).catch(() => []);
     }
-    var fbText = (f) => `#${f.user_id || "deleted"} \xB7 ${f.kind}/${f.trigger}${f.rating ? " \xB7 " + f.rating + "/5" : ""}${f.answer ? " \xB7 " + f.answer : ""}${f.comment ? ' \xB7 "' + String(f.comment).slice(0, 400) + '"' : ""}`;
+    var fbText = (f) => `${f.user_id ? "#" + f.user_id + (f.user_email ? " " + f.user_email : "") : "guest"} \xB7 ${f.kind}/${f.trigger}${f.rating ? " \xB7 " + f.rating + "/5" : ""}${f.answer ? " \xB7 " + f.answer : ""}${f.comment ? ' \xB7 "' + String(f.comment).slice(0, 400) + '"' : ""}`;
     async function runDigest({ now = /* @__PURE__ */ new Date() } = {}) {
       const to = (proc.env.ACTIVITY_DIGEST_TO || proc.env.LEAD_NOTIFY_TO || "ctmakc@gmail.com").split(",").map((s) => s.trim()).filter(Boolean);
       const groups = [
@@ -28972,6 +29296,8 @@ var require_routes = __commonJS({
       ["POST", /^\/api\/currency\/rate\/?$/],
       ["*", /^\/api\/engagement\/(push|referral|event)(\/|$)/],
       ["POST", /^\/api\/statements\/read\/?$/],
+      // A receipt photo is read by the instance AI with consent; nothing is stored (routes/receipts.js).
+      ["POST", /^\/api\/receipts\/read\/?$/],
       // A shared template's public preview (the sign-up page of a ?tpl= link): server table.
       ["GET", /^\/api\/invoices\/shared\/[^/]+\/?$/]
     ];
@@ -29029,7 +29355,7 @@ var require_routes = __commonJS({
 var require_schema = __commonJS({
   "engine/schema.sql"(exports2, module2) {
     module2.exports = `-- engine/schema.sql \u2014 GENERATED by engine/build.js from db/database.js initDatabase() + migrations/.
--- Do not edit. 76 tables, 35 migrations.
+-- Do not edit. 77 tables, 37 migrations.
 CREATE TABLE IF NOT EXISTS users (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           username TEXT UNIQUE NOT NULL,
@@ -29065,7 +29391,7 @@ CREATE TABLE IF NOT EXISTS transactions (
           amount REAL NOT NULL,
           type TEXT NOT NULL,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, transfer_id TEXT, cleared BOOLEAN DEFAULT 0, client_tx_id TEXT, note TEXT,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, transfer_id TEXT, cleared BOOLEAN DEFAULT 0, client_tx_id TEXT, note TEXT, receipt_id INTEGER,
           FOREIGN KEY (account_id) REFERENCES accounts (id),
           FOREIGN KEY (user_id) REFERENCES users (id)
         );
@@ -29530,7 +29856,7 @@ CREATE TABLE IF NOT EXISTS receipts (
           is_processed BOOLEAN DEFAULT 0,
           notes TEXT,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, file_id TEXT, thumb TEXT, tax_amount REAL, subtotal REAL, supplier TEXT, ocr_engine TEXT,
           FOREIGN KEY (user_id) REFERENCES users (id),
           FOREIGN KEY (transaction_id) REFERENCES transactions (id) ON DELETE SET NULL
         );
@@ -30017,7 +30343,7 @@ CREATE TABLE IF NOT EXISTS feedback (
         is_test INTEGER NOT NULL DEFAULT 0,
         status TEXT NOT NULL DEFAULT 'new',
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-      );
+      , done_note TEXT, done_url TEXT, done_at DATETIME, thanks_sent_at DATETIME, done_sent_at DATETIME);
 ;;
 CREATE TABLE IF NOT EXISTS invoice_links (
         token TEXT PRIMARY KEY,
@@ -30059,6 +30385,17 @@ CREATE TABLE IF NOT EXISTS vault_actions (
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         done_at DATETIME,
         result TEXT
+      );
+;;
+CREATE TABLE IF NOT EXISTS user_files (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL DEFAULT 'receipt',
+        mime TEXT,
+        encrypted INTEGER NOT NULL DEFAULT 1,
+        size INTEGER NOT NULL,
+        blob BLOB NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
 ;;
 CREATE TABLE IF NOT EXISTS onboarding_progress (
@@ -30180,6 +30517,10 @@ CREATE INDEX IF NOT EXISTS idx_mcp_pdf_drops_exp ON mcp_pdf_drops (expires_at);
 ;;
 CREATE INDEX IF NOT EXISTS idx_vault_actions_user ON vault_actions (user_id, done_at);
 ;;
+CREATE INDEX IF NOT EXISTS idx_transactions_receipt ON transactions (receipt_id);
+;;
+CREATE INDEX IF NOT EXISTS idx_user_files_user ON user_files (user_id);
+;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('001_users_subscription');
 ;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('002_ai_conversations');
@@ -30249,6 +30590,10 @@ INSERT OR IGNORE INTO schema_migrations (name) VALUES ('035_mcp_pdf_drops');
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('036_vault_actions');
 ;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('037_transaction_note');
+;;
+INSERT OR IGNORE INTO schema_migrations (name) VALUES ('038_feedback_done');
+;;
+INSERT OR IGNORE INTO schema_migrations (name) VALUES ('040_receipt_attach');
 `;
   }
 });
@@ -31396,6 +31741,60 @@ var require_transaction_note = __commonJS({
   }
 });
 
+// migrations/038_feedback_done.js
+var require_feedback_done = __commonJS({
+  "migrations/038_feedback_done.js"(exports2, module2) {
+    init_globals();
+    module2.exports = {
+      name: "038_feedback_done",
+      async up(db2, { columnExists }) {
+        const cols = [
+          ["done_note", "TEXT"],
+          ["done_url", "TEXT"],
+          ["done_at", "DATETIME"],
+          ["thanks_sent_at", "DATETIME"],
+          ["done_sent_at", "DATETIME"]
+        ];
+        for (const [name, type] of cols) {
+          if (!await columnExists(db2, "feedback", name)) await db2.run(`ALTER TABLE feedback ADD COLUMN ${name} ${type}`);
+        }
+      }
+    };
+  }
+});
+
+// migrations/040_receipt_attach.js
+var require_receipt_attach = __commonJS({
+  "migrations/040_receipt_attach.js"(exports2, module2) {
+    init_globals();
+    module2.exports = {
+      name: "040_receipt_attach",
+      async up(db2, { columnExists }) {
+        if (!await columnExists(db2, "transactions", "receipt_id")) {
+          await db2.run("ALTER TABLE transactions ADD COLUMN receipt_id INTEGER");
+        }
+        for (const [col, type] of [["file_id", "TEXT"], ["thumb", "TEXT"], ["tax_amount", "REAL"], ["subtotal", "REAL"], ["supplier", "TEXT"], ["ocr_engine", "TEXT"]]) {
+          if (!await columnExists(db2, "receipts", col)) await db2.run(`ALTER TABLE receipts ADD COLUMN ${col} ${type}`);
+        }
+        await db2.run("CREATE INDEX IF NOT EXISTS idx_transactions_receipt ON transactions (receipt_id)");
+        await db2.run(`
+      CREATE TABLE IF NOT EXISTS user_files (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL DEFAULT 'receipt',
+        mime TEXT,
+        encrypted INTEGER NOT NULL DEFAULT 1,
+        size INTEGER NOT NULL,
+        blob BLOB NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+        await db2.run("CREATE INDEX IF NOT EXISTS idx_user_files_user ON user_files (user_id)");
+      }
+    };
+  }
+});
+
 // finman-virtual:migrations
 var require_migrations = __commonJS({
   "finman-virtual:migrations"(exports2, module2) {
@@ -31435,7 +31834,9 @@ var require_migrations = __commonJS({
       { file: "034_invoice_repeat.js", mod: require_invoice_repeat() },
       { file: "035_mcp_pdf_drops.js", mod: require_mcp_pdf_drops() },
       { file: "036_vault_actions.js", mod: require_vault_actions() },
-      { file: "037_transaction_note.js", mod: require_transaction_note() }
+      { file: "037_transaction_note.js", mod: require_transaction_note() },
+      { file: "038_feedback_done.js", mod: require_feedback_done() },
+      { file: "040_receipt_attach.js", mod: require_receipt_attach() }
     ];
   }
 });

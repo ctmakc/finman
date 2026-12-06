@@ -10,6 +10,7 @@ const currencyService = require('../services/currencyService');
 const dates = require('../lib/dates');
 const { AccountPermission } = require('../models/permission');
 
+const { linkReceipt, receiptIdOf } = require('../lib/receiptLink');
 const router = express.Router();
 
 // Middleware для проверки аутентификации
@@ -200,6 +201,14 @@ router.post('/', authenticate, async (req, res) => {
       throw err;
     }
 
+    // A receipt photo read in the form (owner 05.12): the transaction keeps the link.
+    const rid = receiptIdOf(req.body);
+    if (rid) {
+      try { newTransaction.receipt_id = await linkReceipt(account.user_id, newTransaction.id, rid); } catch (e) {
+        if (e.code !== 'RECEIPT_NOT_FOUND') throw e;
+      }
+    }
+
     res.status(201).json(newTransaction);
   } catch (error) {
     console.error('Error creating transaction:', error);
@@ -315,6 +324,10 @@ router.put('/:id', authenticate, async (req, res, next) => {
       note
     });
     
+    // Attach a receipt to an existing transaction (or detach with receiptId: null).
+    const rid = receiptIdOf(req.body);
+    if (success && rid !== undefined) await linkReceipt(req.user.id, req.params.id, rid);
+
     if (success) {
       const updatedTransaction = await Transaction.findById(req.params.id, req.user.id);
       res.json(updatedTransaction);
@@ -327,6 +340,7 @@ router.put('/:id', authenticate, async (req, res, next) => {
   } catch (error) {
     // AppError (400 за попытку сменить тип ноги перевода и т.п.) — через
     // глобальный errorHandler { success:false, error:{code,message} }.
+    if (error && error.code === 'RECEIPT_NOT_FOUND') return res.status(404).json({ error: true, code: error.code, message: error.message });
     if (error && error.name === 'AppError') {
       return next(error);
     }

@@ -53,6 +53,8 @@ const REMOTE_RULES = [
   ['POST', /^\/api\/currency\/rate\/?$/],
   ['*', /^\/api\/engagement\/(push|referral|event)(\/|$)/],
   ['POST', /^\/api\/statements\/read\/?$/],
+  // A receipt photo is read by the instance AI with consent; nothing is stored (routes/receipts.js).
+  ['POST', /^\/api\/receipts\/read\/?$/],
   // A shared template's public preview (the sign-up page of a ?tpl= link): server table.
   ['GET', /^\/api\/invoices\/shared\/[^/]+\/?$/],
 ];

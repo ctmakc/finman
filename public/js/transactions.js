@@ -375,6 +375,7 @@ async function fetchTransactions(filters = {}) {
           </div>
           
           <form id="${modalId}-form" class="modal-body">
+            ${window.FMReceipt && !lockedType ? FMReceipt.html(modalId, transactionData) : ''}
             <div class="form-group">
               <label for="${modalId}-account" class="form-label">${t('transactions.field.account')}</label>
               <select id="${modalId}-account" class="form-control" required>
@@ -447,6 +448,11 @@ async function fetchTransactions(filters = {}) {
     const typeSelect = document.getElementById(`${modalId}-type`);
     const amountInput = document.getElementById(`${modalId}-amount`);
     
+    // «Receipt»: photo from the camera or gallery, read into the fields, attached on save (owner 05.12).
+    const receiptUi = window.FMReceipt && !lockedType
+      ? FMReceipt.mount(modalId, { transaction: transactionData, fetchCategories })
+      : null;
+
     // Загрузка категорий
     fetchCategories().then(categories => {
       const categoriesDatalist = document.getElementById(`${modalId}-categories`);
@@ -521,11 +527,38 @@ async function fetchTransactions(filters = {}) {
         note: document.getElementById(`${modalId}-note`).value
       };
       
+      // The receipt photo first: it is saved (encrypted) and the transaction carries its id.
+      if (receiptUi && receiptUi.busy()) {
+        showNotification(t('receipt.waitReading'), 'warning');
+        return;
+      }
+      if (receiptUi && receiptUi.hasNew()) {
+        try {
+          transactionFormData.receiptId = await receiptUi.attach(transactionFormData);
+        } catch (err) {
+          showNotification(err.message || t('receipt.saveFailed'), 'error');
+          return;
+        }
+      }
+      // Lines spread across categories: one transaction per category, one receipt.
+      const parts = !isEditing && receiptUi && transactionFormData.receiptId ? receiptUi.splitParts(transactionFormData) : null;
+
       // Создание или обновление транзакции
       let success = false;
       
       if (isEditing) {
         success = await updateTransaction(transactionData.id, transactionFormData);
+      } else if (parts) {
+        success = true;
+        for (const part of parts) {
+          const created = await createTransaction({
+            ...transactionFormData,
+            category: part.category,
+            amount: part.amount,
+            note: transactionFormData.note || part.note,
+          });
+          if (!created) { success = false; break; }
+        }
       } else {
         const newTransaction = await createTransaction(transactionFormData);
         success = !!newTransaction;
@@ -742,6 +775,7 @@ async function fetchTransactions(filters = {}) {
             ? `<span class="tx-desc-stack"><span class="tx-desc-text">${escapeHtml(description)}</span><span class="tx-note-text" title="${escapeHtml(t('transactions.field.note'))}"><i class="fas fa-pen" aria-hidden="true"></i> ${escapeHtml(transaction.note)}</span></span>`
             : `<span class="tx-desc-text">${escapeHtml(description)}</span>`}
           ${isTransfer ? `<span class="chip tx-transfer-badge">${t('transactions.transfer')}</span>` : ''}
+          ${transaction.receipt_id ? `<button type="button" class="tx-receipt-btn" data-receipt-open="${escapeHtml(transaction.receipt_id)}" aria-label="${escapeHtml(t('receipt.open'))}" title="${escapeHtml(t('receipt.open'))}"><i class="fas fa-receipt" aria-hidden="true"></i></button>` : ''}
         </td>
         <td data-label="${t('common.category')}" class="tx-cell tx-cell-category">
           <span class="chip tx-category-chip">${escapeHtml(category)}</span>
