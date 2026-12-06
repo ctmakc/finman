@@ -63,7 +63,8 @@ if ar.get("data"):
          "gunsOrOtherWeapons"]}
     a.update({"gambling": False, "lootBox": False, "unrestrictedWebAccess": False, "messagingAndChat": False,
               "userGeneratedContent": False, "advertising": False, "ageAssurance": False, "socialMedia": False,
-              "healthOrWellnessTopics": False, "parentalControls": False})
+              "healthOrWellnessTopics": False, "parentalControls": False,
+              "datingAndRelationships": False, "sharedLocation": False})
     for _ in range(4):
         r = patch(f"/v1/ageRatingDeclarations/{aid}", {"data": {"type": "ageRatingDeclarations", "id": aid, "attributes": a}})
         if not r.get("errors"):
