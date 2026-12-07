@@ -18,7 +18,7 @@
 // precache); activate удаляет все НЕ-текущие кэши, включая старый finman-v3-api
 // с ответами API.
 
-const CACHE_VERSION = 'finman-v26'; // v26 (05.12): deleting a receipt or its last transaction deletes the encrypted photo on the server; v25 (05.12): merchant logos left of each transaction, supplier, subcategories, tags, «where the money went» report (migrations/039); v24 (05.12): receipt photo in the transaction form (camera / gallery, read, attached encrypted); v23 (05.12): thank-you emails after a report and after «implemented»; v22 (05.12): thank-you screen after a feedback message, sender + «implemented» on /admin; v21 (05.12): the person's own note on a transaction (migrations/037); v20 (05.12): engine rebuilt with the night bughunt fixes (import rounding, empty amounts, regex rules, receipts, SSRF); v19 (05.12): server-queued vault jobs (remove_demo), own rows kept from demo accounts; v18 (05.12): hidden demo accounts count as demo; v17 (04.12): «Ask Finman» helper
+const CACHE_VERSION = 'finman-v27'; // v27 (07.12): file uploads bypass the service worker (iPhone Safari cut the statement body), statements never go into demo accounts; v26 (05.12): deleting a receipt or its last transaction deletes the encrypted photo on the server; v25 (05.12): merchant logos left of each transaction, supplier, subcategories, tags, «where the money went» report (migrations/039); v24 (05.12): receipt photo in the transaction form (camera / gallery, read, attached encrypted); v23 (05.12): thank-you emails after a report and after «implemented»; v22 (05.12): thank-you screen after a feedback message, sender + «implemented» on /admin; v21 (05.12): the person's own note on a transaction (migrations/037); v20 (05.12): engine rebuilt with the night bughunt fixes (import rounding, empty amounts, regex rules, receipts, SSRF); v19 (05.12): server-queued vault jobs (remove_demo), own rows kept from demo accounts; v18 (05.12): hidden demo accounts count as demo; v17 (04.12): «Ask Finman» helper
 const STATIC_CACHE = CACHE_VERSION + '-static';
 
 const STATIC_ASSETS = [
@@ -240,6 +240,15 @@ self.addEventListener('fetch', event => {
   // Не вмешиваемся в не-GET к не-API (например, OPTIONS) и в кросс-схемы.
   const url = new URL(request.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return;
+  }
+
+  // File uploads (statement PDF / photo, CSV preview, receipts) go straight to the network.
+  // Safari on iPhone loses a FormData file body when a service worker re-sends the request:
+  // the server got a cut-off form («Unexpected end of form») and the only iPhone statement
+  // of the week (06.12) failed twice. A multipart upload has no offline queue anyway.
+  if (isApiRequest(url) && request.method !== 'GET' &&
+      /multipart\/form-data/i.test(request.headers.get('content-type') || '')) {
     return;
   }
 

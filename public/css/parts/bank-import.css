@@ -138,6 +138,8 @@
 .bank-link { background: none; border: 0; padding: 0; font: inherit; color: var(--fm-primary); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .bank-link:hover { text-decoration-thickness: 2px; }
 .bank-agent-hint { color: var(--fm-ink-2); }
+/* A later display rule on the hint showed the Gemini note for CSV files too (weekly 07.12). */
+.bank-agent-hint[hidden], #biw-new-note[hidden] { display: none !important; }
 .bank-agent-hint i { font-size: 0.85em !important; margin: 0 4px 0 0 !important; color: var(--fm-primary); }
 
 .bank-agent-busy { display: grid; justify-items: center; gap: var(--space-2); text-align: center; padding: var(--space-6) var(--space-3); }

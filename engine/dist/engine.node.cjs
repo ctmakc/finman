@@ -4500,20 +4500,49 @@ var require_demoStarter = __commonJS({
       const r = await get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?`, [name]);
       return Boolean(r);
     }
+    function lineKey(r) {
+      return `${r.date}|${money.round(r.amount).toFixed(2)}|${String(r.description || "").toLowerCase().replace(/\s+/g, " ").trim()}`;
+    }
+    async function ownLineCounts(userId, demoIds) {
+      const ph = demoIds.map(() => "?").join(",");
+      const rows = await query(
+        `SELECT t.date, t.amount, t.description FROM transactions t
+       JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
+      WHERE t.user_id = ? AND COALESCE(a.is_demo, 0) = 0 AND t.account_id NOT IN (${ph})`,
+        [userId, ...demoIds]
+      );
+      const counts = /* @__PURE__ */ new Map();
+      for (const r of rows) {
+        const k = lineKey(r);
+        counts.set(k, (counts.get(k) || 0) + 1);
+      }
+      return counts;
+    }
     async function keepOwnRows(userId, ids) {
       let kept = 0;
       const hasRecurring = await tableExists2("recurring_payments");
       const hasSubs = await tableExists2("subscriptions");
+      const already = await ownLineCounts(userId, ids);
       for (const id of ids) {
         const acc = await get("SELECT id, name, currency, account_type, created_at FROM accounts WHERE id = ? AND user_id = ?", [id, userId]);
         if (!acc) continue;
-        const own = await query(
-          `SELECT id, amount FROM transactions
+        const candidates = await query(
+          `SELECT id, amount, date, description FROM transactions
         WHERE user_id = ? AND account_id = ?
           AND (created_at IS NULL OR ? IS NULL
-               OR (julianday(created_at) - julianday(?)) * 86400 > ?)`,
+               OR (julianday(created_at) - julianday(?)) * 86400 > ?)
+        ORDER BY id`,
           [userId, id, acc.created_at, acc.created_at, OWN_AFTER_SEC]
         );
+        const own = candidates.filter((r) => {
+          const k = lineKey(r);
+          const n = already.get(k) || 0;
+          if (n > 0) {
+            already.set(k, n - 1);
+            return false;
+          }
+          return true;
+        });
         const rec = hasRecurring ? await query("SELECT id FROM recurring_payments WHERE user_id = ? AND account_id = ?", [userId, id]) : [];
         let target = null;
         if (own.length || rec.length) {
@@ -29799,6 +29828,17 @@ var require_statements = __commonJS({
     var router = express.Router();
     var authenticate = passport.authenticate("jwt", { session: false });
     var upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1 } });
+    function uploadFail(req, res, err, route) {
+      const tooBig = err && err.code === "LIMIT_FILE_SIZE";
+      const cut = !tooBig && /unexpected end of form|part terminated|request aborted/i.test(String(err && err.message || ""));
+      const code = tooBig ? "TOO_LARGE" : cut ? "UPLOAD_CUT" : err ? "UPLOAD" : "NO_FILE";
+      try {
+        tracker.track("statement_read_failed", { userId: req.user && req.user.id, req, test: tracker.isTestEmail(req.user && req.user.email), props: { code, route } });
+      } catch (_) {
+      }
+      const message = tooBig ? "The file is larger than 15 MB" : cut ? "The file did not arrive in full. Choose it again and press Read statement; nothing was written." : err ? err.message || "Upload failed" : "No file uploaded";
+      return res.status(400).json({ error: true, code: "UPLOAD", reason: code, message });
+    }
     function fail(res, e) {
       const status = e.status && e.status >= 400 && e.status < 600 ? e.status : 500;
       if (status >= 500 && !e.code) logger.error(`[statements] ${e && e.message}`);
@@ -29814,8 +29854,7 @@ var require_statements = __commonJS({
     });
     router.post("/", authenticate, (req, res) => {
       upload.single("file")(req, res, async (err) => {
-        if (err) return res.status(400).json({ error: true, code: "UPLOAD", message: err.code === "LIMIT_FILE_SIZE" ? "The file is larger than 15 MB" : err.message || "Upload failed" });
-        if (!req.file) return res.status(400).json({ error: true, code: "UPLOAD", message: "No file uploaded" });
+        if (err || !req.file) return uploadFail(req, res, err, "upload");
         try {
           const id = await svc.create(req.user.id, { buffer: req.file.buffer, mime: req.file.mimetype, fileName: req.file.originalname });
           res.status(201).json(await svc.view(req.user.id, id, { accountId: req.body && req.body.accountId ? req.body.accountId : void 0 }));
@@ -29826,8 +29865,7 @@ var require_statements = __commonJS({
     });
     router.post("/read", authenticate, (req, res) => {
       upload.single("file")(req, res, async (err) => {
-        if (err) return res.status(400).json({ error: true, code: "UPLOAD", message: err.code === "LIMIT_FILE_SIZE" ? "The file is larger than 15 MB" : err.message || "Upload failed" });
-        if (!req.file) return res.status(400).json({ error: true, code: "UPLOAD", message: "No file uploaded" });
+        if (err || !req.file) return uploadFail(req, res, err, "read");
         if (String(req.body && req.body.consent || "") !== "1") {
           return res.status(400).json({ error: true, code: "STATEMENT_CONSENT", message: "Reading a statement with Finman AI needs your consent for this file" });
         }

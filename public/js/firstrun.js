@@ -352,6 +352,13 @@
     // the statement, the balance is proven before anything is written.
     if (typeof bankIsAgentFile === 'function' && bankIsAgentFile(file) && typeof showImportWizard === 'function') {
       track('import_started', { kind: 'statement-agent', sizeKb: Math.round(file.size / 1024) });
+      // Keep the bytes before the picker is reset: on iPhone a photo picked from the
+      // library is a temporary copy, and the wizard sends it later (weekly 07.12).
+      try {
+        if (typeof File === 'function' && file.arrayBuffer) {
+          file = new File([await file.arrayBuffer()], file.name, { type: file.type, lastModified: file.lastModified });
+        }
+      } catch (_) { /* send what the picker gave */ }
       var input = document.getElementById('fr-file');
       if (input) input.value = '';
       showImportWizard({ file: file });

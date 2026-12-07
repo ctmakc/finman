@@ -22,6 +22,22 @@ const router = express.Router();
 const authenticate = passport.authenticate('jwt', { session: false });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1 } });
 
+// Upload errors in words a person can act on. «Unexpected end of form» means the file
+// did not arrive in full (iPhone Safari through the service worker, 06.12); the raw busboy
+// text was shown on screen. Every such failure is journalled as statement_read_failed.
+function uploadFail(req, res, err, route) {
+  const tooBig = err && err.code === 'LIMIT_FILE_SIZE';
+  const cut = !tooBig && /unexpected end of form|part terminated|request aborted/i.test(String((err && err.message) || ''));
+  const code = tooBig ? 'TOO_LARGE' : cut ? 'UPLOAD_CUT' : (err ? 'UPLOAD' : 'NO_FILE');
+  try {
+    tracker.track('statement_read_failed', { userId: req.user && req.user.id, req, test: tracker.isTestEmail(req.user && req.user.email), props: { code, route } });
+  } catch (_) { /* the journal never blocks the answer */ }
+  const message = tooBig ? 'The file is larger than 15 MB'
+    : cut ? 'The file did not arrive in full. Choose it again and press Read statement; nothing was written.'
+      : err ? (err.message || 'Upload failed') : 'No file uploaded';
+  return res.status(400).json({ error: true, code: 'UPLOAD', reason: code, message });
+}
+
 function fail(res, e) {
   const status = e.status && e.status >= 400 && e.status < 600 ? e.status : 500;
   if (status >= 500 && !e.code) logger.error(`[statements] ${e && e.message}`);
@@ -35,8 +51,7 @@ router.get('/', authenticate, async (req, res) => {
 
 router.post('/', authenticate, (req, res) => {
   upload.single('file')(req, res, async (err) => {
-    if (err) return res.status(400).json({ error: true, code: 'UPLOAD', message: err.code === 'LIMIT_FILE_SIZE' ? 'The file is larger than 15 MB' : (err.message || 'Upload failed') });
-    if (!req.file) return res.status(400).json({ error: true, code: 'UPLOAD', message: 'No file uploaded' });
+    if (err || !req.file) return uploadFail(req, res, err, 'upload');
     try {
       const id = await svc.create(req.user.id, { buffer: req.file.buffer, mime: req.file.mimetype, fileName: req.file.originalname });
       res.status(201).json(await svc.view(req.user.id, id, { accountId: req.body && req.body.accountId ? req.body.accountId : undefined }));
@@ -48,8 +63,7 @@ router.post('/', authenticate, (req, res) => {
 // "Read with Finman AI" under the text that says where the file goes.
 router.post('/read', authenticate, (req, res) => {
   upload.single('file')(req, res, async (err) => {
-    if (err) return res.status(400).json({ error: true, code: 'UPLOAD', message: err.code === 'LIMIT_FILE_SIZE' ? 'The file is larger than 15 MB' : (err.message || 'Upload failed') });
-    if (!req.file) return res.status(400).json({ error: true, code: 'UPLOAD', message: 'No file uploaded' });
+    if (err || !req.file) return uploadFail(req, res, err, 'read');
     if (String((req.body && req.body.consent) || '') !== '1') {
       return res.status(400).json({ error: true, code: 'STATEMENT_CONSENT', message: 'Reading a statement with Finman AI needs your consent for this file' });
     }

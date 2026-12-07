@@ -70,6 +70,13 @@ function bankModal(id, title, bodyHtml, options = {}) {
 
 // /api/accounts answers either an array or { own, shared, all }; app.js stores
 // whichever came back, so read both shapes.
+// Where a statement may go: the person's own accounts. Demo accounts are never a
+// target (weekly 07.12: a CSV went into «Demo · Everyday chequing», the first in the
+// list, and came back doubled when the demo was removed); hidden accounts neither.
+function bankImportTargets() {
+  return bankAccountsList().filter((a) => a && !a.is_demo && a.is_active !== 0 && a.is_active !== false);
+}
+
 function bankAccountsList() {
   const a = appState.accounts;
   if (Array.isArray(a)) return a;
@@ -203,6 +210,23 @@ async function syncBankTransactions(accountId, startDate, endDate) {
     showNotification('Transaction sync failed', 'error');
     return null;
   }
+}
+
+// A CSV / OFX going to «New account»: named after the bank the file was read as
+// (the same naming as the first-run import in firstrun.js), opening balance 0.
+async function bankCreateImportAccount(preview) {
+  const ofx = preview && preview.kind === 'ofx' && preview.accounts && preview.accounts[0];
+  let name = 'Imported account';
+  if (preview && preview.preset && preview.preset.name) name = preview.preset.name.replace(/\s*\(.*\)\s*$/, '');
+  else if (ofx) name = (/CREDIT/.test(String(ofx.accountType || '')) ? 'Credit card' : 'Bank account') + (ofx.accountId ? ' ····' + String(ofx.accountId).slice(-4) : '');
+  const cur = (preview && preview.accountCurrency) || (ofx && ofx.currency) || appState.baseCurrency || 'CAD';
+  const res = await fetchWithAuth('/api/accounts', {
+    method: 'POST',
+    body: JSON.stringify({ name, bankName: name, currency: String(cur).toUpperCase(), balance: 0, accountType: ofx && /CREDIT/.test(String(ofx.accountType || '')) ? 'credit' : 'checking' })
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.id) throw new Error(body.message || 'Could not create the account');
+  return body;
 }
 
 async function previewStatementFile(file, options = {}) {
@@ -681,9 +705,9 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
   if (typeof fetchAccounts === 'function' && bankAccountsList().length === 0) await fetchAccounts();
   const presetsData = appState.importPresets || (await fetchImportPresets());
   const presets = presetsData.presets || [];
-  let accounts = bankAccountsList();
+  let accounts = bankImportTargets();
 
-  const state = { file: file || null, preview: null, accountId: accounts[0] ? accounts[0].id : null, presetId: presetId || '', options: {}, selected: new Set(), updateBalance: true, task: null, error: null, categories: {} };
+  const state = { file: file || null, preview: null, accountId: accounts[0] ? accounts[0].id : '__new', presetId: presetId || '', options: {}, selected: new Set(), updateBalance: true, task: null, error: null, categories: {} };
 
   const m = bankModal('bank-import-wizard', bank ? `Import ${bankEsc(bank.name)} statement` : 'Import a bank statement', '', { size: 'lg', sticky: true });
 
@@ -694,19 +718,26 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
       <li class="${n === 3 ? 'is-active' : ''}"><span>3</span> Done</li>
     </ol>`;
 
+  // A new step starts at its top: on a phone «Preview» sits at the bottom of step 1, and
+  // step 2 opened scrolled half-way with its step header cut off (weekly 07.12).
+  const toTop = () => {
+    [m.body, m.body && m.body.parentElement, m.backdrop].forEach((el) => { if (el) el.scrollTop = 0; });
+  };
+
   // ---------- step 1 ----------
   const renderStep1 = () => {
     layout(false);
     m.body.innerHTML = `
       ${stepHeader(1, bankIsAgentFile(state.file))}
       ${state.error ? errorHtml(state.error) : ''}
-      ${accounts.length === 0 ? '<div class="bank-alert bank-alert-warning">You have no accounts yet. A PDF or photo statement can create one for you; for CSV / OFX, create an account first.</div>' : ''}
+      ${accounts.length === 0 ? '<div class="bank-alert" id="biw-new-note">It goes into a new account. Demo data stays separate.</div>' : ''}
       ${bank && bank.exportHint ? `<div class="bank-alert"><strong>Where to get the file:</strong> ${bankEsc(bank.exportHint)}</div>` : ''}
       <div class="form-row">
         <div class="form-group">
           <label for="biw-account" class="form-label">Import into account</label>
-          <select id="biw-account" class="form-control" ${accounts.length === 0 ? 'disabled' : ''}>
+          <select id="biw-account" class="form-control">
             ${accounts.map((a) => `<option value="${bankEsc(a.id)}" ${String(a.id) === String(state.accountId) ? 'selected' : ''}>${bankEsc(a.name)} (${bankEsc(a.currency)})</option>`).join('')}
+            <option value="__new" ${state.accountId === '__new' ? 'selected' : ''}>New account</option>
           </select>
         </div>
         <div class="form-group">
@@ -727,7 +758,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
       </div>
       <div class="form-actions">
         <button type="button" class="btn btn-outline" id="biw-cancel">Cancel</button>
-        <button type="button" class="btn btn-primary" id="biw-next" ${state.file && (accounts.length || bankIsAgentFile(state.file)) ? '' : 'disabled'}>${bankIsAgentFile(state.file) ? 'Read statement' : 'Preview'}</button>
+        <button type="button" class="btn btn-primary" id="biw-next" ${state.file ? '' : 'disabled'}>${bankIsAgentFile(state.file) ? 'Read statement' : 'Preview'}</button>
       </div>`;
 
     const fileInput = document.getElementById('biw-file');
@@ -742,7 +773,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
       document.getElementById('biw-preset').disabled = agent;
       nextBtn.textContent = agent ? 'Read statement' : 'Preview';
       document.getElementById('biw-step2-label').textContent = agent ? 'Balance check' : 'Preview & mapping';
-      nextBtn.disabled = !agent && accounts.length === 0;
+      nextBtn.disabled = false;
     };
     fileInput.addEventListener('change', () => setFile(fileInput.files[0]));
     drop.addEventListener('click', (e) => {
@@ -780,6 +811,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
       state.error = null;
       if (bankIsAgentFile(state.file)) return runStatement();
       await runPreview(nextBtn);
+      if (state.preview && document.getElementById('biw-commit')) toTop();
     });
   };
 
@@ -791,7 +823,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
       busyBtn.textContent = 'Reading…';
     }
     try {
-      state.preview = await previewStatementFile(state.file, { accountId: state.accountId, presetId: state.presetId || undefined, ...state.options });
+      state.preview = await previewStatementFile(state.file, { accountId: state.accountId === '__new' ? null : state.accountId, presetId: state.presetId || undefined, ...state.options });
       state.selected = new Set(state.preview.rows.filter((r) => !r.error && !r.skipped && !r.duplicate).map((r) => r.index));
       renderStep2();
     } catch (error) {
@@ -880,7 +912,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
     m.body.innerHTML = `
       ${stepHeader(2)}
       <div class="bank-preview-head">
-        <div class="bank-preview-file"><i class="fas fa-file-alt"></i> <strong>${bankEsc(p.fileName || state.file.name)}</strong> → <strong>${bankEsc(account ? account.name : 'account')}</strong></div>
+        <div class="bank-preview-file"><i class="fas fa-file-alt"></i> <strong>${bankEsc(p.fileName || state.file.name)}</strong> → <strong>${bankEsc(account ? account.name : 'New account')}</strong></div>
         <div class="bank-preview-format">${presetLine}</div>
       </div>
       ${verifiedNote}
@@ -989,8 +1021,14 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
       btn.disabled = true;
       btn.textContent = 'Importing…';
       try {
-        const result = await commitStatementImport(state.accountId, rows, { updateBalance: state.updateBalance, skipDuplicates: false });
-        renderStep3(result, account);
+        let target = account;
+        if (state.accountId === '__new' || !target) {
+          target = await bankCreateImportAccount(p);
+          state.accountId = String(target.id);
+        }
+        const result = await commitStatementImport(target.id, rows, { updateBalance: state.updateBalance, skipDuplicates: false });
+        renderStep3(result, target);
+        toTop();
         if (typeof fetchAccounts === 'function') await fetchAccounts();
         bankRefreshCurrentPage();
       } catch (error) {
@@ -1063,6 +1101,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
   // else the first account in the statement's currency, else a new account.
   const pickAccountFor = (task) => {
     const cur = task.currency;
+    if (state.accountId === '__new') return '__new';
     const chosen = accounts.find((a) => String(a.id) === String(state.accountId));
     if (chosen && (!cur || !chosen.currency || chosen.currency === cur)) return String(chosen.id);
     const same = cur ? accounts.find((a) => a.currency === cur) : null;
@@ -1091,6 +1130,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
     state.task = null;
     state.categories = {};
     layout(true);
+    toTop();
     m.body.innerHTML = `
       ${stepHeader(2, true)}
       <div class="bank-agent-busy" role="status" aria-live="polite">
@@ -1432,7 +1472,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
       renderStatement({ entered, keepScroll: true });
     });
     document.getElementById('biw-back').addEventListener('click', () => {
-      if (state.accountId === '__new') state.accountId = accounts[0] ? accounts[0].id : null;
+      if (state.accountId === '__new') state.accountId = accounts[0] ? accounts[0].id : '__new';
       renderStep1();
     });
 
@@ -1468,14 +1508,14 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
           body: JSON.stringify({ accountId, categories: state.categories })
         });
         if (typeof fetchAccounts === 'function') await fetchAccounts();
-        accounts = bankAccountsList();
+        accounts = bankImportTargets();
         renderStatementDone(result, accountName || result.account || '');
         bankRefreshCurrentPage();
       } catch (err) {
         showNotification(err.message || 'Import failed', 'error');
         if (state.accountId !== '__new' && !accounts.some((x) => String(x.id) === String(state.accountId)) && typeof fetchAccounts === 'function') {
           await fetchAccounts();
-          accounts = bankAccountsList();
+          accounts = bankImportTargets();
           return renderStatement();
         }
         btn.disabled = false;
@@ -1560,7 +1600,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
       state.file = null;
       state.task = null;
       state.categories = {};
-      if (state.accountId === '__new') state.accountId = accounts[0] ? accounts[0].id : null;
+      if (state.accountId === '__new') state.accountId = accounts[0] ? accounts[0].id : '__new';
       renderStep1();
     });
   };
