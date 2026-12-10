@@ -92,7 +92,9 @@ function compute({ users, events, deletedCount = 0, admins = [], now = new Date(
       out.activated_by[act[0].event] = (out.activated_by[act[0].event] || 0) + 1;
     }
     // A return = a visit or an own action on a later calendar day than sign-up.
-    const activeDays = new Set(list.filter((e) => VISIT.includes(e.event) || !SERVER_ONLY.has(e.event)).map((e) => day(e.created_at)));
+    // Pages seen before sign-up (register_view of the same browser) are not a day of use.
+    const activeDays = new Set(list.filter((e) => (VISIT.includes(e.event) || !SERVER_ONLY.has(e.event)) && days(u.created_at, e.created_at) >= 0)
+      .map((e) => day(e.created_at)));
     const age = days(u.created_at, now);
     const back = (from, to) => [...activeDays].some((d) => { const k = days(u.created_at, d); return k >= from && k <= to; });
     if (age >= 7) { out.week1.eligible++; W.week1_eligible++; if (back(1, 7)) { out.week1.returned++; W.week1_returned++; } }

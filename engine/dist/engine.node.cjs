@@ -27915,8 +27915,13 @@ var require_growthMetrics = __commonJS({
       "vault_purged",
       "push_sent",
       "email_unsubscribe",
-      "invoice_link_viewed"
+      "invoice_link_viewed",
+      // journey.js writes these itself when it sees activity: counting them as a visit made a return out of a return (10.12).
+      "week1_active",
+      "week4_active"
     ]);
+    var RETURN_DAYS = [1, 7, 30];
+    var REGULAR_DAYS = 3;
     var FUNNEL = [
       ["signed_up", null],
       ["vault_ready", ["vault_setup", "vault_key_saved"]],
@@ -27979,7 +27984,9 @@ var require_growthMetrics = __commonJS({
         activated: 0,
         activated_by: {},
         week1: { eligible: 0, returned: 0 },
-        week4: { eligible: 0, returned: 0 }
+        week4: { eligible: 0, returned: 0 },
+        returns: Object.fromEntries(RETURN_DAYS.map((n) => [`day${n}`, { eligible: 0, returned: 0 }])),
+        regular: 0
       };
       for (const u of users) {
         if (isTest(u.email)) {
@@ -28038,6 +28045,12 @@ var require_growthMetrics = __commonJS({
             W.week4_returned++;
           }
         }
+        for (const n of RETURN_DAYS) {
+          if (age < n) continue;
+          out.returns[`day${n}`].eligible++;
+          if (back(n, Infinity)) out.returns[`day${n}`].returned++;
+        }
+        if (activeDays.size >= REGULAR_DAYS) out.regular++;
       }
       return out;
     }
@@ -28052,7 +28065,8 @@ var require_growthMetrics = __commonJS({
        JOIN users u ON u.id = e.user_id WHERE u.created_at >= ?`,
         [since]
       );
-      const del = await query(`SELECT COUNT(*) AS n FROM analytics_events WHERE event = 'account_deleted' AND created_at >= ?`, [since]);
+      const del = await query(`SELECT COUNT(*) AS n FROM analytics_events WHERE event = 'account_deleted' AND created_at >= ?
+      AND COALESCE(props, '') NOT LIKE '%"local":true%' AND COALESCE(props, '') NOT LIKE '%"test":true%'`, [since]);
       const admins = String(proc.env.ADMIN_EMAILS || "").split(",").map((s) => s.trim()).filter(Boolean);
       return compute({ users, events, deletedCount: Number(del[0] && del[0].n) || 0, admins, now: now.toISOString(), since });
     }
@@ -28065,6 +28079,10 @@ var require_growthMetrics = __commonJS({
         `Path: signed up ${f.signed_up} \u2192 vault ready ${f.vault_ready} \u2192 first screen ${f.first_screen} \u2192 picked a path ${f.picked_a_path} \u2192 first account ${f.first_account} \u2192 own data ${f.own_data_in} \u2192 first report ${f.first_report}`,
         `Activated: ${m.activated} of ${m.users_alive} (${pct(m.activated, m.users_alive)})`,
         `Came back in week 1: ${m.week1.returned} of ${m.week1.eligible} (${pct(m.week1.returned, m.week1.eligible)}) \xB7 week 4: ${m.week4.returned} of ${m.week4.eligible} (${pct(m.week4.returned, m.week4.eligible)})`,
+        ...m.returns ? [`Back on a later day: ${RETURN_DAYS.map((n) => {
+          const r = m.returns[`day${n}`];
+          return `${n}+ days ${r.returned} of ${r.eligible}`;
+        }).join(" \xB7 ")} \xB7 regular (${REGULAR_DAYS}+ active days): ${m.regular}`] : [],
         `Sources: ${Object.entries(m.by_source).map(([k, v]) => `${k} ${v}`).join(", ") || "\u2014"} \xB7 Canada ${m.by_country_ca}`,
         `PDF statements read: ${m.statements_read} \xB7 import failures: ${Object.entries(m.import_failed_codes).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}`,
         "By sign-up week (sign-ups / activated / back in week 1 / back in week 4):",
@@ -28097,7 +28115,7 @@ var require_growthMetrics = __commonJS({
       if (r && (r.sent || r.skipped)) await run("INSERT OR IGNORE INTO lifecycle_emails (user_id, kind) VALUES (0, ?)", [kind]);
       return { sent: !!(r && r.sent), lines };
     }
-    module2.exports = { compute, load, describe, runWeekly, FUNNEL, ACTIVATE, VISIT, SERVER_ONLY, sourceClass, weekOf, isTest };
+    module2.exports = { compute, load, describe, runWeekly, FUNNEL, ACTIVATE, VISIT, SERVER_ONLY, RETURN_DAYS, REGULAR_DAYS, sourceClass, weekOf, isTest };
   }
 });
 

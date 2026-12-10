@@ -70,6 +70,8 @@ describe('returns on a later day and regular users (10.12)', () => {
     ev(2, 'app_open', '2026-11-01 10:00:00'), ev(2, 'week1_active', '2026-11-10 13:00:00'),
     ev(2, 'week4_active', '2026-12-01 13:00:00'), ev(2, 'weekly_email_sent', '2026-11-16 13:00:00'),
     ev(3, 'app_open', '2026-12-10 10:00:00'),
+    // user 2 looked at the sign-up page twice before signing up: not days of use
+    ev(2, 'register_view', '2026-10-20 10:00:00'), ev(2, 'login_view', '2026-10-25 10:00:00'),
   ];
   const m = gm.compute({ users, events, now: '2026-12-10T18:00:00.000Z', since: '2026-11-01' });
   test('back 1+, 7+ and 30+ days after sign-up; too-young accounts are not eligible', () => {
