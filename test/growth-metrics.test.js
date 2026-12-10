@@ -57,6 +57,53 @@ describe('compute()', () => {
   });
 });
 
+describe('returns on a later day and regular users (10.12)', () => {
+  const users = [
+    { id: 1, email: 'a@example.com', created_at: '2026-11-01 10:00:00' },
+    { id: 2, email: 'b@example.com', created_at: '2026-11-01 10:00:00' },
+    { id: 3, email: 'c@example.com', created_at: '2026-12-10 10:00:00' },
+  ];
+  const events = [
+    ev(1, 'app_open', '2026-11-01 10:00:00'), ev(1, 'app_open', '2026-11-02 09:00:00'),
+    ev(1, 'transaction_updated', '2026-11-09 09:00:00'), ev(1, 'app_open', '2026-12-05 09:00:00'),
+    // user 2 only got letters and journey ticks: journey.js writes week1_active itself
+    ev(2, 'app_open', '2026-11-01 10:00:00'), ev(2, 'week1_active', '2026-11-10 13:00:00'),
+    ev(2, 'week4_active', '2026-12-01 13:00:00'), ev(2, 'weekly_email_sent', '2026-11-16 13:00:00'),
+    ev(3, 'app_open', '2026-12-10 10:00:00'),
+  ];
+  const m = gm.compute({ users, events, now: '2026-12-10T18:00:00.000Z', since: '2026-11-01' });
+  test('back 1+, 7+ and 30+ days after sign-up; too-young accounts are not eligible', () => {
+    expect(m.returns).toEqual({ day1: { eligible: 2, returned: 1 }, day7: { eligible: 2, returned: 1 }, day30: { eligible: 2, returned: 1 } });
+  });
+  test('week1_active / week4_active are not a visit', () => {
+    expect(m.week1).toEqual({ eligible: 2, returned: 1 });
+  });
+  test('regular = 3+ active days, and the summary says it', () => {
+    expect(m.regular).toBe(1);
+    expect(gm.describe(m).join('\n')).toMatch(/Back on a later day: 1\+ days 1 of 2 · 7\+ days 1 of 2 · 30\+ days 1 of 2 · regular \(3\+ active days\): 1/);
+  });
+});
+
+describe('load(): «deleted themselves» counts people only (10.12)', () => {
+  test('a deleted bank account {local:true} and a test sign-up {test:true} are left out', async () => {
+    const rows = [];
+    const query = async (sql) => {
+      if (/account_deleted/.test(sql)) {
+        const all = [{ props: '{"method":"password"}' }, { props: '{"local":true}' }, { props: '{"method":"password","test":true}' }];
+        rows.push(sql);
+        const keep = all.filter((r) => !/"local":true/.test(r.props) && !/"test":true/.test(r.props));
+        expect(sql).toMatch(/NOT LIKE '%"local":true%'/);
+        expect(sql).toMatch(/NOT LIKE '%"test":true%'/);
+        return [{ n: keep.length }];
+      }
+      return [];
+    };
+    const m = await gm.load({ query, now: new Date('2026-12-10T18:00:00Z') });
+    expect(rows).toHaveLength(1);
+    expect(m.deleted_accounts).toBe(1);
+  });
+});
+
 describe('runWeekly() and the team page', () => {
   let ctx, db, emailService, sent, boss, alice;
   beforeAll(async () => {

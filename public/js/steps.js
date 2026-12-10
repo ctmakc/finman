@@ -8,8 +8,11 @@
 //                                  creates an everyday account when needed, or a bank file
 //   3. Protect your data         — only while window.FMVault.protectionPending() says so
 //                                  (vault quiet start: the key was made silently on first sign-in)
-//   4. See where it went         — Money map (ticks on the first visit)
-//   5. Make it yours             — hide the example (never mixed silently with own data) / a budget
+//   4. Ask from your AI chat     — only with own data (10.12): connect Finman to the person's own ChatGPT /
+//                                  Claude / Gemini (custom MCP, law 13.11). 15 of 42 people came from ChatGPT,
+//                                  none connected it; done on the first visit to Connect to AI or a live connection
+//   5. See where it went         — Money map (ticks on the first visit)
+//   6. Make it yours             — hide the example (never mixed silently with own data) / a budget
 //
 // The current step is open: one sentence and one button. Done steps collapse with a drawn check.
 // Events (OpenPanel via FirstRun.track → FMTrack.beacon('onboarding_<event>')):
@@ -67,6 +70,18 @@
       list.push({ key: 'protect', title: 'Protect your data', done: false,
         body: 'Add a passkey (Face ID, fingerprint or your Google account) or a vault password, so your records open on your other devices and survive a cleared browser.' });
     }
+    if (own) {
+      var aiDone = flag('ai');
+      if (!aiDone && typeof fetchWithAuth === 'function') {
+        try {
+          var res = await fetchWithAuth('/api/mcp/connections', {});
+          var body = res && res.ok ? await res.json() : null;
+          if (body && Array.isArray(body.connections) && body.connections.length) { setFlag('ai'); aiDone = true; }
+        } catch (_) { /* offline: the step stays open */ }
+      }
+      list.push({ key: 'ai', title: 'Ask about your money in ChatGPT or Claude', done: aiDone,
+        body: 'Connect Finman to the AI chat you already use. Then ask it there, for example «How much did I spend on food last month?», without opening Finman.' });
+    }
     list.push({ key: 'map', title: 'See where it went', done: flag('map'),
       body: 'Money map lays out what came in and where it went, by category.' });
     list.push({ key: 'yours', title: 'Make it yours', done: own && !demo && (flag('budget') || flag('yours')),
@@ -98,6 +113,8 @@
         return quickFormHtml();
       case 'protect':
         return '<div class="sd-step-actions"><button type="button" class="btn btn-primary btn-sm" data-sd="protect">Protect my data</button></div>';
+      case 'ai':
+        return '<div class="sd-step-actions"><button type="button" class="btn btn-primary btn-sm" data-sd="ai">Connect my AI chat</button></div>';
       case 'map':
         return '<div class="sd-step-actions"><button type="button" class="btn btn-primary btn-sm" data-sd="map">Open Money map</button></div>';
       case 'yours':
@@ -215,6 +232,7 @@
       var what = b.getAttribute('data-sd');
       track('step_clicked', { step: what });
       if (what === 'map') { setFlag('map'); navigateTo('money-map'); }
+      else if (what === 'ai') { setFlag('ai'); navigateTo('connect-ai'); }
       else if (what === 'budget') { setFlag('budget'); navigateTo('budgets'); }
       else if (what === 'hide-example') { b.disabled = true; hideExample(b.closest('.sd-mix') ? 'after_first_entry' : 'step'); }
       else if (what === 'keep-example') { try { sessionStorage.removeItem('sd_mixed'); } catch (_) { /* ignore */ } var m = root.querySelector('.sd-mix'); if (m) m.remove(); }
@@ -253,7 +271,7 @@
   }
 
   // Called by navigateTo: the Money map step ticks on the first visit, wherever it comes from.
-  function visited(page) { if (page === 'money-map') setFlag('map'); if (page === 'budgets') setFlag('budget'); }
+  function visited(page) { if (page === 'money-map') setFlag('map'); if (page === 'budgets') setFlag('budget'); if (page === 'connect-ai') setFlag('ai'); }
 
   window.FMSteps = { render: render, visited: visited, _build: build };
 })();

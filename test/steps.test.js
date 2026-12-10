@@ -32,7 +32,7 @@ test('protect step appears after own data while the vault asks for it', async ()
   let r = await w.FMSteps._build({ demo: true, ownTransactions: 0 });
   expect(r.list.some((s) => s.key === 'protect')).toBe(false); // nothing to protect yet
   r = await w.FMSteps._build({ demo: true, ownTransactions: 1 });
-  expect(r.list.map((s) => s.key)).toEqual(['example', 'own', 'protect', 'map', 'yours']);
+  expect(r.list.map((s) => s.key)).toEqual(['example', 'own', 'protect', 'ai', 'map', 'yours']);
   const w2 = load({ FMVault: { protectionPending: async () => null } });
   r = await w2.FMSteps._build({ demo: false, ownTransactions: 3 });
   expect(r.list.some((s) => s.key === 'protect')).toBe(false);
@@ -47,5 +47,29 @@ test('visits tick Money map and budget; example still on screen keeps «Make it 
   expect(r.list.find((s) => s.key === 'yours').body).toMatch(/Hide the example/);
   w.FMSteps.visited('budgets');
   r = await w.FMSteps._build({ demo: false, ownTransactions: 2 });
+  expect(r.list.find((s) => s.key === 'ai').done).toBe(false);
+  w.FMSteps.visited('connect-ai');
+  r = await w.FMSteps._build({ demo: false, ownTransactions: 2 });
   expect(r.list.every((s) => s.done)).toBe(true);
+});
+
+test('«Ask in ChatGPT or Claude» (10.12): only with own data; a live MCP connection ticks it', async () => {
+  let w = load();
+  let r = await w.FMSteps._build({ demo: true, ownTransactions: 0 });
+  expect(r.list.some((s) => s.key === 'ai')).toBe(false);
+  w = load({});
+  const calls = [];
+  const fetchWithAuth = async (u) => { calls.push(u); return { ok: true, json: async () => ({ connections: [{ id: 1, name: 'ChatGPT' }] }) }; };
+  const store = new Map();
+  const win = { localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) }, sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } };
+  win.window = win;
+  const ctx = vm.createContext({ window: win, localStorage: win.localStorage, sessionStorage: win.sessionStorage, appState: { user: { id: 9 } }, fetchWithAuth, console, Date, Promise });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'steps.js'), 'utf8'), ctx);
+  r = await win.FMSteps._build({ demo: false, ownTransactions: 3 });
+  const ai = r.list.find((s) => s.key === 'ai');
+  expect(ai.title).toMatch(/ChatGPT or Claude/);
+  expect(ai.done).toBe(true);
+  expect(calls).toEqual(['/api/mcp/connections']);
+  r = await win.FMSteps._build({ demo: false, ownTransactions: 3 });
+  expect(calls).toHaveLength(1); // remembered, no second request
 });

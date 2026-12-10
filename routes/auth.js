@@ -189,7 +189,8 @@ router.delete('/me', passport.authenticate('jwt', { session: false }), async (re
     if (appleToken) await appleAuth.revokeRefreshToken(appleToken);
     // No user id, IP or email: only which sign-in the account used.
     tracker.track('account_deleted', {
-      props: { method: methods.apple ? 'apple' : methods.google ? 'google' : 'password' },
+      // test:true keeps QA sign-ups out of «deleted themselves» (growthMetrics.load, 10.12).
+      props: { method: methods.apple ? 'apple' : methods.google ? 'google' : 'password', ...(test ? { test: true } : {}) },
       ip: null, test,
     });
     return res.json({ ok: true });

@@ -186,6 +186,16 @@ describe('DELETE /api/auth/me — data', () => {
     expect(JSON.parse(ev[0].props)).toEqual({ method: 'password' });
   });
 
+  test('a test sign-up deleting itself is marked test:true (kept out of «deleted themselves»)', async () => {
+    const r = await db.run('INSERT INTO users (username, email, password) VALUES (?, ?, ?)',
+      ['qa-del', 'qa-del-1210@finman-smoke.test', await bcrypt.hash('password123', 4)]);
+    const token = jwt.sign({ id: r.id, tv: 0 }, require('../config/config').jwtSecret, { expiresIn: '1h' });
+    await del(token, { confirm: 'DELETE', password: 'password123' });
+    await require('../services/tracker').flush();
+    const ev = await db.query(`SELECT * FROM analytics_events WHERE event = 'account_deleted' ORDER BY id DESC LIMIT 1`);
+    expect(JSON.parse(ev[0].props)).toEqual({ method: 'password', test: true });
+  });
+
   test('shared data: family passes to an admin, others keep their rows', async () => {
     const owner = await mkUser('famowner');
     const admin = await mkUser('famadmin');

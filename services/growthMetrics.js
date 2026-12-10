@@ -14,7 +14,13 @@ const VISIT = ['app_open', 'login'];
 const ACTIVATE = ['activated', 'import_done', 'transaction_added', 'transfer_added', 'receipt_scanned', 'vault_import_done', 'vault_transaction_added', 'onboarding_import_done'];
 // Events the server writes on its own (emails, badges, journey ticks): not a visit.
 const SERVER_ONLY = new Set(['email_sent', 'weekly_email_sent', 'weekly_note_sent', 'monthly_email_sent', 'badge_earned', 'journey_step_done',
-  'activated', 'sign_up', 'account_deleted', 'vault_purged', 'push_sent', 'email_unsubscribe', 'invoice_link_viewed']);
+  'activated', 'sign_up', 'account_deleted', 'vault_purged', 'push_sent', 'email_unsubscribe', 'invoice_link_viewed',
+  // journey.js writes these itself when it sees activity: counting them as a visit made a return out of a return (10.12).
+  'week1_active', 'week4_active']);
+// Returns on a later day (10.12, owner: «are there regular users or do they click and leave?»):
+// back at least once N+ days after sign-up; eligible = accounts at least N days old.
+const RETURN_DAYS = [1, 7, 30];
+const REGULAR_DAYS = 3;
 const FUNNEL = [
   ['signed_up', null],
   ['vault_ready', ['vault_setup', 'vault_key_saved']],
@@ -58,6 +64,7 @@ function compute({ users, events, deletedCount = 0, admins = [], now = new Date(
     funnel: Object.fromEntries(FUNNEL.map(([k]) => [k, 0])), import_failed_codes: {}, statements_read: 0,
     by_source: {}, by_week: {}, by_country_ca: 0, activated: 0, activated_by: {},
     week1: { eligible: 0, returned: 0 }, week4: { eligible: 0, returned: 0 },
+    returns: Object.fromEntries(RETURN_DAYS.map((n) => [`day${n}`, { eligible: 0, returned: 0 }])), regular: 0,
   };
   for (const u of users) {
     if (isTest(u.email)) { out.excluded.test++; continue; }
@@ -90,6 +97,12 @@ function compute({ users, events, deletedCount = 0, admins = [], now = new Date(
     const back = (from, to) => [...activeDays].some((d) => { const k = days(u.created_at, d); return k >= from && k <= to; });
     if (age >= 7) { out.week1.eligible++; W.week1_eligible++; if (back(1, 7)) { out.week1.returned++; W.week1_returned++; } }
     if (age >= 28) { out.week4.eligible++; W.week4_eligible++; if (back(22, 28)) { out.week4.returned++; W.week4_returned++; } }
+    for (const n of RETURN_DAYS) {
+      if (age < n) continue;
+      out.returns[`day${n}`].eligible++;
+      if (back(n, Infinity)) out.returns[`day${n}`].returned++;
+    }
+    if (activeDays.size >= REGULAR_DAYS) out.regular++;
   }
   return out;
 }
@@ -102,7 +115,10 @@ async function load({ query, since = '2026-11-03', now = new Date() } = {}) {
   const events = await query(
     `SELECT e.user_id, e.event, e.created_at, e.props FROM analytics_events e
        JOIN users u ON u.id = e.user_id WHERE u.created_at >= ?`, [since]);
-  const del = await query(`SELECT COUNT(*) AS n FROM analytics_events WHERE event = 'account_deleted' AND created_at >= ?`, [since]);
+  // Only whole-account deletions by real people: the vault engine logs a deleted bank account as
+  // account_deleted {local:true}, and test sign-ups carry {test:true} (routes/auth.js, 10.12).
+  const del = await query(`SELECT COUNT(*) AS n FROM analytics_events WHERE event = 'account_deleted' AND created_at >= ?
+      AND COALESCE(props, '') NOT LIKE '%"local":true%' AND COALESCE(props, '') NOT LIKE '%"test":true%'`, [since]);
   const admins = String(process.env.ADMIN_EMAILS || '').split(',').map((s) => s.trim()).filter(Boolean);
   return compute({ users, events, deletedCount: Number(del[0] && del[0].n) || 0, admins, now: now.toISOString(), since });
 }
@@ -118,6 +134,7 @@ function describe(m) {
     `Path: signed up ${f.signed_up} → vault ready ${f.vault_ready} → first screen ${f.first_screen} → picked a path ${f.picked_a_path} → first account ${f.first_account} → own data ${f.own_data_in} → first report ${f.first_report}`,
     `Activated: ${m.activated} of ${m.users_alive} (${pct(m.activated, m.users_alive)})`,
     `Came back in week 1: ${m.week1.returned} of ${m.week1.eligible} (${pct(m.week1.returned, m.week1.eligible)}) · week 4: ${m.week4.returned} of ${m.week4.eligible} (${pct(m.week4.returned, m.week4.eligible)})`,
+    ...(m.returns ? [`Back on a later day: ${RETURN_DAYS.map((n) => { const r = m.returns[`day${n}`]; return `${n}+ days ${r.returned} of ${r.eligible}`; }).join(' · ')} · regular (${REGULAR_DAYS}+ active days): ${m.regular}`] : []),
     `Sources: ${Object.entries(m.by_source).map(([k, v]) => `${k} ${v}`).join(', ') || '—'} · Canada ${m.by_country_ca}`,
     `PDF statements read: ${m.statements_read} · import failures: ${Object.entries(m.import_failed_codes).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}`,
     'By sign-up week (sign-ups / activated / back in week 1 / back in week 4):',
@@ -153,4 +170,4 @@ async function runWeekly({ now = new Date(), dryRun = false } = {}) {
   return { sent: !!(r && r.sent), lines };
 }
 
-module.exports = { compute, load, describe, runWeekly, FUNNEL, ACTIVATE, VISIT, SERVER_ONLY, sourceClass, weekOf, isTest };
+module.exports = { compute, load, describe, runWeekly, FUNNEL, ACTIVATE, VISIT, SERVER_ONLY, RETURN_DAYS, REGULAR_DAYS, sourceClass, weekOf, isTest };
