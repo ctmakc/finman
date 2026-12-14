@@ -23,10 +23,13 @@ const W = Number(process.env.W || 390); const H = Number(process.env.H || 844); 
 let bad = 0;
 const check = (name, ok, extra = '') => { console.log(ok ? 'ok  ' : 'FAIL', name, extra === '' ? '' : String(extra)); if (!ok) bad += 1; };
 const shot = async (p, n) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${n}-${W}.png` }); };
-const db = new sqlite3.Database(DB);
+// Prod: TOKENS=<file> holds [{tag, token}] made inside the container (test users …@finman-smoke.test).
+const TOKENS = process.env.TOKENS ? JSON.parse(fs.readFileSync(process.env.TOKENS, 'utf8')) : null;
+const db = DB ? new sqlite3.Database(DB) : null;
 const run = (s, p = []) => new Promise((r, j) => db.run(s, p, function (e) { e ? j(e) : r(this); }));
 
 async function googleUser(tag) {
+  if (TOKENS) return TOKENS.find((t) => t.tag === tag);
   const email = `wk-${tag}-${Date.now()}@finman-smoke.test`;
   const u = await run("INSERT INTO users (username, email, password, full_name, google_id, email_verified_at) VALUES (?, ?, 'x', 'Weekly Test', ?, CURRENT_TIMESTAMP)", [email.split('@')[0], email, 'g' + Date.now() + tag]);
   return { id: u.lastID, token: jwt.sign({ id: u.lastID, tv: 0 }, SECRET, { expiresIn: '1h' }) };
@@ -34,6 +37,8 @@ async function googleUser(tag) {
 async function device(browser) {
   const mobile = W < 600;
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, serviceWorkers: 'block', isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 2, locale: 'en-US' });
+  // Tests never reach live analytics (Clarity, OpenPanel, the journal).
+  await ctx.route(/clarity\.ms|googletagmanager|google-analytics|stats\.finman\.money|\/op\/|\/api\/t(\/|$)|\/api\/track/, (r) => r.abort());
   const page = await ctx.newPage();
   page.on('pageerror', (e) => { console.log('PAGEERR', e.message); bad += 1; });
   return { ctx, page };
@@ -57,7 +62,7 @@ const txCount = async (page) => { const r = await api(page, '/api/transactions?l
   // ---------------------------------------------------------------- A
   const g = await googleUser('a');
   const d1 = await device(browser);
-  await d1.page.goto(BASE + '/'); await signIn(d1.page, g.token); await d1.page.goto(BASE + '/dashboard');
+  await d1.page.goto(BASE + '/?fm_qa=1'); await signIn(d1.page, g.token); await d1.page.goto(BASE + '/dashboard');
   check('A0 google user opens without a vault screen', (await waitApp(d1.page)) === 'app');
   const before = await txCount(d1.page);
   await d1.page.evaluate(() => window.FMVault.syncNow()); await d1.page.waitForTimeout(800);
@@ -77,7 +82,7 @@ const txCount = async (page) => { const r = await api(page, '/api/transactions?l
 
   // 3. second device
   const d2 = await device(browser);
-  await d2.page.goto(BASE + '/'); await signIn(d2.page, g.token); await d2.page.goto(BASE + '/dashboard');
+  await d2.page.goto(BASE + '/?fm_qa=1'); await signIn(d2.page, g.token); await d2.page.goto(BASE + '/dashboard');
   check('A3 second device asks for the vault password', (await waitApp(d2.page, 30000)) === 'prompt');
   const never = d2.page.locator('details.fmv-never');
   check('A3 «Never set a vault password?» is there', (await never.count()) === 1);
@@ -120,7 +125,7 @@ const txCount = async (page) => { const r = await api(page, '/api/transactions?l
   async function firstRun(tag) {
     const u = await googleUser(tag);
     const d = await device(browser);
-    await d.page.goto(BASE + '/'); await signIn(d.page, u.token); await d.page.goto(BASE + '/dashboard');
+    await d.page.goto(BASE + '/?fm_qa=1'); await signIn(d.page, u.token); await d.page.goto(BASE + '/dashboard');
     await waitApp(d.page);
     await api(d.page, '/api/onboarding/demo', { method: 'DELETE' });
     await d.page.evaluate(async () => { FirstRun.state = null; if (typeof fetchAccounts === 'function') await fetchAccounts(); navigateTo('transactions'); });
@@ -147,7 +152,7 @@ const txCount = async (page) => { const r = await api(page, '/api/transactions?l
     await shot(b2.page, 'b2-mapping-help');
   }
   await b2.ctx.close();
-  await browser.close(); db.close();
+  await browser.close(); if (db) db.close();
   console.log(bad ? `FAILED ${bad}` : 'ALL OK');
   process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
