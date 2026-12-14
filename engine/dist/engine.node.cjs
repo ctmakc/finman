@@ -5478,7 +5478,12 @@ var require_csvImportService = __commonJS({
       sept: 9,
       oct: 10,
       nov: 11,
-      dec: 12
+      dec: 12,
+      // Spanish (Mexico, Spain: «13/dic/2026», «05-ENE-2026»); the rest share the English three letters.
+      ene: 1,
+      abr: 4,
+      ago: 8,
+      dic: 12
     };
     function pad2(n) {
       return String(n).padStart(2, "0");
@@ -5527,7 +5532,7 @@ var require_csvImportService = __commonJS({
         const mon = MONTHS[m[1].slice(0, 3).toLowerCase()];
         return mon ? validYmd(+m[3], mon, +m[2]) : null;
       }
-      if (m = s.match(/^(\d{1,2})[\s-]([A-Za-z]{3,9})\.?[\s-,]+(\d{4})$/)) {
+      if (m = s.match(/^(\d{1,2})[\s/-]([A-Za-z]{3,9})\.?[\s/,-]+(\d{4})$/)) {
         const mon = MONTHS[m[2].slice(0, 3).toLowerCase()];
         return mon ? validYmd(+m[3], mon, +m[1]) : null;
       }
@@ -5916,17 +5921,21 @@ var require_csvImportService = __commonJS({
       return resolved;
     }
     var HEADER_HINTS = {
-      date: ["transaction date", "posted date", "post date", "date posted", "completed date", "trans date", "booking date", "value date", "date", "\u0434\u0430\u0442\u0430", "datum"],
-      description: ["description", "details", "memo", "narrative", "particulars", "payee", "merchant", "name", "reference", "\u0434\u0435\u0442\u0430\u043B\u0456", "\u043E\u043F\u0438\u0441\u0430\u043D\u0438\u0435", "\u043E\u043F\u0438\u0441", "\u043D\u0430\u0437\u043D\u0430\u0447\u0435\u043D\u0438\u0435", "\u043F\u0440\u0438\u0437\u043D\u0430\u0447\u0435\u043D\u043D\u044F"],
-      amount: ["amount", "\u0441\u0443\u043C\u043C\u0430", "\u0441\u0443\u043C\u0430", "betrag", "montant", "value"],
-      debit: ["debit", "withdrawal", "money out", "paid out", "outflow", "\u0440\u0430\u0441\u0445\u043E\u0434", "\u0432\u0438\u0442\u0440\u0430\u0442", "\u0441\u043F\u0438\u0441\u0430\u043D\u043D\u044F", "\u0441\u043F\u0438\u0441\u0430\u043D\u0438\u0435"],
-      credit: ["credit", "deposit", "money in", "paid in", "inflow", "\u043F\u0440\u0438\u0445\u043E\u0434", "\u043D\u0430\u0434\u0445\u043E\u0434\u0436", "\u0437\u0430\u0440\u0430\u0445\u0443\u0432\u0430\u043D\u043D\u044F", "\u0437\u0430\u0447\u0438\u0441\u043B\u0435\u043D\u0438\u0435"],
-      balance: ["balance", "running balance", "\u0431\u0430\u043B\u0430\u043D\u0441", "\u0437\u0430\u043B\u0438\u0448\u043E\u043A", "\u043E\u0441\u0442\u0430\u0442\u043E\u043A"],
-      category: ["category", "\u043A\u0430\u0442\u0435\u0433\u043E\u0440"],
-      currency: ["currency", "\u0432\u0430\u043B\u044E\u0442\u0430", "ccy"],
+      date: ["transaction date", "posted date", "post date", "date posted", "completed date", "trans date", "booking date", "value date", "date de l'op\xE9ration", "date", "\u0434\u0430\u0442\u0430", "datum", "fecha"],
+      description: ["description", "details", "memo", "narrative", "particulars", "payee", "merchant", "name", "reference", "\u0434\u0435\u0442\u0430\u043B\u0456", "\u043E\u043F\u0438\u0441\u0430\u043D\u0438\u0435", "\u043E\u043F\u0438\u0441", "\u043D\u0430\u0437\u043D\u0430\u0447\u0435\u043D\u0438\u0435", "\u043F\u0440\u0438\u0437\u043D\u0430\u0447\u0435\u043D\u043D\u044F", "concepto", "descripci\xF3n", "descripcion", "detalle", "libell\xE9", "libelle"],
+      amount: ["amount", "\u0441\u0443\u043C\u043C\u0430", "\u0441\u0443\u043C\u0430", "betrag", "montant", "value", "importe", "monto"],
+      debit: ["debit", "withdrawal", "money out", "paid out", "outflow", "\u0440\u0430\u0441\u0445\u043E\u0434", "\u0432\u0438\u0442\u0440\u0430\u0442", "\u0441\u043F\u0438\u0441\u0430\u043D\u043D\u044F", "\u0441\u043F\u0438\u0441\u0430\u043D\u0438\u0435", "cargo", "retiro", "d\xE9bito", "debito", "d\xE9bit"],
+      credit: ["credit", "deposit", "money in", "paid in", "inflow", "\u043F\u0440\u0438\u0445\u043E\u0434", "\u043D\u0430\u0434\u0445\u043E\u0434\u0436", "\u0437\u0430\u0440\u0430\u0445\u0443\u0432\u0430\u043D\u043D\u044F", "\u0437\u0430\u0447\u0438\u0441\u043B\u0435\u043D\u0438\u0435", "abono", "dep\xF3sito", "deposito", "cr\xE9dito", "credito", "cr\xE9dit"],
+      balance: ["balance", "running balance", "\u0431\u0430\u043B\u0430\u043D\u0441", "\u0437\u0430\u043B\u0438\u0448\u043E\u043A", "\u043E\u0441\u0442\u0430\u0442\u043E\u043A", "saldo", "solde"],
+      category: ["category", "\u043A\u0430\u0442\u0435\u0433\u043E\u0440", "categor\xEDa", "categoria", "cat\xE9gorie"],
+      currency: ["currency", "\u0432\u0430\u043B\u044E\u0442\u0430", "ccy", "moneda", "divisa", "devise"],
       externalId: ["transaction id", "reference number", "ref", "id"],
       mcc: ["mcc"]
     };
+    var DAY_FIRST_WORDS = /^(fecha|concepto|importe|cargo|abono|saldo|libell|solde|montant|débit|crédit|datum|betrag|buchung|дата|сум|залишок|остаток)/;
+    function dayFirstHeader(headers) {
+      return (headers || []).some((h) => DAY_FIRST_WORDS.test(norm(h)));
+    }
     function autoMapping(headers, dataRows, hasHeader) {
       const { columnCount, stats } = columnStats(dataRows);
       const mapping = {};
@@ -6201,7 +6210,7 @@ var require_csvImportService = __commonJS({
         }
       }
       let dateOrder = options.dateOrder || preset && preset.dateOrder || null;
-      if (!dateOrder && idx.date != null) dateOrder = inferDateOrder(dataRows.map((r) => r[idx.date])) || "MDY";
+      if (!dateOrder && idx.date != null) dateOrder = inferDateOrder(dataRows.map((r) => r[idx.date])) || (dayFirstHeader(headers) ? "DMY" : "MDY");
       const moneyCols = [idx.amount, idx.amountAlt, idx.debit, idx.credit, idx.fee, idx.balance].filter((i) => i != null);
       const decimalComma = inferDecimalComma(dataRows.flatMap((r) => moneyCols.map((i) => r[i])));
       const normOpts = { dateOrder, decimalComma, skipRow: preset && preset.skipRow ? preset.skipRow : null };
@@ -23480,7 +23489,7 @@ var require_service2 = __commonJS({
     var proof = require_proof();
     var { plan30 } = require_plan();
     var { StatementError } = agent;
-    var PLATFORM_DAILY = () => parseInt(proc.env.STATEMENT_PLATFORM_DAILY, 10) || 15;
+    var PLATFORM_DAILY = () => parseInt(proc.env.STATEMENT_PLATFORM_DAILY, 10) || 40;
     var OK = /* @__PURE__ */ new Set(["proven"]);
     var parse = (s, d) => {
       try {
@@ -23515,16 +23524,22 @@ var require_service2 = __commonJS({
       }
       return { source: "platform" };
     }
+    function retryAt(first) {
+      const t = Date.parse(String(first || "").replace(" ", "T") + "Z");
+      return Number.isFinite(t) ? new Date(t + 864e5 + 6e4).toISOString() : null;
+    }
     async function readForVault(userId, { buffer, mime, fileName }) {
       if (!platformReady()) {
         throw new StatementError("STATEMENT_NO_AI", "Reading PDF and photo statements is not available right now. CSV, OFX and QFX files import without AI.", 503);
       }
       const used = await get(
-        "SELECT COUNT(*) AS n FROM analytics_events WHERE user_id = ? AND event = 'statement_read' AND created_at >= datetime('now', '-1 day')",
+        "SELECT COUNT(*) AS n, MIN(created_at) AS first FROM analytics_events WHERE user_id = ? AND event = 'statement_read' AND created_at >= datetime('now', '-1 day')",
         [userId]
       );
       if (used && used.n >= PLATFORM_DAILY()) {
-        throw new StatementError("STATEMENT_DAILY_LIMIT", `Finman AI reads ${PLATFORM_DAILY()} statements a day per person. Try again tomorrow.`, 429);
+        const err = new StatementError("STATEMENT_DAILY_LIMIT", `Finman AI has read ${PLATFORM_DAILY()} statements for you in the last 24 hours, the most it reads in a day. CSV and OFX files from your bank import without this limit.`, 429);
+        err.retryAt = retryAt(used.first);
+        throw err;
       }
       const r = await agent.read({ buffer, mime, fileName, ai: { source: "platform" } });
       return {
@@ -28023,7 +28038,7 @@ var require_growthMetrics = __commonJS({
           W.activated++;
           out.activated_by[act[0].event] = (out.activated_by[act[0].event] || 0) + 1;
         }
-        const activeDays = new Set(list.filter((e) => VISIT.includes(e.event) || !SERVER_ONLY.has(e.event)).map((e) => day(e.created_at)));
+        const activeDays = new Set(list.filter((e) => (VISIT.includes(e.event) || !SERVER_ONLY.has(e.event)) && days(u.created_at, e.created_at) >= 0).map((e) => day(e.created_at)));
         const age = days(u.created_at, now);
         const back = (from, to) => [...activeDays].some((d) => {
           const k = days(u.created_at, d);
@@ -28263,7 +28278,10 @@ var require_track = __commonJS({
       "example_report_viewed",
       // «Ask Finman» helper (04.12): opened on which page, and what answered (money / help / own AI / not found).
       "helper_opened",
-      "helper_asked"
+      "helper_asked",
+      // weekly 14.12: second-device help on the unlock screen and «Open on other devices» done
+      "vault_never_set_opened",
+      "vault_protected"
     ]);
     var ME_PROPS = /* @__PURE__ */ new Set(["code", "ext", "page", "source", "mode", "bank", "rows", "local", "kind", "step", "sinceStart", "emailVerified", "demo", "done", "total", "current", "from"]);
     var DAILY = /* @__PURE__ */ new Set(["report_viewed", "example_report_viewed", "summary_viewed", "onboarding_firstrun_shown", "onboarding_steps_shown"]);
@@ -29861,7 +29879,7 @@ var require_statements = __commonJS({
       const status = e.status && e.status >= 400 && e.status < 600 ? e.status : 500;
       if (status >= 500 && !e.code) logger.error(`[statements] ${e && e.message}`);
       const message = status >= 500 && !e.code ? "The statement could not be read; nothing was written" : e.message;
-      return res.status(status).json({ error: true, code: e.code || "STATEMENT_ERROR", message });
+      return res.status(status).json({ error: true, code: e.code || "STATEMENT_ERROR", message, ...e.retryAt ? { retry_at: e.retryAt } : {} });
     }
     router.get("/", authenticate, async (req, res) => {
       try {

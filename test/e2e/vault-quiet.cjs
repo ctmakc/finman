@@ -78,7 +78,7 @@ const txCount = async (page) => { const r = await api(page, '/api/transactions?l
   await d2.page.goto(BASE + '/dashboard');
   w = await waitApp(d2.page, 20000);
   log('2 second device before protect: app', w.ok, (w.prompt || '').slice(0, 160));
-  if (w.ok || !/Never set one/.test(w.prompt || '')) fail('second device should ask and explain');
+  if (w.ok || !/Never set a vault password/.test(w.prompt || '')) fail('second device should ask and explain');
   await d2.ctx.close();
   // 3
   const p = d1.page.evaluate(() => window.FMVault.protect());

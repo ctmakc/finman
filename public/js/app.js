@@ -1875,6 +1875,7 @@ function renderSettingsPage() {
           <p>${escapeHtmlShell(trShell('vault.on', 'Your data is end-to-end encrypted. It is encrypted on this device before it reaches our server, and only you hold the key. Finman staff cannot read it.'))}
           <a href="https://finman.money/security" target="_blank" rel="noopener">${escapeHtmlShell(trShell('vault.how', 'How it works'))}</a></p>
         </div>
+        <div class="fmv-other" id="vault-protect-slot" hidden></div>
         <div class="fm-link-grid">
           <button class="btn btn-outline" type="button" id="vault-new-rk"><i class="fas fa-key" aria-hidden="true"></i> ${escapeHtmlShell(trShell('vault.newRk', 'New recovery key'))}</button>
           <button class="btn btn-outline" type="button" id="vault-lock"><i class="fas fa-lock" aria-hidden="true"></i> ${escapeHtmlShell(trShell('vault.lock', 'Lock on this device'))}</button>
@@ -1963,6 +1964,13 @@ function renderSettingsPage() {
   if (vaultRk) vaultRk.addEventListener('click', () => window.FMVault.newRecoveryKey().catch((e) => showNotification(e.message, 'error')));
   const vaultLock = document.getElementById('vault-lock');
   if (vaultLock) vaultLock.addEventListener('click', () => window.FMVault.lock());
+  // Records that open only in this browser: «Open on other devices» first; locking them here
+  // would leave no way back in, so «Lock on this device» waits until then (weekly 14.12).
+  const vaultSlot = document.getElementById('vault-protect-slot');
+  if (vaultSlot && window.FMVault && window.FMVault.protectSlot) {
+    // «New recovery key» waits too: «Open on other devices» hands one out anyway.
+    window.FMVault.protectSlot(vaultSlot).then((pending) => { if (pending) [vaultLock, vaultRk].forEach((b) => { if (b) b.hidden = true; }); }).catch(() => {});
+  }
   document.getElementById('export-btn').addEventListener('click', handleDataExport);
   bindEmailPrefs();
 

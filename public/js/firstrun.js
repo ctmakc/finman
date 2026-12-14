@@ -308,6 +308,8 @@
     document.querySelectorAll('.fr-btn').forEach(function (b) { b.disabled = Boolean(text); });
   }
 
+  // withWizard: the file that failed (or true) — «Map the columns by hand» opens the mapping
+  // on that same file, so the person does not pick it again (weekly 14.12).
   function showError(message, withWizard) {
     setBusy(null);
     var e = document.getElementById('fr-error');
@@ -315,7 +317,11 @@
     e.hidden = false;
     e.innerHTML = esc(message) + (withWizard ? ' <button type="button" class="btn btn-sm btn-outline" id="fr-wizard">Map the columns by hand</button>' : '');
     var w = document.getElementById('fr-wizard');
-    if (w) w.addEventListener('click', function () { if (typeof showImportWizard === 'function') showImportWizard({}); });
+    var file = withWizard && withWizard !== true ? withWizard : null;
+    if (w) w.addEventListener('click', function () {
+      track('step_clicked', { step: 'map_columns' });
+      if (typeof showImportWizard === 'function') showImportWizard(file ? { file: file, preview: true } : {});
+    });
   }
 
   function bankLabel(preview) {
@@ -380,13 +386,28 @@
         if (how) { how.open = true; how.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
         return;
       }
-      showError((err && err.message) || 'Could not read this file.', true);
+      showError((err && err.message) || 'Could not read this file.', file);
       return;
     }
     var rows = (preview.rows || []).filter(function (r) { return !r.error && !r.skipped && !r.duplicate; });
     if (!rows.length) {
-      track('import_failed', { stage: 'rows', total: (preview.rows || []).length });
-      showError('We could not find dated amounts in this file. Check that it is a transaction export, or map the columns by hand.', true);
+      // code says what was missing (the journal keeps code/total/ext, not free text): the next
+      // weekly review sees whether the date or the amount column was not found.
+      var mp = preview.mapping || {};
+      var noAmount = mp.amount == null && mp.debit == null && mp.credit == null;
+      var all = preview.rows || [];
+      var isCsv = !preview.kind || preview.kind === 'csv';
+      var code = isCsv && mp.date == null ? 'NO_DATE_COLUMN' : isCsv && noAmount ? 'NO_AMOUNT_COLUMN'
+        : all.length && all.every(function (r) { return r.duplicate; }) ? 'ALL_DUPLICATES' : 'NO_VALID_ROWS';
+      track('import_failed', { stage: 'rows', code: code, total: all.length, ext: (String(file.name).match(/\.([a-z0-9]{1,8})$/i) || [])[1] || null });
+      if (code === 'ALL_DUPLICATES') {
+        showError('Every row of this file is already in Finman. Nothing new to import.', false);
+        return;
+      }
+      // Straight to «Preview & mapping» on the same file: the person picks the date and amount columns.
+      setBusy(null);
+      if (isCsv && typeof showImportWizard === 'function') { showImportWizard({ file: file, preview: true }); return; }
+      showError('We could not find dated amounts in this file. Check that it is a transaction export, or map the columns by hand.', file);
       return;
     }
     setBusy('Found ' + num(rows.length) + ' transactions. Sorting them into categories…');
@@ -407,7 +428,7 @@
       await showInsight({ accountId: account.id, accountName: account.name, source: 'import', imported: result.inserted, truncated: preview.truncated || 0 });
     } catch (err) {
       track('import_failed', { stage: 'commit', message: String(err && err.message || '').slice(0, 120) });
-      showError((err && err.message) || 'Import failed.', true);
+      showError((err && err.message) || 'Import failed.', file);
     }
   }
 

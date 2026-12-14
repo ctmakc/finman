@@ -23,7 +23,14 @@
       rkLead: 'This key is the only way back to your data if you forget your password. We cannot reset it for you: we never see your password or your key. Save it somewhere safe — a password manager or on paper.',
       rkCopy: 'Copy', rkDownload: 'Download as file', rkSaved: 'I saved my recovery key', rkContinue: 'Continue', rkCopied: 'Copied',
       unlockTitle: 'Unlock your data', unlockLead: 'Your data is encrypted. Enter your password to open it on this device.',
-      unlockLeadSafe: 'Your data is encrypted. Enter your vault password to open it on this device. Never set one? Open Finman on the device where you started and choose «Protect your data», or use your recovery key.',
+      unlockLeadSafe: 'Your data is encrypted. Enter your vault password to open it on this device.',
+      neverSet: 'Never set a vault password?',
+      neverLead: 'Then your records open only on the phone or computer where you first used Finman. To open them here:',
+      never1: 'On that device, open app.finman.money and sign in the same way.',
+      never2: 'Go to Settings → Encryption → «Open on other devices» and set a vault password.',
+      never3: 'Come back here and type that password.',
+      openOther: 'Open on other devices', openOtherLead: 'Right now your records open only in this browser. Set a vault password or a passkey to open them on your phone or another computer.',
+      openOtherDone: 'Done. On your other device, sign in the same way and type this vault password.',
       pkUse: "Use your passkey", pkTitle: "Protect your data", pkLead: "Right now your records open only in this browser. Add a way back in: then they open on your other devices and survive a cleared browser. Finman still never sees them.", pkCreate: "Use a passkey (Face ID, fingerprint or your Google account)", pkOrPw: "Set a vault password instead", pkFail: "The passkey did not open your vault. Try again, or use your vault password or recovery key.", pkNo: "This device cannot keep a passkey for Finman. Set a vault password instead.", later: "Later",
       pw: 'Password', vaultPw: 'Vault password', vaultPw2: 'Repeat the vault password', unlock: 'Unlock', useRk: 'Use recovery key instead', usePw: 'Use password instead',
       rk: 'Recovery key', remember: 'Keep unlocked on this device', wrongPw: 'That password does not open your vault.', wrongRk: 'That recovery key does not open your vault.',
@@ -43,7 +50,14 @@
       rkLead: 'Этот ключ — единственный путь к данным, если вы забудете пароль. Восстановить его мы не сможем: ваш пароль и ключ к нам не попадают. Сохраните его в менеджер паролей или на бумаге.',
       rkCopy: 'Скопировать', rkDownload: 'Скачать файлом', rkSaved: 'Я сохранил ключ восстановления', rkContinue: 'Продолжить', rkCopied: 'Скопировано',
       unlockTitle: 'Откройте свои данные', unlockLead: 'Ваши данные зашифрованы. Введите пароль, чтобы открыть их на этом устройстве.',
-      unlockLeadSafe: 'Ваши данные зашифрованы. Введите пароль сейфа, чтобы открыть их на этом устройстве. Ещё не задавали? Откройте Finman там, где начинали, и нажмите «Защитить данные», или введите ключ восстановления.',
+      unlockLeadSafe: 'Ваши данные зашифрованы. Введите пароль сейфа, чтобы открыть их на этом устройстве.',
+      neverSet: 'Не задавали пароль сейфа?',
+      neverLead: 'Тогда записи открываются только на телефоне или компьютере, где вы начинали. Чтобы открыть их здесь:',
+      never1: 'На том устройстве откройте app.finman.money и войдите так же.',
+      never2: 'Настройки → Шифрование → «Открыть на других устройствах», задайте пароль сейфа.',
+      never3: 'Вернитесь сюда и введите этот пароль.',
+      openOther: 'Открыть на других устройствах', openOtherLead: 'Сейчас записи открываются только в этом браузере. Задайте пароль сейфа или ключ доступа, чтобы открыть их на телефоне или другом компьютере.',
+      openOtherDone: 'Готово. На другом устройстве войдите так же и введите этот пароль сейфа.',
       pkUse: "Войти по ключу доступа", pkTitle: "Защитите данные", pkLead: "Сейчас ваши записи открываются только в этом браузере. Добавьте способ входа: тогда они откроются на других устройствах и сохранятся, если браузер очистят. Finman их по-прежнему не видит.", pkCreate: "Ключ доступа (Face ID, отпечаток или аккаунт Google)", pkOrPw: "Лучше задать пароль сейфа", pkFail: "Ключ доступа не открыл сейф. Попробуйте ещё раз или введите пароль сейфа либо ключ восстановления.", pkNo: "Это устройство не может хранить ключ доступа для Finman. Задайте пароль сейфа.", later: "Позже",
       pw: 'Пароль', vaultPw: 'Пароль сейфа', vaultPw2: 'Пароль сейфа ещё раз', unlock: 'Открыть', useRk: 'Открыть ключом восстановления', usePw: 'Открыть паролем',
       rk: 'Ключ восстановления', remember: 'Держать открытым на этом устройстве', wrongPw: 'Этот пароль не открывает сейф.', wrongRk: 'Этот ключ не открывает сейф.',
@@ -63,7 +77,14 @@
       rkLead: 'Цей ключ — єдиний шлях до даних, якщо ви забудете пароль. Відновити його ми не зможемо: ваш пароль і ключ до нас не потрапляють. Збережіть його в менеджері паролів або на папері.',
       rkCopy: 'Скопіювати', rkDownload: 'Завантажити файлом', rkSaved: 'Я зберіг ключ відновлення', rkContinue: 'Продовжити', rkCopied: 'Скопійовано',
       unlockTitle: 'Відкрийте свої дані', unlockLead: 'Ваші дані зашифровані. Введіть пароль, щоб відкрити їх на цьому пристрої.',
-      unlockLeadSafe: 'Ваші дані зашифровані. Введіть пароль сейфа, щоб відкрити їх на цьому пристрої. Ще не задавали? Відкрийте Finman там, де починали, і натисніть «Захистити дані», або введіть ключ відновлення.',
+      unlockLeadSafe: 'Ваші дані зашифровані. Введіть пароль сейфа, щоб відкрити їх на цьому пристрої.',
+      neverSet: 'Не задавали пароль сейфа?',
+      neverLead: 'Тоді записи відкриваються лише на телефоні чи комп’ютері, де ви починали. Щоб відкрити їх тут:',
+      never1: 'На тому пристрої відкрийте app.finman.money і увійдіть так само.',
+      never2: 'Налаштування → Шифрування → «Відкрити на інших пристроях», задайте пароль сейфа.',
+      never3: 'Поверніться сюди й введіть цей пароль.',
+      openOther: 'Відкрити на інших пристроях', openOtherLead: 'Зараз записи відкриваються лише в цьому браузері. Задайте пароль сейфа або ключ доступу, щоб відкрити їх на телефоні чи іншому комп’ютері.',
+      openOtherDone: 'Готово. На іншому пристрої увійдіть так само і введіть цей пароль сейфа.',
       pkUse: "Увійти ключем доступу", pkTitle: "Захистіть дані", pkLead: "Зараз ваші записи відкриваються лише в цьому браузері. Додайте спосіб входу: тоді вони відкриються на інших пристроях і збережуться, якщо браузер очистять. Finman їх і далі не бачить.", pkCreate: "Ключ доступу (Face ID, відбиток або акаунт Google)", pkOrPw: "Краще задати пароль сейфа", pkFail: "Ключ доступу не відкрив сейф. Спробуйте ще раз або введіть пароль сейфа чи ключ відновлення.", pkNo: "Цей пристрій не може зберігати ключ доступу для Finman. Задайте пароль сейфа.", later: "Пізніше",
       pw: 'Пароль', vaultPw: 'Пароль сейфа', vaultPw2: 'Пароль сейфа ще раз', unlock: 'Відкрити', useRk: 'Відкрити ключем відновлення', usePw: 'Відкрити паролем',
       rk: 'Ключ відновлення', remember: 'Тримати відкритим на цьому пристрої', wrongPw: 'Цей пароль не відкриває сейф.', wrongRk: 'Цей ключ не відкриває сейф.',
@@ -308,9 +329,17 @@
       const isSet = mode === 'set-safe';
       const label = mode === 'unlock-safe' || isSet ? t('vaultPw') : t('pw');
       const canRk = mode === 'unlock-pw' || mode === 'unlock-safe';
-      if (isSet || mode === 'mig-pw') journal('vault_prompt_shown', { mode });
+      journal('vault_prompt_shown', { mode });
+      // Weekly 14.12: a Google user who started on an iPhone signed in on a computer, got
+      // «Enter your vault password» for a password never set, tried Google three more times
+      // and opened a second account. The way out is spelled out step by step.
+      const never = mode === 'unlock-safe' ? `
+        <details class="fmv-never"><summary>${esc(t('neverSet'))}</summary>
+          <p>${esc(t('neverLead'))}</p>
+          <ol><li>${esc(t('never1'))}</li><li>${esc(t('never2'))}</li><li>${esc(t('never3'))}</li></ol>
+        </details>` : '';
       const host = overlay(`
-        <h2>${esc(title)}</h2><p>${esc(lead)}</p>
+        <h2>${esc(title)}</h2><p>${esc(lead)}</p>${never}
         <form class="fmv-form" novalidate>
           <div class="fmv-pw">
             <label class="form-label" for="fmv-secret">${esc(label)}</label>
@@ -328,6 +357,8 @@
           ${canRk ? `<button type="button" class="btn btn-link fmv-toggle">${esc(t('useRk'))}</button>` : ''}
           <button type="button" class="btn btn-link fmv-signout">${esc(t('signOut'))}</button>
         </form>`);
+      const nv = host.querySelector('.fmv-never');
+      if (nv) nv.addEventListener('toggle', () => { if (nv.open) journal('vault_never_set_opened', {}); }, { once: true });
       const form = host.querySelector('form');
       const err = host.querySelector('.fmv-err');
       let useRk = false;
@@ -405,6 +436,21 @@
     return C.kekFromMaster(master);
   }
 
+  // Unwrap with the wraps this screen loaded; if that fails and the server has newer ones, try
+  // those. The vault password and a new recovery key may have been set on the first device while
+  // this unlock screen was open: the «Never set one?» steps send people there (weekly 14.12).
+  async function unwrapFresh(field, kek, aad) {
+    const uid = st.user.id;
+    try {
+      return await C.unwrap(await kek(), st.meta[field], C.wrapAad(uid, aad));
+    } catch (e) {
+      const fresh = await apiJson('/api/vault/meta').catch(() => null);
+      if (!fresh || !fresh[field] || fresh[field] === st.meta[field]) throw e;
+      st.meta = fresh;
+      return C.unwrap(await kek(), fresh[field], C.wrapAad(uid, aad));
+    }
+  }
+
   async function obtainVaultKey() {
     const m = st.meta;
     const uid = st.user.id;
@@ -433,10 +479,11 @@
           if (!secret) throw new Error('no passkey secret');
           vk = await C.unwrap(await kekFromSecret(secret), m.wrapped_pw, C.wrapAad(uid, 'pw'));
         } else if (ans.recovery != null) {
-          vk = await C.unwrap(await C.kekFromRecovery(C.parseRecoveryKey(ans.recovery)), m.wrapped_rc, C.wrapAad(uid, 'rc'));
+          const rkKek = await C.kekFromRecovery(C.parseRecoveryKey(ans.recovery));
+          vk = await unwrapFresh('wrapped_rc', () => rkKek, 'rc');
           if (!m.hasPassword) await resetSafePassword(vk);
         } else {
-          vk = await C.unwrap(await kekFromSecret(ans.secret), m.wrapped_pw, C.wrapAad(uid, 'pw'));
+          vk = await unwrapFresh('wrapped_pw', () => kekFromSecret(ans.secret), 'pw');
         }
         if (ans.remember) await rememberDevice(uid, vk);
         return vk;
@@ -652,6 +699,27 @@
     p.recovery = false;
     await idbSet('protect:' + uid, p);
     journal('vault_protected', {});
+    return true;
+  }
+
+  // Settings → Encryption: while the records open only in this browser, say so and offer
+  // «Open on other devices» (= protect()). The unlock screen on a new device points here.
+  async function protectSlot(el) {
+    if (!el) return false;
+    const p = await protectionPending().catch(() => null);
+    if (!p || !p.password) { el.hidden = true; return false; }
+    el.hidden = false;
+    el.innerHTML = `<p class="fmv-other-lead">${esc(t('openOtherLead'))}</p>
+      <button type="button" class="btn btn-primary" id="vault-open-other"><i class="fas fa-laptop-house" aria-hidden="true"></i> ${esc(t('openOther'))}</button>`;
+    el.querySelector('#vault-open-other').onclick = async () => {
+      let ok = false;
+      try { ok = await protect(); } catch (e) { if (typeof showNotification === 'function') showNotification(e.message, 'error'); }
+      if (ok) {
+        if (typeof showNotification === 'function') showNotification(t('openOtherDone'), 'success');
+        await protectSlot(el);
+        ['vault-lock', 'vault-new-rk'].forEach((id) => { const b = document.getElementById(id); if (b) b.hidden = false; });
+      }
+    };
     return true;
   }
 
@@ -967,7 +1035,13 @@
     clearTimeout(st.syncTimer);
     if (st.engine && (st.engine.dirty || st.pending.length)) { try { await syncNow(); } catch (_) { /* ignore */ } }
     st.logoutToken = null;
-    if (uid) { await idbDel('dk:' + uid); await idbDel('blob:' + uid); }
+    // A Google/Apple vault that never got a vault password or passkey (quiet start) opens only
+    // with this device key: deleting it on sign-out locked the records away for good (16 of 21
+    // Google vaults on 14.12). It stays until «Open on other devices»; the cached copy goes, and
+    // the records need a sign-in to the same account again to load.
+    let keepKey = false;
+    if (uid) { try { const p = await idbGet('protect:' + uid); keepKey = !!(p && p.password); } catch (_) { keepKey = false; } }
+    if (uid) { if (!keepKey) await idbDel('dk:' + uid); await idbDel('blob:' + uid); }
     if (st.engine) { try { st.engine.close(); } catch (_) { /* ignore */ } }
     st.engine = null; st.vaultKey = null; st.user = null; st.meta = null; st.pending = []; st.loginCtx = null;
     st.mode = 'unknown'; st.waiting = false;
@@ -1040,7 +1114,7 @@
 
   window.FMVault = {
     prepareLogin, prepareRegister, passwordFields, ensureReady, onLogout, syncNow, newRecoveryKey, status,
-    protectionPending, protect,
+    protectionPending, protect, protectSlot,
     afterPasswordChange(wrapped) { if (st.meta && wrapped) st.meta.wrapped_pw = wrapped; },
     lock: async () => { await onLogout(); location.reload(); },
     journal,

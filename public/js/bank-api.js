@@ -287,6 +287,16 @@ function bankIsAgentFile(file) {
   return /^(application\/pdf|image\/(jpeg|png|webp))$/i.test(file.type || '');
 }
 
+// «at 22:38» today, «tomorrow at 9:05» — the moment a rolling daily cap frees up, in local time.
+function bankRetryWhen(iso, now = new Date()) {
+  const t = new Date(iso);
+  if (!Number.isFinite(t.getTime())) return '';
+  if (t <= now) return 'now';
+  const time = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const sameDay = t.toDateString() === now.toDateString();
+  return sameDay ? `at ${time}` : `tomorrow at ${time}`;
+}
+
 async function bankStatementCall(url, options = {}) {
   const response = await fetchWithAuth(url, options);
   const data = await response.json().catch(() => ({}));
@@ -294,6 +304,7 @@ async function bankStatementCall(url, options = {}) {
     const err = new Error(data.message || 'The statement could not be read; nothing was written');
     err.code = data.code || null;
     err.status = response.status;
+    err.retryAt = data.retry_at || null;
     throw err;
   }
   return data;
@@ -701,7 +712,10 @@ function bankStatusLabel(row) {
   return ['new', 'New'];
 }
 
-async function showImportWizard({ bank = null, presetId = null, file = null } = {}) {
+// preview: true — a CSV that First run could not read opens straight on «Preview & mapping»
+// with the same file (weekly 14.12: two people of 16 got «no dated amounts» and left; the
+// old button opened an empty wizard and asked for the file again).
+async function showImportWizard({ bank = null, presetId = null, file = null, preview = false } = {}) {
   if (typeof fetchAccounts === 'function' && bankAccountsList().length === 0) await fetchAccounts();
   const presetsData = appState.importPresets || (await fetchImportPresets());
   const presets = presetsData.presets || [];
@@ -859,9 +873,11 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
       </label>`;
     const mp = p.mapping || {};
     const desc = Array.isArray(mp.description) ? mp.description : [];
+    const nothing = isCsv && !p.rows.some((r) => !r.error && !r.skipped);
     const mappingPanel = isCsv
       ? `
-      <details class="bank-mapping" ${p.mappingSource === 'auto' && !p.preset ? 'open' : ''}>
+      ${nothing ? '<div class="bank-alert bank-alert-warning" id="biw-map-help">We could not tell which column holds the date and which holds the amount. Pick them below, then press «Re-read with this mapping». Your bank may split money out and money in into two columns.</div>' : ''}
+      <details class="bank-mapping" ${(p.mappingSource === 'auto' && !p.preset) || nothing ? 'open' : ''}>
         <summary>Column mapping <span class="form-hint">(${bankEsc(p.mappingSource)}${p.delimiter === '\t' ? ', tab-separated' : p.delimiter === ';' ? ', semicolon-separated' : ''})</span></summary>
         <div class="bank-map-grid">
           ${mappingSelect('date', mp.date)}
@@ -1082,9 +1098,14 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
   };
 
   // Errors from the agent; the ones that need an AI key point at the Your AI page.
+  // The daily cap of the encrypted path (retry_at set) says when the next read frees up, in the
+  // person's own time; «Your AI» does not lift that cap, so it is not offered there (weekly 14.12).
   const errorHtml = (err) => {
-    const needsAi = err.code === 'STATEMENT_NO_AI' || err.code === 'STATEMENT_DAILY_LIMIT';
+    const when = err.code === 'STATEMENT_DAILY_LIMIT' && err.retryAt ? bankRetryWhen(err.retryAt) : '';
+    const needsAi = !when && (err.code === 'STATEMENT_NO_AI' || err.code === 'STATEMENT_DAILY_LIMIT');
     return `<div class="bank-alert bank-alert-error" role="alert">${bankEsc(err.message || 'The statement could not be read; nothing was written')}${
+      when ? ` The next statement can be read ${bankEsc(when)}.` : ''
+    }${
       needsAi ? ` <a href="/my-ai" class="bank-link" data-biw-go="my-ai">Open Your AI</a>` : ''
     }</div>`;
   };
@@ -1608,4 +1629,8 @@ async function showImportWizard({ bank = null, presetId = null, file = null } = 
   renderStep1();
   // Vault users first see where the file goes (step 1 hint) and press Read statement themselves.
   if (state.file && bankIsAgentFile(state.file) && !bankVaultMode()) runStatement();
+  else if (state.file && preview && !bankIsAgentFile(state.file)) {
+    await runPreview(document.getElementById('biw-next'));
+    if (state.preview) toTop();
+  }
 }

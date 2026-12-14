@@ -82,6 +82,8 @@ const ME_EVENTS = new Set([
   'example_report_viewed',
   // «Ask Finman» helper (04.12): opened on which page, and what answered (money / help / own AI / not found).
   'helper_opened', 'helper_asked',
+  // weekly 14.12: second-device help on the unlock screen and «Open on other devices» done
+  'vault_never_set_opened', 'vault_protected',
 ]);
 const ME_PROPS = new Set(['code', 'ext', 'page', 'source', 'mode', 'bank', 'rows', 'local', 'kind', 'step', 'sinceStart', 'emailVerified', 'demo', 'done', 'total', 'current', 'from']);
 // Once per user, event and page per day: page views and summaries are

@@ -137,7 +137,9 @@ function parseCsv(text, delimiter) {
 // --------------------------------------------------------------------------
 
 const MONTHS = {
-  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12,
+  // Spanish (Mexico, Spain: «13/dic/2026», «05-ENE-2026»); the rest share the English three letters.
+  ene: 1, abr: 4, ago: 8, dic: 12
 };
 
 function pad2(n) {
@@ -200,7 +202,7 @@ function parseDate(input, order = 'auto') {
     const mon = MONTHS[m[1].slice(0, 3).toLowerCase()];
     return mon ? validYmd(+m[3], mon, +m[2]) : null;
   }
-  if ((m = s.match(/^(\d{1,2})[\s-]([A-Za-z]{3,9})\.?[\s-,]+(\d{4})$/))) {
+  if ((m = s.match(/^(\d{1,2})[\s/-]([A-Za-z]{3,9})\.?[\s/,-]+(\d{4})$/))) {
     const mon = MONTHS[m[2].slice(0, 3).toLowerCase()];
     return mon ? validYmd(+m[3], mon, +m[1]) : null;
   }
@@ -670,18 +672,26 @@ function resolveMapping(mapping, headers, columnCount) {
   return resolved;
 }
 
+// Spanish and French words (weekly 14.12): people from Mexico and Spain came this week, and a
+// Mexican bank CSV («Fecha, Concepto, Cargo, Abono, Saldo») gave 41 rows and not one amount.
 const HEADER_HINTS = {
-  date: ['transaction date', 'posted date', 'post date', 'date posted', 'completed date', 'trans date', 'booking date', 'value date', 'date', 'дата', 'datum'],
-  description: ['description', 'details', 'memo', 'narrative', 'particulars', 'payee', 'merchant', 'name', 'reference', 'деталі', 'описание', 'опис', 'назначение', 'призначення'],
-  amount: ['amount', 'сумма', 'сума', 'betrag', 'montant', 'value'],
-  debit: ['debit', 'withdrawal', 'money out', 'paid out', 'outflow', 'расход', 'витрат', 'списання', 'списание'],
-  credit: ['credit', 'deposit', 'money in', 'paid in', 'inflow', 'приход', 'надходж', 'зарахування', 'зачисление'],
-  balance: ['balance', 'running balance', 'баланс', 'залишок', 'остаток'],
-  category: ['category', 'категор'],
-  currency: ['currency', 'валюта', 'ccy'],
+  date: ['transaction date', 'posted date', 'post date', 'date posted', 'completed date', 'trans date', 'booking date', 'value date', "date de l'opération", 'date', 'дата', 'datum', 'fecha'],
+  description: ['description', 'details', 'memo', 'narrative', 'particulars', 'payee', 'merchant', 'name', 'reference', 'деталі', 'описание', 'опис', 'назначение', 'призначення', 'concepto', 'descripción', 'descripcion', 'detalle', 'libellé', 'libelle'],
+  amount: ['amount', 'сумма', 'сума', 'betrag', 'montant', 'value', 'importe', 'monto'],
+  debit: ['debit', 'withdrawal', 'money out', 'paid out', 'outflow', 'расход', 'витрат', 'списання', 'списание', 'cargo', 'retiro', 'débito', 'debito', 'débit'],
+  credit: ['credit', 'deposit', 'money in', 'paid in', 'inflow', 'приход', 'надходж', 'зарахування', 'зачисление', 'abono', 'depósito', 'deposito', 'crédito', 'credito', 'crédit'],
+  balance: ['balance', 'running balance', 'баланс', 'залишок', 'остаток', 'saldo', 'solde'],
+  category: ['category', 'категор', 'categoría', 'categoria', 'catégorie'],
+  currency: ['currency', 'валюта', 'ccy', 'moneda', 'divisa', 'devise'],
   externalId: ['transaction id', 'reference number', 'ref', 'id'],
   mcc: ['mcc']
 };
+
+// Spanish, French, German, Ukrainian and Russian bank exports write the day first.
+const DAY_FIRST_WORDS = /^(fecha|concepto|importe|cargo|abono|saldo|libell|solde|montant|débit|crédit|datum|betrag|buchung|дата|сум|залишок|остаток)/;
+function dayFirstHeader(headers) {
+  return (headers || []).some((h) => DAY_FIRST_WORDS.test(norm(h)));
+}
 
 // Generic mapping from headers and content.
 function autoMapping(headers, dataRows, hasHeader) {
@@ -1017,7 +1027,8 @@ function previewCsv(text, options = {}) {
   }
 
   let dateOrder = options.dateOrder || (preset && preset.dateOrder) || null;
-  if (!dateOrder && idx.date != null) dateOrder = inferDateOrder(dataRows.map((r) => r[idx.date])) || 'MDY';
+  // Undecidable from the values (every day ≤ 12): a header in a day-first language decides (14.12).
+  if (!dateOrder && idx.date != null) dateOrder = inferDateOrder(dataRows.map((r) => r[idx.date])) || (dayFirstHeader(headers) ? 'DMY' : 'MDY');
 
   const moneyCols = [idx.amount, idx.amountAlt, idx.debit, idx.credit, idx.fee, idx.balance].filter((i) => i != null);
   const decimalComma = inferDecimalComma(dataRows.flatMap((r) => moneyCols.map((i) => r[i])));

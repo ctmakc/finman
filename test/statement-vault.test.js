@@ -82,6 +82,13 @@ describe('POST /api/statements/read (server, consent)', () => {
     const r = await readReq(true);
     expect(r.status).toBe(429);
     expect(r.body.code).toBe('STATEMENT_DAILY_LIMIT');
+    // weekly 14.12: when the next read frees up (24 h after the oldest in the window), no «Your AI»
+    const first = await db.get("SELECT MIN(created_at) AS t FROM analytics_events WHERE user_id = ? AND event = 'statement_read'", [ann.id]);
+    const freed = Date.parse(first.t.replace(' ', 'T') + 'Z') + 864e5;
+    const at = Date.parse(r.body.retry_at);
+    expect(at).toBeGreaterThanOrEqual(freed);
+    expect(at - freed).toBeLessThanOrEqual(120e3);
+    expect(r.body.message).toMatch(/CSV and OFX/);
     spy.mockRestore();
   });
 });

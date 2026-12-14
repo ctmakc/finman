@@ -42,7 +42,7 @@ function fail(res, e) {
   const status = e.status && e.status >= 400 && e.status < 600 ? e.status : 500;
   if (status >= 500 && !e.code) logger.error(`[statements] ${e && e.message}`);
   const message = status >= 500 && !e.code ? 'The statement could not be read; nothing was written' : e.message;
-  return res.status(status).json({ error: true, code: e.code || 'STATEMENT_ERROR', message });
+  return res.status(status).json({ error: true, code: e.code || 'STATEMENT_ERROR', message, ...(e.retryAt ? { retry_at: e.retryAt } : {}) });
 }
 
 router.get('/', authenticate, async (req, res) => {

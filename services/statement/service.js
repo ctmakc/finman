@@ -18,7 +18,9 @@ const proof = require('./proof');
 const { plan30 } = require('./plan');
 
 const { StatementError } = agent;
-const PLATFORM_DAILY = () => parseInt(process.env.STATEMENT_PLATFORM_DAILY, 10) || 15;
+// 15 a day stopped the most active new person of the week after a year of monthly statements
+// in 45 minutes (#122, 08.12: 15 read, 12 imported, then two refusals; he never came back).
+const PLATFORM_DAILY = () => parseInt(process.env.STATEMENT_PLATFORM_DAILY, 10) || 40;
 const OK = new Set(['proven']);
 
 const parse = (s, d) => { try { return JSON.parse(s); } catch (_) { return d; } };
@@ -48,6 +50,12 @@ async function aiFor(userId) {
   return { source: 'platform' };
 }
 
+// SQLite «YYYY-MM-DD HH:MM:SS» (UTC) of the oldest read in the window → ISO time it leaves the window.
+function retryAt(first) {
+  const t = Date.parse(String(first || '').replace(' ', 'T') + 'Z');
+  return Number.isFinite(t) ? new Date(t + 864e5 + 60e3).toISOString() : null;
+}
+
 // ---------------------------------------------------------------- Finman Vault
 // An encrypted user's data never sits on the server, so the task cannot be stored here.
 // With the person's explicit consent for this one file, the server reads it with the
@@ -59,11 +67,15 @@ async function readForVault(userId, { buffer, mime, fileName }) {
     throw new StatementError('STATEMENT_NO_AI', 'Reading PDF and photo statements is not available right now. CSV, OFX and QFX files import without AI.', 503);
   }
   const used = await get(
-    "SELECT COUNT(*) AS n FROM analytics_events WHERE user_id = ? AND event = 'statement_read' AND created_at >= datetime('now', '-1 day')",
+    "SELECT COUNT(*) AS n, MIN(created_at) AS first FROM analytics_events WHERE user_id = ? AND event = 'statement_read' AND created_at >= datetime('now', '-1 day')",
     [userId]
   );
   if (used && used.n >= PLATFORM_DAILY()) {
-    throw new StatementError('STATEMENT_DAILY_LIMIT', `Finman AI reads ${PLATFORM_DAILY()} statements a day per person. Try again tomorrow.`, 429);
+    // The window rolls: the next read frees up 24 h after the oldest one in it. The browser
+    // shows that moment in the person's own time (retry_at), instead of a vague «tomorrow».
+    const err = new StatementError('STATEMENT_DAILY_LIMIT', `Finman AI has read ${PLATFORM_DAILY()} statements for you in the last 24 hours, the most it reads in a day. CSV and OFX files from your bank import without this limit.`, 429);
+    err.retryAt = retryAt(used.first);
+    throw err;
   }
   const r = await agent.read({ buffer, mime, fileName, ai: { source: 'platform' } });
   return {
