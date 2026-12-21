@@ -235,7 +235,7 @@
           '<div class="fr-import">' +
             (isPhone() ? '<p class="fr-note fr-note-phone"><i class="fas fa-mobile-screen" aria-hidden="true"></i> <span>On a phone? Save the PDF statement from your bank app and choose it below: Finman AI reads it and checks the balance to the cent.</span></p>' : '') +
             '<label class="fr-drop" id="fr-drop" for="fr-file">' +
-              '<input type="file" id="fr-file" class="fr-file" accept=".csv,.ofx,.qfx,.qbo,.txt,text/csv,.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp">' +
+              '<input type="file" id="fr-file" class="fr-file" accept=".csv,.ofx,.qfx,.qbo,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp">' +
               '<span class="fr-drop-mark" aria-hidden="true"><i class="fas fa-file-arrow-up"></i></span>' +
               '<span class="fr-drop-title">Import a bank statement</span>' +
               '<span class="fr-drop-sub">Drop a CSV, OFX or QFX file, or a PDF / photo of your statement, or <u>choose a file</u></span>' +

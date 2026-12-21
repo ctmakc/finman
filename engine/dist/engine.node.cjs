@@ -8015,7 +8015,7 @@ var require_bank_api = __commonJS({
     var FILE_KIND_MESSAGES = {
       FILE_PDF: "This is a PDF statement. Finman reads the transaction file your bank offers next to it: CSV, OFX or QFX. In online banking look for Download transactions.",
       FILE_IMAGE: "This is a photo or a screenshot. For a statement, download a CSV, OFX or QFX file from online banking. To add one purchase from a receipt photo, use Receipts.",
-      FILE_SPREADSHEET: "This is an Excel or Numbers file. Save it as CSV (File, then Save as or Export, then CSV) and drop it here again.",
+      FILE_SPREADSHEET: "Finman reads Excel .xlsx and CSV files, but not this spreadsheet (old .xls, Numbers or OpenDocument). Save it as CSV or .xlsx (File, then Save as or Export) and drop it here again.",
       FILE_TYPE: "Finman reads CSV, OFX, QFX and QBO files. In online banking look for Download transactions and pick one of these formats."
     };
     function fileKindCode(ext, buf) {
@@ -23491,6 +23491,8 @@ var require_service2 = __commonJS({
     var { StatementError } = agent;
     var PLATFORM_DAILY = () => parseInt(proc.env.STATEMENT_PLATFORM_DAILY, 10) || 40;
     var OK = /* @__PURE__ */ new Set(["proven"]);
+    var UNCHECKED_OK = /* @__PURE__ */ new Set(["gap", "needs_opening", "needs_closing", "unclear"]);
+    var readable = (r) => !!r.date && Number.isInteger(r.cents) && !r.unclear;
     var parse = (s, d) => {
       try {
         return JSON.parse(s);
@@ -23723,6 +23725,7 @@ var require_service2 = __commonJS({
       }
       const badDates = rows.filter((r) => !r.date).length;
       const dup = rows.filter((r) => r.duplicate).length;
+      const readableNew = rows.filter((r) => readable(r) && !r.duplicate).length;
       const currencyMismatch = !!(account && t.currency && account.currency && account.currency !== t.currency);
       return {
         id: t.id,
@@ -23742,12 +23745,13 @@ var require_service2 = __commonJS({
         proof: p,
         attempts: parse(t.attempts_json, []),
         rows,
-        counts: { rows: rows.length, duplicates: dup, new: rows.length - dup, bad_dates: badDates },
+        counts: { rows: rows.length, duplicates: dup, new: rows.length - dup, bad_dates: badDates, readable_new: readableNew },
         usage: { ai: t.ai_source, provider: t.ai_provider, model: t.ai_model, calls: t.model_calls, tokens_in: t.tokens_in, tokens_out: t.tokens_out, ms: t.ms },
         plan: OK.has(t.status) ? plan30(rows, { closing_cents: t.closing_cents, period_start: t.period_start, period_end: t.period_end, statement_type: t.statement_type, currency: t.currency }) : null,
         account: account ? { id: account.id, name: account.name, currency: account.currency } : null,
         currency_mismatch: currencyMismatch,
         can_import: OK.has(t.status) && !t.committed_at && badDates === 0,
+        can_import_unchecked: UNCHECKED_OK.has(t.status) && !t.committed_at && readableNew > 0,
         committed: t.committed_at ? { at: t.committed_at, account_id: t.account_id, inserted: t.inserted, skipped: t.skipped } : null,
         created_at: t.created_at
       };
@@ -23811,10 +23815,11 @@ var require_service2 = __commonJS({
       );
       return t.id;
     }
-    async function commit(userId, id, { accountId, categories, allowCurrencyMismatch } = {}) {
+    async function commit(userId, id, { accountId, categories, allowCurrencyMismatch, unchecked } = {}) {
       const t = await taskFor(userId, id);
       if (t.committed_at) throw new StatementError("STATEMENT_DONE", "This statement is already imported", 409);
-      if (!OK.has(t.status)) {
+      const loose = unchecked === true && !OK.has(t.status) && UNCHECKED_OK.has(t.status);
+      if (!OK.has(t.status) && !loose) {
         const p = parse(t.proof_json, {});
         throw new StatementError("STATEMENT_NOT_PROVEN", `Not imported: the balance check did not pass. ${p.line || ""}`.trim(), 409);
       }
@@ -23824,7 +23829,9 @@ var require_service2 = __commonJS({
       if (t.currency && account.currency && t.currency !== account.currency && !allowCurrencyMismatch) {
         throw new StatementError("STATEMENT_CURRENCY", `The statement is in ${t.currency} and the account "${account.name}" is in ${account.currency}. Choose a ${t.currency} account.`, 409);
       }
-      const rows = rowsOf(t);
+      const all = rowsOf(t);
+      const rows = loose ? all.filter(readable) : all;
+      if (loose && !rows.length) throw new StatementError("STATEMENT_NO_ROWS", "No row has both a date and a readable amount; nothing is written", 409);
       if (rows.some((r) => !r.date)) throw new StatementError("STATEMENT_BAD_DATES", "Some rows have no readable date; nothing is written", 409);
       const cats = categories && typeof categories === "object" ? categories : {};
       const { prepared, errors } = importCommit.prepareRows(rows.map((r) => ({
@@ -23845,7 +23852,7 @@ var require_service2 = __commonJS({
       }
       await run("UPDATE statement_tasks SET inserted = ?, skipped = ? WHERE id = ?", [out.inserted, out.skipped, t.id]);
       const refreshed = await Account.findById(account.id, userId);
-      return { id: t.id, account_id: account.id, account: account.name, inserted: out.inserted, skipped: out.skipped, balance_delta: out.delta, new_balance: refreshed ? refreshed.balance : null };
+      return { id: t.id, account_id: account.id, account: account.name, inserted: out.inserted, skipped: out.skipped, balance_delta: out.delta, new_balance: refreshed ? refreshed.balance : null, unchecked: loose, unreadable: all.length - rows.length };
     }
     async function remove(userId, id) {
       const t = await taskFor(userId, id);
@@ -28281,7 +28288,10 @@ var require_track = __commonJS({
       "helper_asked",
       // weekly 14.12: second-device help on the unlock screen and «Open on other devices» done
       "vault_never_set_opened",
-      "vault_protected"
+      "vault_protected",
+      // weekly 21.12: a statement that did not prove imported on purpose; an Excel file read in the browser
+      "statement_import_unchecked",
+      "spreadsheet_converted"
     ]);
     var ME_PROPS = /* @__PURE__ */ new Set(["code", "ext", "page", "source", "mode", "bank", "rows", "local", "kind", "step", "sinceStart", "emailVerified", "demo", "done", "total", "current", "from"]);
     var DAILY = /* @__PURE__ */ new Set(["report_viewed", "example_report_viewed", "summary_viewed", "onboarding_firstrun_shown", "onboarding_steps_shown"]);
@@ -29948,7 +29958,7 @@ var require_statements = __commonJS({
     router.post("/:id/commit", authenticate, async (req, res) => {
       try {
         const b = req.body || {};
-        res.json({ success: true, ...await svc.commit(req.user.id, req.params.id, { accountId: b.accountId, categories: b.categories, allowCurrencyMismatch: b.allowCurrencyMismatch === true }) });
+        res.json({ success: true, ...await svc.commit(req.user.id, req.params.id, { accountId: b.accountId, categories: b.categories, allowCurrencyMismatch: b.allowCurrencyMismatch === true, unchecked: b.unchecked === true }) });
       } catch (e) {
         fail(res, e);
       }

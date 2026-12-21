@@ -4,7 +4,8 @@
 //   GET    /api/statements              recent tasks
 //   GET    /api/statements/:id          task view (?accountId= marks rows the account already holds)
 //   POST   /api/statements/:id/balances { opening_balance?, closing_balance? } typed by the person -> proved again, no AI
-//   POST   /api/statements/:id/commit   { accountId, categories? } -> only when the proof holds
+//   POST   /api/statements/:id/commit   { accountId, categories?, unchecked? } -> when the proof holds,
+//                                        or unchecked: true for the readable rows of a reading that did not prove
 //   DELETE /api/statements/:id
 //   POST   /api/statements/read         Finman Vault, server side, consent=1 required: multipart file ->
 //                                       the reading itself (rows, proof). Nothing is stored on the server.
@@ -102,7 +103,7 @@ router.post('/:id/balances', authenticate, async (req, res) => {
 router.post('/:id/commit', authenticate, async (req, res) => {
   try {
     const b = req.body || {};
-    res.json({ success: true, ...(await svc.commit(req.user.id, req.params.id, { accountId: b.accountId, categories: b.categories, allowCurrencyMismatch: b.allowCurrencyMismatch === true })) });
+    res.json({ success: true, ...(await svc.commit(req.user.id, req.params.id, { accountId: b.accountId, categories: b.categories, allowCurrencyMismatch: b.allowCurrencyMismatch === true, unchecked: b.unchecked === true })) });
   } catch (e) { fail(res, e); }
 });
 

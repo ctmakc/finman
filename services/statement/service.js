@@ -22,6 +22,12 @@ const { StatementError } = agent;
 // in 45 minutes (#122, 08.12: 15 read, 12 imported, then two refusals; he never came back).
 const PLATFORM_DAILY = () => parseInt(process.env.STATEMENT_PLATFORM_DAILY, 10) || 40;
 const OK = new Set(['proven']);
+// weekly 21.12: a reading that did not prove was a dead end — 15 such readings from 7 people
+// since 20.11 (gap 10, no opening balance 4, unclear 1) and none of them was imported. The person
+// may now import the readable rows on purpose («without the check»); nothing changes for the
+// assistant or MCP, which import only proven statements.
+const UNCHECKED_OK = new Set(['gap', 'needs_opening', 'needs_closing', 'unclear']);
+const readable = (r) => !!r.date && Number.isInteger(r.cents) && !r.unclear;
 
 const parse = (s, d) => { try { return JSON.parse(s); } catch (_) { return d; } };
 
@@ -210,6 +216,7 @@ async function view(userId, id, { accountId } = {}) {
   }
   const badDates = rows.filter((r) => !r.date).length;
   const dup = rows.filter((r) => r.duplicate).length;
+  const readableNew = rows.filter((r) => readable(r) && !r.duplicate).length;
   const currencyMismatch = !!(account && t.currency && account.currency && account.currency !== t.currency);
   return {
     id: t.id,
@@ -229,12 +236,13 @@ async function view(userId, id, { accountId } = {}) {
     proof: p,
     attempts: parse(t.attempts_json, []),
     rows,
-    counts: { rows: rows.length, duplicates: dup, new: rows.length - dup, bad_dates: badDates },
+    counts: { rows: rows.length, duplicates: dup, new: rows.length - dup, bad_dates: badDates, readable_new: readableNew },
     usage: { ai: t.ai_source, provider: t.ai_provider, model: t.ai_model, calls: t.model_calls, tokens_in: t.tokens_in, tokens_out: t.tokens_out, ms: t.ms },
     plan: OK.has(t.status) ? plan30(rows, { closing_cents: t.closing_cents, period_start: t.period_start, period_end: t.period_end, statement_type: t.statement_type, currency: t.currency }) : null,
     account: account ? { id: account.id, name: account.name, currency: account.currency } : null,
     currency_mismatch: currencyMismatch,
     can_import: OK.has(t.status) && !t.committed_at && badDates === 0,
+    can_import_unchecked: UNCHECKED_OK.has(t.status) && !t.committed_at && readableNew > 0,
     committed: t.committed_at ? { at: t.committed_at, account_id: t.account_id, inserted: t.inserted, skipped: t.skipped } : null,
     created_at: t.created_at,
   };
@@ -294,10 +302,13 @@ async function setBalances(userId, id, { opening_balance: o, closing_balance: c 
 }
 
 // Import the proven rows into one account. categories: { [rowIndex]: 'Groceries' } (optional edits).
-async function commit(userId, id, { accountId, categories, allowCurrencyMismatch } = {}) {
+// unchecked: true — the person chose to import a reading that did not prove; only rows with a
+// date and a readable amount are written, the rest are counted in `unreadable`.
+async function commit(userId, id, { accountId, categories, allowCurrencyMismatch, unchecked } = {}) {
   const t = await taskFor(userId, id);
   if (t.committed_at) throw new StatementError('STATEMENT_DONE', 'This statement is already imported', 409);
-  if (!OK.has(t.status)) {
+  const loose = unchecked === true && !OK.has(t.status) && UNCHECKED_OK.has(t.status);
+  if (!OK.has(t.status) && !loose) {
     const p = parse(t.proof_json, {});
     throw new StatementError('STATEMENT_NOT_PROVEN', `Not imported: the balance check did not pass. ${p.line || ''}`.trim(), 409);
   }
@@ -307,7 +318,9 @@ async function commit(userId, id, { accountId, categories, allowCurrencyMismatch
   if (t.currency && account.currency && t.currency !== account.currency && !allowCurrencyMismatch) {
     throw new StatementError('STATEMENT_CURRENCY', `The statement is in ${t.currency} and the account "${account.name}" is in ${account.currency}. Choose a ${t.currency} account.`, 409);
   }
-  const rows = rowsOf(t);
+  const all = rowsOf(t);
+  const rows = loose ? all.filter(readable) : all;
+  if (loose && !rows.length) throw new StatementError('STATEMENT_NO_ROWS', 'No row has both a date and a readable amount; nothing is written', 409);
   if (rows.some((r) => !r.date)) throw new StatementError('STATEMENT_BAD_DATES', 'Some rows have no readable date; nothing is written', 409);
   const cats = categories && typeof categories === 'object' ? categories : {};
   const { prepared, errors } = importCommit.prepareRows(rows.map((r) => ({
@@ -327,7 +340,7 @@ async function commit(userId, id, { accountId, categories, allowCurrencyMismatch
   }
   await run('UPDATE statement_tasks SET inserted = ?, skipped = ? WHERE id = ?', [out.inserted, out.skipped, t.id]);
   const refreshed = await Account.findById(account.id, userId);
-  return { id: t.id, account_id: account.id, account: account.name, inserted: out.inserted, skipped: out.skipped, balance_delta: out.delta, new_balance: refreshed ? refreshed.balance : null };
+  return { id: t.id, account_id: account.id, account: account.name, inserted: out.inserted, skipped: out.skipped, balance_delta: out.delta, new_balance: refreshed ? refreshed.balance : null, unchecked: loose, unreadable: all.length - rows.length };
 }
 
 async function remove(userId, id) {

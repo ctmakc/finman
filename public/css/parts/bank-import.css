@@ -55,6 +55,12 @@
 /* token form */
 .bank-token-form .bank-instructions { color: var(--fm-ink-2); line-height: 1.55; margin: 0 0 var(--space-3); }
 .bank-token-form .form-actions, .bank-modal .form-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
+/* weekly 21.12: «Import another file» + «See where the money went» did not fit at 390 and the
+   first button was cut off at the left edge; when the row is too narrow the buttons wrap,
+   the main one on top. */
+.bank-modal .form-actions { flex-wrap: wrap-reverse; }
+.bank-modal .form-actions .btn { flex: 0 1 auto; }
+@media (max-width: 480px) { .bank-modal .form-actions .btn { flex: 1 1 auto; } }
 .bank-modal .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 
 /* wizard */
@@ -210,6 +216,10 @@
 .bank-agent-foot .bank-alert { margin: 0; }
 .bank-agent-reason { margin: 0; font-size: 0.88rem; color: var(--fm-ink-2); }
 .bank-agent-reason i { color: var(--fm-ink-3); margin-right: 4px; }
+.bank-agent-reason.is-unchecked { padding: 10px 12px; border-radius: 10px; background: var(--fm-warning-tint); color: var(--fm-ink); line-height: 1.45; }
+.bank-agent-reason.is-unchecked i { color: var(--fm-warning); }
+.bank-done-unchecked { margin: 8px auto 0; max-width: 46ch; padding: 8px 12px; border-radius: 10px; background: var(--fm-warning-tint); color: var(--fm-ink); font-size: 0.88rem; }
+.bank-done-unchecked i { color: var(--fm-warning); margin-right: 4px; }
 .bank-agent-usage { margin: var(--space-2) 0 0; font-size: 0.75rem; color: var(--fm-ink-3); font-variant-numeric: tabular-nums; }
 .bank-agent-foot + .bank-agent-usage + .form-actions, .bank-agent-foot + .form-actions { margin-top: var(--space-3); }
 

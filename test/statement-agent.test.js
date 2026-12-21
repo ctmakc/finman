@@ -196,6 +196,41 @@ describe('Statement Agent: read, prove, import', () => {
     expect(c.status).toBe(409);
     expect(c.body.code).toBe('STATEMENT_NOT_PROVEN');
     expect((await dbAll(ctx.db, 'SELECT id FROM transactions WHERE account_id = ?', [accId])).length).toBe(before);
+    // weekly 21.12: the person may import the readable rows on purpose, once, said plainly.
+    // Rows 1, 3 and 4 are already in Chequing (the proven import above): nothing new there.
+    expect(r.body.can_import_unchecked).toBe(false);
+    const side = (await dbRun(ctx.db, "INSERT INTO accounts (user_id, name, account_type, balance, currency) VALUES (?, 'Side', 'checking', 0, 'CAD')", [ann.id])).id;
+    const fresh = await ctx.request.get(`/api/statements/${r.body.id}?accountId=${side}`).set(auth(ann.token));
+    expect(fresh.body.can_import_unchecked).toBe(true);
+    expect(fresh.body.counts.readable_new).toBe(3);
+    const u = await ctx.request.post(`/api/statements/${r.body.id}/commit`).set(auth(ann.token)).send({ accountId: side, unchecked: true });
+    expect(u.status).toBe(200);
+    expect(u.body).toMatchObject({ inserted: 3, unchecked: true, unreadable: 0 });
+    expect((await dbAll(ctx.db, 'SELECT id FROM transactions WHERE account_id = ?', [side])).length).toBe(3);
+    const twice = await ctx.request.post(`/api/statements/${r.body.id}/commit`).set(auth(ann.token)).send({ accountId: side, unchecked: true });
+    expect(twice.body.code).toBe('STATEMENT_DONE');
+    const v = await ctx.request.get(`/api/statements/${r.body.id}`).set(auth(ann.token));
+    expect(v.body.can_import_unchecked).toBe(false);
+  });
+
+  test('no opening balance and an unreadable amount: «without the check» writes only the readable rows', async () => {
+    const rd = reading({ opening_balance: null, rows: ROWS.map(([date, description, amount], i) => (i === 1
+      ? { date, description, amount: null, balance: null, page: 1, unclear: true }
+      : { date, description, amount, balance: null, page: 1, unclear: false })) });
+    script = [answer(rd), answer(rd), answer(rd)];
+    const r = await upload(await makePdf({ opening: null }));
+    expect(['needs_opening', 'unclear']).toContain(r.body.status);
+    expect(r.body.can_import).toBe(false);
+    const side = (await dbRun(ctx.db, "INSERT INTO accounts (user_id, name, account_type, balance, currency) VALUES (?, 'Side 2', 'checking', 0, 'CAD')", [ann.id])).id;
+    const fresh = await ctx.request.get(`/api/statements/${r.body.id}?accountId=${side}`).set(auth(ann.token));
+    expect(fresh.body).toMatchObject({ can_import_unchecked: true, counts: { readable_new: 3 } });
+    // Without the flag nothing changes for the assistant, MCP or an old page.
+    expect((await ctx.request.post(`/api/statements/${r.body.id}/commit`).set(auth(ann.token)).send({ accountId: side })).body.code).toBe('STATEMENT_NOT_PROVEN');
+    const u = await ctx.request.post(`/api/statements/${r.body.id}/commit`).set(auth(ann.token)).send({ accountId: side, unchecked: true });
+    expect(u.status).toBe(200);
+    expect(u.body).toMatchObject({ inserted: 3, unchecked: true, unreadable: 1 });
+    const rows = await dbAll(ctx.db, 'SELECT description, amount FROM transactions WHERE account_id = ? ORDER BY date', [side]);
+    expect(rows.map((x) => x.description)).toEqual(['GROCERY MART #12', 'PAYROLL DEPOSIT', 'NETFLIX.COM']);
   });
 
   test('an amount that is not printed on the page is caught (grounding)', async () => {

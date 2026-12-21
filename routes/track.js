@@ -84,6 +84,8 @@ const ME_EVENTS = new Set([
   'helper_opened', 'helper_asked',
   // weekly 14.12: second-device help on the unlock screen and «Open on other devices» done
   'vault_never_set_opened', 'vault_protected',
+  // weekly 21.12: a statement that did not prove imported on purpose; an Excel file read in the browser
+  'statement_import_unchecked', 'spreadsheet_converted',
 ]);
 const ME_PROPS = new Set(['code', 'ext', 'page', 'source', 'mode', 'bank', 'rows', 'local', 'kind', 'step', 'sinceStart', 'emailVerified', 'demo', 'done', 'total', 'current', 'from']);
 // Once per user, event and page per day: page views and summaries are

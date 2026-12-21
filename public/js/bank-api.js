@@ -230,6 +230,8 @@ async function bankCreateImportAccount(preview) {
 }
 
 async function previewStatementFile(file, options = {}) {
+  // Excel .xlsx becomes a CSV right here, in the browser (public/js/xlsx-csv.js, weekly 21.12).
+  if (window.FMSheet && window.FMSheet.isXlsx(file)) file = await window.FMSheet.prepareImportFile(file);
   const form = new FormData();
   form.append('file', file, file.name);
   if (options.accountId) form.append('accountId', String(options.accountId));
@@ -277,7 +279,7 @@ async function commitStatementImport(accountId, rows, options = {}) {
 //   POST /api/statements/:id/commit       -> { inserted, skipped, balance_delta, new_balance }
 
 const BANK_AGENT_ACCEPT = '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp';
-const BANK_FILE_ACCEPT = `.csv,.txt,.tsv,.ofx,.qfx,.qbo,text/csv,application/x-ofx,${BANK_AGENT_ACCEPT}`;
+const BANK_FILE_ACCEPT = `.csv,.txt,.tsv,.ofx,.qfx,.qbo,.xlsx,text/csv,application/x-ofx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,${BANK_AGENT_ACCEPT}`;
 const BANK_CATEGORIES = ['Groceries', 'Food & Dining', 'Transport', 'Fuel', 'Health', 'Shopping', 'Entertainment', 'Utilities', 'Phone & Internet', 'Housing', 'Bank Fees', 'Subscriptions', 'Salary', 'Investments', 'Refund', 'Transfer', 'Cash', 'Travel', 'Education', 'Taxes & Government', 'Other'];
 
 // PDF and photos go to the Statement Agent; CSV / OFX / QFX keep the column-mapping path.
@@ -1358,12 +1360,19 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
     const mismatch = target !== '__new' && !!t.currency_mismatch;
     const n = c.new != null ? c.new : rows.length;
     let reason = '';
+    // weekly 21.12: a reading that does not prove may still be imported on purpose — the
+    // readable rows only, said plainly. Before, none of 15 such readings was ever imported.
+    const unchecked = !t.committed && t.status !== 'proven' && !!t.can_import_unchecked;
+    const nU = c.readable_new || 0;
+    const typeIt = t.status === 'needs_opening' || t.status === 'needs_closing';
     if (t.committed) reason = 'This statement is already imported.';
+    else if (unchecked) reason = `The balance check did not pass, so Finman cannot vouch for these rows. ${typeIt ? 'Type the balance above to finish the check, or import' : 'You can still import'} the ${nU} readable row${nU === 1 ? '' : 's'} and compare ${nU === 1 ? 'it' : 'them'} with your bank later.`;
     else if (t.status !== 'proven') reason = 'Nothing is written until the balance proves.';
     else if (!t.can_import) reason = 'Some rows have no readable date; nothing is written.';
     else if (n === 0 && !mismatch) reason = 'Every row is already in this account.';
     // A currency mismatch is explained by the warning above the button.
-    const canImport = !reason && !mismatch;
+    const canImport = (!reason || unchecked) && !mismatch;
+    const importLabel = unchecked ? `Import ${nU} row${nU === 1 ? '' : 's'} without the check` : `Import ${n} row${n === 1 ? '' : 's'}`;
     const u = t.usage || {};
     const usageBits = [
       u.ai === 'platform' ? 'Shared AI' : u.ai === 'user' ? 'Your AI' : '',
@@ -1406,12 +1415,12 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
           </select>
         </div>
         ${mismatch ? `<div class="bank-alert bank-alert-warning">The statement is in ${bankEsc(cur)} but ${bankEsc(account ? account.name : 'this account')} is in ${bankEsc(account ? account.currency : '')}. Choose a ${bankEsc(cur)} account or a new one.</div>` : ''}
-        ${reason ? `<p class="bank-agent-reason"><i class="fas fa-lock" aria-hidden="true"></i> ${bankEsc(reason)}</p>` : ''}
+        ${reason ? `<p class="bank-agent-reason${unchecked ? ' is-unchecked' : ''}"><i class="fas ${unchecked ? 'fa-triangle-exclamation' : 'fa-lock'}" aria-hidden="true"></i> ${bankEsc(reason)}</p>` : ''}
       </div>
       ${usageBits.length ? `<p class="bank-agent-usage">${bankEsc(usageBits.join(' · '))}</p>` : ''}
       <div class="form-actions">
         <button type="button" class="btn btn-outline" id="biw-back">Back</button>
-        <button type="button" class="btn btn-primary" id="biw-commit" ${canImport ? '' : 'disabled'}>${canImport ? `Import ${n} row${n === 1 ? '' : 's'}` : 'Import'}</button>
+        <button type="button" class="btn ${unchecked && typeIt ? 'btn-outline' : 'btn-primary'}" id="biw-commit" ${canImport ? '' : 'disabled'}>${canImport ? importLabel : 'Import'}</button>
       </div>`;
 
     layout(true, !!opts.keepScroll);
@@ -1507,7 +1516,13 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
         if (accountId === '__new') {
           // A new account starts at the statement's opening balance, so after the
           // import it holds the printed closing balance (a card owes: negative).
-          const opening = Number.isInteger(t.opening_cents) ? t.opening_cents / 100 : 0;
+          // No opening printed (an unchecked import): work back from the printed closing.
+          let opening = Number.isInteger(t.opening_cents) ? t.opening_cents / 100 : 0;
+          if (unchecked && !Number.isInteger(t.opening_cents) && Number.isInteger(t.closing_cents)) {
+            const sign = t.statement_type === 'card' ? -1 : 1;
+            const sum = (t.rows || []).filter((r) => r.date && Number.isInteger(r.cents) && !r.unclear).reduce((a, r) => a + r.cents, 0);
+            opening = (t.closing_cents - sign * sum) / 100;
+          }
           const res = await fetchWithAuth('/api/accounts', {
             method: 'POST',
             body: JSON.stringify({
@@ -1526,8 +1541,11 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
         }
         const result = await bankStatementCall(`/api/statements/${encodeURIComponent(t.id)}/commit`, {
           method: 'POST',
-          body: JSON.stringify({ accountId, categories: state.categories })
+          body: JSON.stringify(unchecked ? { accountId, categories: state.categories, unchecked: true } : { accountId, categories: state.categories })
         });
+        if (unchecked) {
+          try { if (window.FMTrack && typeof window.FMTrack.act === 'function') window.FMTrack.act('statement_import_unchecked', { mode: t.status, rows: result.inserted }); } catch (_) {}
+        }
         if (typeof fetchAccounts === 'function') await fetchAccounts();
         accounts = bankImportTargets();
         renderStatementDone(result, accountName || result.account || '');
@@ -1540,7 +1558,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
           return renderStatement();
         }
         btn.disabled = false;
-        btn.textContent = `Import ${n} row${n === 1 ? '' : 's'}`;
+        btn.textContent = importLabel;
       }
     });
   };
@@ -1577,6 +1595,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
         <div class="bank-done-icon"><i class="fas fa-check-circle"></i></div>
         <h3>${result.inserted} transaction${result.inserted === 1 ? '' : 's'} imported</h3>
         <p>into <strong>${bankEsc(accountName)}</strong>${result.skipped ? ` · ${result.skipped} already there, skipped` : ''}</p>
+        ${result.unchecked ? `<p class="bank-done-unchecked"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i> Imported without the balance check${result.unreadable ? `; ${result.unreadable} unreadable row${result.unreadable === 1 ? ' was' : 's were'} left out` : ''}. Compare the account balance with your bank.</p>` : ''}
         ${result.balance_delta ? `<p>Balance adjusted by <strong>${bankMoney(result.balance_delta, cur)}</strong>${result.new_balance != null ? ` → ${bankMoney(result.new_balance, cur).replace(/^[+−]/, '')}` : ''}</p>` : ''}
       </div>
       ${planHtml}

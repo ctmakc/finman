@@ -58,7 +58,7 @@ const upload = multer({
 const FILE_KIND_MESSAGES = {
   FILE_PDF: 'This is a PDF statement. Finman reads the transaction file your bank offers next to it: CSV, OFX or QFX. In online banking look for Download transactions.',
   FILE_IMAGE: 'This is a photo or a screenshot. For a statement, download a CSV, OFX or QFX file from online banking. To add one purchase from a receipt photo, use Receipts.',
-  FILE_SPREADSHEET: 'This is an Excel or Numbers file. Save it as CSV (File, then Save as or Export, then CSV) and drop it here again.',
+  FILE_SPREADSHEET: 'Finman reads Excel .xlsx and CSV files, but not this spreadsheet (old .xls, Numbers or OpenDocument). Save it as CSV or .xlsx (File, then Save as or Export) and drop it here again.',
   FILE_TYPE: 'Finman reads CSV, OFX, QFX and QBO files. In online banking look for Download transactions and pick one of these formats.'
 };
 
