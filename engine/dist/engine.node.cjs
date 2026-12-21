@@ -28291,7 +28291,9 @@ var require_track = __commonJS({
       "vault_protected",
       // weekly 21.12: a statement that did not prove imported on purpose; an Excel file read in the browser
       "statement_import_unchecked",
-      "spreadsheet_converted"
+      "spreadsheet_converted",
+      // weekly 21.12: the AI chat answered with an error (code only) — the encrypted engine's errors never reach the server
+      "ai_chat_failed"
     ]);
     var ME_PROPS = /* @__PURE__ */ new Set(["code", "ext", "page", "source", "mode", "bank", "rows", "local", "kind", "step", "sinceStart", "emailVerified", "demo", "done", "total", "current", "from"]);
     var DAILY = /* @__PURE__ */ new Set(["report_viewed", "example_report_viewed", "summary_viewed", "onboarding_firstrun_shown", "onboarding_steps_shown"]);

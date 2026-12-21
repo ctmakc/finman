@@ -969,3 +969,6 @@
   font: 600 0.92rem var(--fm-font-ui, inherit); cursor: pointer; text-align: left;
 }
 .ai-starter-chip:hover { filter: brightness(0.97); }
+
+/* weekly 21.12: «Connect your AI» inside the chat error (encrypted vault without an own key) */
+.ai-msg-error .ai-msg-connect { margin-top: 12px; }

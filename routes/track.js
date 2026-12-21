@@ -86,6 +86,8 @@ const ME_EVENTS = new Set([
   'vault_never_set_opened', 'vault_protected',
   // weekly 21.12: a statement that did not prove imported on purpose; an Excel file read in the browser
   'statement_import_unchecked', 'spreadsheet_converted',
+  // weekly 21.12: the AI chat answered with an error (code only) — the encrypted engine's errors never reach the server
+  'ai_chat_failed',
 ]);
 const ME_PROPS = new Set(['code', 'ext', 'page', 'source', 'mode', 'bank', 'rows', 'local', 'kind', 'step', 'sinceStart', 'emailVerified', 'demo', 'done', 'total', 'current', 'from']);
 // Once per user, event and page per day: page views and summaries are

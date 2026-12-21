@@ -213,6 +213,22 @@ const AiCfoModule = {
       } else {
         this.appendMessage('error', err.message);
       }
+      // weekly 21.12: «Connect your own AI key (Settings → Your AI)» was plain text, and a
+      // person with an encrypted vault clicked on it (Clarity, 17.12: a dead click on
+      // .ai-msg-error). The error now carries the way there, and the journal sees it.
+      const needKey = err && (err.code === 'AI_KEY_REQUIRED' || err.code === 'AI_NOT_CONFIGURED');
+      if (needKey && textEl) {
+        const go = document.createElement('button');
+        go.type = 'button';
+        go.className = 'btn btn-primary btn-sm ai-msg-connect';
+        go.textContent = t('ai.err.connect');
+        go.addEventListener('click', () => { if (typeof navigateTo === 'function') navigateTo('my-ai'); else window.location.href = '/my-ai'; });
+        textEl.appendChild(document.createElement('br'));
+        textEl.appendChild(go);
+      }
+      try {
+        if (window.FMTrack && typeof window.FMTrack.act === 'function') window.FMTrack.act('ai_chat_failed', { code: String((err && err.code) || 'ERROR').slice(0, 40) });
+      } catch (_) { /* analytics never breaks the chat */ }
     } finally {
       this.setLoading(false);
     }
