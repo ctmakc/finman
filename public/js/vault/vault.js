@@ -40,7 +40,8 @@
       failed: 'Encryption did not finish. Your data is safe and unchanged — we will try again next time you open Finman.',
       failedNew: 'Finman could not finish setting up your encrypted storage: our server did not answer as expected. Your account exists and nothing has been lost. Try again now, or sign out and come back a little later.', tryAgain: 'Try again',
       signOut: 'Sign out', newPwTitle: 'Set a new vault password',
-      syncFail: 'Could not save the encrypted copy. Finman will retry.',
+      syncFail: 'Your latest changes have not reached our server yet. They are saved, encrypted, on this device, and Finman keeps trying. Your other devices will not show them until then.',
+      syncNow: 'Try now', syncDone: 'All changes are saved.', leftUnsaved: 'You are signed out. Your latest changes did not reach our server: they stay encrypted on this device and will be sent when you sign in here again.',
       working: 'Working…',
     },
     ru: {
@@ -68,7 +69,8 @@
       failed: 'Шифрование не завершилось. Данные целы и не изменились — попробуем снова при следующем входе.',
       failedNew: 'Не удалось создать ваше зашифрованное хранилище: сервер не ответил как нужно. Аккаунт создан, ничего не потеряно. Попробуйте ещё раз или выйдите и вернитесь чуть позже.', tryAgain: 'Попробовать ещё раз',
       signOut: 'Выйти', newPwTitle: 'Новый пароль сейфа',
-      syncFail: 'Не удалось сохранить зашифрованную копию. Finman повторит попытку.',
+      syncFail: 'Последние изменения ещё не дошли до нашего сервера. Они сохранены в зашифрованном виде на этом устройстве, Finman повторяет отправку. На других устройствах их пока не видно.',
+      syncNow: 'Отправить сейчас', syncDone: 'Все изменения сохранены.', leftUnsaved: 'Вы вышли. Последние изменения не дошли до нашего сервера: они остались зашифрованными на этом устройстве и отправятся, когда вы снова войдёте здесь.',
       working: 'Секунду…',
     },
     uk: {
@@ -96,7 +98,8 @@
       failed: 'Шифрування не завершилося. Дані цілі й не змінилися — спробуємо знову під час наступного входу.',
       failedNew: 'Не вдалося створити ваше зашифроване сховище: сервер не відповів як слід. Акаунт створено, нічого не втрачено. Спробуйте ще раз або вийдіть і поверніться трохи пізніше.', tryAgain: 'Спробувати ще раз',
       signOut: 'Вийти', newPwTitle: 'Новий пароль сейфа',
-      syncFail: 'Не вдалося зберегти зашифровану копію. Finman спробує ще раз.',
+      syncFail: 'Останні зміни ще не дійшли до нашого сервера. Вони збережені в зашифрованому вигляді на цьому пристрої, Finman повторює надсилання. На інших пристроях їх поки не видно.',
+      syncNow: 'Надіслати зараз', syncDone: 'Усі зміни збережено.', leftUnsaved: 'Ви вийшли. Останні зміни не дійшли до нашого сервера: вони залишилися зашифрованими на цьому пристрої й надішлються, коли ви знову ввійдете тут.',
       working: 'Секунду…',
     },
   };
@@ -871,6 +874,34 @@
     st.syncTimer = setTimeout(() => { syncNow().catch(() => {}); }, 1200);
   }
 
+  // The server did not take the save: say so, keep trying (5 s, 10 s … once a minute at most).
+  function saveFailed() {
+    if (!st.engine) return;
+    st.engine.dirty = true;
+    st.saveFails = (st.saveFails || 0) + 1;
+    clearTimeout(st.syncTimer);
+    st.syncTimer = setTimeout(() => { syncNow().catch(() => {}); }, Math.min(60000, 5000 * st.saveFails));
+    if (st.saveFails > 1) showUnsaved();
+  }
+  function saveWorked() {
+    st.saveFails = 0;
+    const bar = document.getElementById('fmv-unsaved');
+    if (!bar) return;
+    bar.remove();
+    if (typeof window.showNotification === 'function') window.showNotification(t('syncDone'), 'success');
+  }
+  function showUnsaved() {
+    const main = document.getElementById('main-content');
+    if (!main || !main.parentNode || document.getElementById('fmv-unsaved')) return;
+    const bar = document.createElement('div');
+    bar.id = 'fmv-unsaved'; bar.className = 'container'; bar.setAttribute('role', 'status');
+    bar.innerHTML = `<div class="fmv-unsaved"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><p>${esc(t('syncFail'))}</p><button type="button" class="btn btn-outline btn-sm">${esc(t('syncNow'))}</button></div>`;
+    const b = bar.querySelector('button');
+    b.onclick = async () => { b.disabled = true; try { await syncNow(); } catch (_) { /* the bar stays */ } b.disabled = false; };
+    main.parentNode.insertBefore(bar, main);
+  }
+  window.addEventListener('online', () => { if (st.engine && st.saveFails) scheduleSync(); });
+
   async function syncNow() {
     if (st.mode !== 'vault' || !st.engine) return;
     if (st.syncing) { await st.syncing; if (!st.engine.dirty && !st.pending.length) return; }
@@ -892,24 +923,30 @@
           } else {
             await saveLocalBlob(blob, false);
           }
+          saveWorked();
           return;
         } catch (e) {
           st.inflight = null;
           if (e.code !== 'VERSION_CONFLICT') {
-            st.engine.dirty = true;
-            setTimeout(scheduleSync, 5000 * (attempt + 1));
+            saveFailed();
             return;
           }
           // Другое устройство сохранило раньше: берём его версию и повторяем свои запросы.
-          const meta = await apiJson('/api/vault/meta');
-          st.meta.version = meta.version;
-          const r = await api('/api/vault/blob');
-          const remote = new Uint8Array(await r.arrayBuffer());
-          st.version = Number(r.headers.get('X-Vault-Version')) || meta.version;
-          await openEngine(await C.decryptVault(st.vaultKey, remote, st.user.id));
+          // The version moves only together with the data: otherwise a failed download here would let
+          // the next save overwrite what the other device wrote.
+          try {
+            const meta = await apiJson('/api/vault/meta');
+            const r = await api('/api/vault/blob');
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const remote = new Uint8Array(await r.arrayBuffer());
+            await openEngine(await C.decryptVault(st.vaultKey, remote, st.user.id));
+            st.version = Number(r.headers.get('X-Vault-Version')) || meta.version;
+            st.meta.version = st.version;
+          } catch (_) { saveFailed(); return; }
           for (const op of st.pending) { try { await st.engine.handle(op); } catch (_) { /* skip op */ } }
         }
       }
+      saveFailed(); // four conflicts in a row
     })().finally(() => { st.syncing = null; });
     return st.syncing;
   }
@@ -1045,21 +1082,30 @@
   }
 
   // app.js logout() removes the token right after calling this: keep it for the last save.
-  async function onLogout() {
+  function onLogout() {
+    st.leaving = leave().finally(() => { st.leaving = null; });
+    return st.leaving;
+  }
+  async function leave() {
+    st.loginCtx = null;
     const uid = st.user && st.user.id;
     st.logoutToken = token();
     clearTimeout(st.syncTimer);
     if (st.engine && (st.engine.dirty || st.pending.length)) { try { await syncNow(); } catch (_) { /* ignore */ } }
     st.logoutToken = null;
+    // Not on the server: the encrypted copy on this device is the only one. Keep it for the next sign-in.
+    const unsaved = !!(st.engine && (st.engine.dirty || st.pending.length));
+    clearTimeout(st.syncTimer);
     // A Google/Apple vault that never got a vault password or passkey (quiet start) opens only
     // with this device key: deleting it on sign-out locked the records away for good (16 of 21
     // Google vaults on 14.12). It stays until «Open on other devices»; the cached copy goes, and
     // the records need a sign-in to the same account again to load.
     let keepKey = false;
     if (uid) { try { const p = await idbGet('protect:' + uid); keepKey = !!(p && p.password); } catch (_) { keepKey = false; } }
-    if (uid) { if (!keepKey) await idbDel('dk:' + uid); await idbDel('blob:' + uid); }
+    if (uid) { if (!keepKey) await idbDel('dk:' + uid); if (!unsaved) await idbDel('blob:' + uid); }
+    if (unsaved && typeof window.showNotification === 'function') window.showNotification(t('leftUnsaved'), 'warning');
     if (st.engine) { try { st.engine.close(); } catch (_) { /* ignore */ } }
-    st.engine = null; st.vaultKey = null; st.user = null; st.meta = null; st.pending = []; st.loginCtx = null;
+    st.engine = null; st.vaultKey = null; st.user = null; st.meta = null; st.pending = []; st.saveFails = 0;
     st.mode = 'unknown'; st.waiting = false;
     newReady();
   }
@@ -1069,6 +1115,7 @@
     if (!C || !window.crypto || !window.crypto.subtle || !window.indexedDB) {
       st.mode = 'legacy'; st.readyResolve(); return true;
     }
+    if (st.leaving) { try { await st.leaving; } catch (_) { /* ignore */ } } // the last session is still saving
     if (st.mode === 'vault' && st.user && user && st.user.id === user.id) return true;
     st.user = user; st.waiting = true;
     try {

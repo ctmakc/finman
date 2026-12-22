@@ -647,7 +647,12 @@ function navigateTo(page, options = {}) {
     window.history.pushState({}, '', url);
   }
 
+  // Every opened page gets its own container. A slow answer for the page the person has already left
+  // (Plans, 22.12) then draws into the old, detached one and never over the page on screen.
+  const previous = document.getElementById('main-content');
+  if (previous && typeof previous.replaceWith === 'function') previous.replaceWith(previous.cloneNode(false));
   const mainContent = mountHtml(LOADING_HTML);
+  const left = () => mainContent !== document.getElementById('main-content');
   closeDrawer();
   setMoreMenu(false);
   if (!mainContent) return;
@@ -666,7 +671,7 @@ function navigateTo(page, options = {}) {
   try {
     const result = PAGE_RENDERERS[page]();
     if (result && typeof result.catch === 'function') {
-      result.catch((error) => reportPageError(page, error));
+      result.catch((error) => { if (!left()) reportPageError(page, error); });
     }
   } catch (error) {
     reportPageError(page, error);
