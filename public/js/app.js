@@ -1201,7 +1201,7 @@ async function handleLogin(e) {
     appState.isAuthenticated = true;
     appState.user = data.user;
 
-    initApp();
+    await initApp(); // the form stays busy until the app is open: a second press started a second sign-in
   } catch (error) {
     console.error('Sign-in error:', error);
     errorElement.textContent = error && error.status ? authErrorText(null, error.status, 'login') : t('auth.err.loginNetwork');
@@ -1224,6 +1224,11 @@ async function handleRegister(e) {
 
   if (password.length < 8) {
     errorElement.textContent = t('auth.err.password');
+    document.getElementById('register-password').focus();
+    return;
+  }
+  if (window.FMCrypto && window.FMCrypto.commonPassword(password)) {
+    errorElement.textContent = t('auth.err.common');
     document.getElementById('register-password').focus();
     return;
   }
@@ -1268,7 +1273,9 @@ async function handleRegister(e) {
     appState.user = data.user;
     done = true;
 
-    initApp();
+    // Awaited: the button came back to life a second later, and a second press replaced the key salt
+    // in the middle of making the vault (22.12).
+    await initApp();
   } catch (error) {
     console.error('Registration error:', error);
     errorElement.textContent = t('auth.err.registerNetwork');

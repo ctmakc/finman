@@ -387,6 +387,7 @@
         const v = host.querySelector('#fmv-secret').value;
         if (isSet) {
           if (v.length < 8) { err.textContent = t('setShort'); err.hidden = false; return; }
+          if (C.commonPassword(v)) { err.textContent = window.t ? window.t('auth.err.common') : t('setShort'); err.hidden = false; return; }
           if (v !== host.querySelector('#fmv-secret2').value) { err.textContent = t('setMismatch'); err.hidden = false; return; }
         }
         if (!v) return;
@@ -547,6 +548,7 @@
     let params = (st.loginCtx && st.loginCtx.params) || (m.kdf === 'fm1' ? m.params : C.DEFAULT_PARAMS);
     let currentPassword = raw || null;
     let quiet = false;
+    if (m.kdf === 'fm1' && salt !== m.salt) { master = null; salt = m.salt; params = m.params; } // the key of another attempt
     // New accounts have nothing readable to move: no «Encrypting your data» screen for them.
     const visible = Number(m.legacyRows) > 0;
     const progress = (a, d) => { if (visible) showMigration(a, d); };
@@ -1104,7 +1106,9 @@
       await new Promise((r) => { document.getElementById('fmv-retry').onclick = r; });
       closeOverlay();
       if (st.meta && st.meta.state === 'active') { location.reload(); return false; }
-      // Сейфа ещё нет — работаем по-старому до следующего входа, данные не тронуты.
+      // Nothing readable on the server yet: never start writing it there. Try again instead.
+      if (st.meta && (st.meta.kdf === 'fm1' || !st.meta.legacyRows)) return ensureReady(user);
+      // An account from before the encryption: works as it did until the next sign-in, data untouched.
       st.mode = 'legacy'; st.waiting = false; st.readyResolve();
       return true;
     }

@@ -87,6 +87,7 @@ function bankAccountsList() {
 
 function bankRefreshCurrentPage() {
   const page = appState.currentPage;
+  if (appState.filters) appState.filters.page = 1; // new rows are on the first page
   if (page === 'bank-connections' && typeof renderBankConnectionsPage === 'function') renderBankConnectionsPage();
   else if (page === 'transactions' && typeof renderTransactionsPage === 'function') renderTransactionsPage();
   else if (page === 'accounts' && typeof renderAccountsPage === 'function') renderAccountsPage();

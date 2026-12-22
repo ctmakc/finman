@@ -277,6 +277,7 @@
     'auth.err.loginFailed': "Sign-in failed (HTTP {status}). Please try again.",
     'auth.err.loginNetwork': "Could not sign in. Please check your connection and try again.",
     'auth.err.email': "Enter your email address, for example name@example.com",
+    'auth.err.common': "This password is among the first ones people guess, and it locks your data. Choose another",
     'auth.err.password': "The password needs at least 8 characters: it also locks your encrypted data",
     'auth.err.emailTaken': "An account with this email already exists. Sign in instead.",
     'auth.err.registerFailed': "Could not create the account (HTTP {status}). Please try again.",

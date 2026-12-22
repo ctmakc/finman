@@ -59,3 +59,9 @@ describe('Finman Vault crypto', () => {
     await expect(C.deriveMaster('x', C.newSalt(), { alg: 'argon2id', m: 8, t: 1, p: 1, len: 32 })).rejects.toThrow(/weak/);
   });
 });
+
+test('passwords everybody tries first are refused, ordinary ones are not', () => {
+  const { commonPassword } = require('../public/js/vault/crypto');
+  for (const p of ['password', 'Password', 'aaaaaaaa', '12345678', '87654321', '12121212', 'qwerty123', 'abcdefgh']) expect([p, commonPassword(p)]).toEqual([p, true]);
+  for (const p of ['correct horse', 'Pw-17979-x9', 'mypassword7', '19840617', 'kotik-na-okne']) expect([p, commonPassword(p)]).toEqual([p, false]);
+});
