@@ -38,6 +38,7 @@
       setShort: 'Use at least 8 characters.', setMismatch: 'The passwords do not match.', create: 'Encrypt my data',
       migPwLead: 'To encrypt your data we need your Finman password once more.',
       failed: 'Encryption did not finish. Your data is safe and unchanged — we will try again next time you open Finman.',
+      failedNew: 'Finman could not finish setting up your encrypted storage: our server did not answer as expected. Your account exists and nothing has been lost. Try again now, or sign out and come back a little later.', tryAgain: 'Try again',
       signOut: 'Sign out', newPwTitle: 'Set a new vault password',
       syncFail: 'Could not save the encrypted copy. Finman will retry.',
       working: 'Working…',
@@ -65,6 +66,7 @@
       setShort: 'Минимум 8 символов.', setMismatch: 'Пароли не совпадают.', create: 'Зашифровать данные',
       migPwLead: 'Чтобы зашифровать данные, введите пароль Finman ещё раз.',
       failed: 'Шифрование не завершилось. Данные целы и не изменились — попробуем снова при следующем входе.',
+      failedNew: 'Не удалось создать ваше зашифрованное хранилище: сервер не ответил как нужно. Аккаунт создан, ничего не потеряно. Попробуйте ещё раз или выйдите и вернитесь чуть позже.', tryAgain: 'Попробовать ещё раз',
       signOut: 'Выйти', newPwTitle: 'Новый пароль сейфа',
       syncFail: 'Не удалось сохранить зашифрованную копию. Finman повторит попытку.',
       working: 'Секунду…',
@@ -92,6 +94,7 @@
       setShort: 'Щонайменше 8 символів.', setMismatch: 'Паролі не збігаються.', create: 'Зашифрувати дані',
       migPwLead: 'Щоб зашифрувати дані, введіть пароль Finman ще раз.',
       failed: 'Шифрування не завершилося. Дані цілі й не змінилися — спробуємо знову під час наступного входу.',
+      failedNew: 'Не вдалося створити ваше зашифроване сховище: сервер не відповів як слід. Акаунт створено, нічого не втрачено. Спробуйте ще раз або вийдіть і поверніться трохи пізніше.', tryAgain: 'Спробувати ще раз',
       signOut: 'Вийти', newPwTitle: 'Новий пароль сейфа',
       syncFail: 'Не вдалося зберегти зашифровану копію. Finman спробує ще раз.',
       working: 'Секунду…',
@@ -1101,13 +1104,19 @@
       return true;
     } catch (e) {
       console.error('Vault:', e);
-      overlay(`<h2>${esc(t('migTitle'))}</h2><p>${esc(t('failed'))}</p><p class="fmv-small">${esc(e.message || '')}</p>
-        <button type="button" class="btn btn-primary fmv-wide" id="fmv-retry">${esc(t('rkContinue'))}</button>`);
-      await new Promise((r) => { document.getElementById('fmv-retry').onclick = r; });
+      // Nothing readable on the server yet: never start writing it there, only try again.
+      const fresh = st.meta && st.meta.state !== 'active' && (st.meta.kdf === 'fm1' || !st.meta.legacyRows);
+      overlay(`<h2>${esc(t('migTitle'))}</h2><p>${esc(t(fresh ? 'failedNew' : 'failed'))}</p>${fresh ? '' : `<p class="fmv-small">${esc(e.message || '')}</p>`}
+        <button type="button" class="btn btn-primary fmv-wide" id="fmv-retry">${esc(t(fresh ? 'tryAgain' : 'rkContinue'))}</button>
+        ${fresh ? `<button type="button" class="btn btn-outline fmv-wide" id="fmv-leave">${esc(t('signOut'))}</button>` : ''}`);
+      const leave = await new Promise((r) => {
+        document.getElementById('fmv-retry').onclick = () => r(false);
+        if (fresh) document.getElementById('fmv-leave').onclick = () => r(true);
+      });
+      if (leave) { signOutNow(); return false; }
       closeOverlay();
       if (st.meta && st.meta.state === 'active') { location.reload(); return false; }
-      // Nothing readable on the server yet: never start writing it there. Try again instead.
-      if (st.meta && (st.meta.kdf === 'fm1' || !st.meta.legacyRows)) return ensureReady(user);
+      if (fresh) return ensureReady(user);
       // An account from before the encryption: works as it did until the next sign-in, data untouched.
       st.mode = 'legacy'; st.waiting = false; st.readyResolve();
       return true;
