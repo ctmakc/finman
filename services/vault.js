@@ -73,10 +73,13 @@ async function presentTables() {
 async function legacyCounts(userId) {
   const out = {};
   for (const t of VAULT_TABLES) out[t.name] = 0;
-  for (const t of await presentTables()) {
-    const r = await get(`SELECT COUNT(*) AS n FROM ${t.name} WHERE ${t.where}`, paramsFor(t, userId));
-    out[t.name] = Number((r && r.n) || 0);
-  }
+  const present = await presentTables();
+  if (!present.length) return out;
+  // One statement for all 53 tables: one by one they took 0.2-0.4 s, and a sign-up asks three times.
+  const r = await get(
+    `SELECT ${present.map((t) => `(SELECT COUNT(*) FROM ${t.name} WHERE ${t.where}) AS ${t.name}`).join(', ')}`,
+    present.flatMap((t) => paramsFor(t, userId)));
+  for (const t of present) out[t.name] = Number(r[t.name] || 0);
   return out;
 }
 
@@ -105,7 +108,8 @@ function exportRow(table, row) {
 async function legacyExport(userId) {
   const tables = {};
   for (const t of VAULT_TABLES) tables[t.name] = [];
-  for (const t of await presentTables()) {
+  const counts = await legacyCounts(userId);
+  for (const t of VAULT_TABLES.filter((x) => counts[x.name])) {
     const rows = await query(`SELECT * FROM ${t.name} WHERE ${t.where}`, paramsFor(t, userId));
     tables[t.name] = rows.map((r) => exportRow(t.name, r));
   }

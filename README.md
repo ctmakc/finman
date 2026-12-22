@@ -106,7 +106,7 @@ chequing, CAD credit card, USD savings), about 190 transactions over the last
 six months (biweekly payroll, weekly groceries, rent, hydro, internet, phone,
 four subscriptions, two credit-card payments as transfers), two budgets, two
 goals, a car loan with five linked payments, a TFSA portfolio (XEQT, VFV, BTC),
-recurring payments, two rules and a two-member family (`demo-partner`). All
+recurring payments, two rules and a second person (`demo-partner`). All
 dates are relative to today (`lib/dates.js`), amounts come from a seeded PRNG,
 and everything is written through the model layer (`lib/demoSeed.js`), so
 balances equal opening balance + ledger and analytics exclude the opening rows.

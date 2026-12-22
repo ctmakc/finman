@@ -37,13 +37,48 @@
   async function load() {
     const s = await api('');
     if (!s.space) { Object.assign(S, { key: null, space: null, members: [], invites: [], docs: [], former: [] }); return false; }
-    S.key = await window.FMVault.unwrapFamilyKey(s.wrapped_key);
-    Object.assign(S, { space: s.space, me: s.me, members: s.members, invites: s.invites });
+    // The owner changed the key after somebody left: mine came sealed to my own key pair.
+    let key;
+    if (s.key_box) {
+      key = await C().openFamilyKey(await window.FMVault.unwrapFamilyKey(s.dh_key, 'family-dh'), s.key_box, C().boxAad(s.space.id, s.me, s.space.key_epoch));
+      await api('/key', 'PUT', { epoch: s.space.key_epoch, wrapped_key: await window.FMVault.wrapFamilyKey(key) });
+    } else key = await window.FMVault.unwrapFamilyKey(s.wrapped_key);
+    Object.assign(S, { key, space: s.space, me: s.me, members: s.members, invites: s.invites, dh: s.dh_key });
     await loadDocs();
+    try { await publishPair(); await newKeyIfDue(); } catch (e) { console.warn('family: key', e.message); }
     return true;
+  }
+  // My public key lies inside my encrypted document: the family sees it, the server does not.
+  async function publishPair() {
+    if (mine().sealed && !mine().doc) return;
+    if (!S.dh) {
+      const w = await window.FMVault.wrapFamilyKey(await C().newFamilyPair(), 'family-dh');
+      try { await api('/key', 'PUT', { dh_key: w }); S.dh = w; } catch (e) { if (e.code !== 'KEY_EXISTS') throw e; S.dh = (await api('')).dh_key; }
+    }
+    const pub = await C().familyPub(await window.FMVault.unwrapFamilyKey(S.dh, 'family-dh'));
+    await change((doc) => { if (doc.pub === pub) return false; doc.pub = pub; });
+  }
+  // Somebody left: the owner's browser makes a new family key, seals every document with it and
+  // hands it to each member. Waits while a member has not opened Finman since key pairs appeared,
+  // and while an invite is open (it carries the present key).
+  const keyWaits = () => S.space.key_stale && S.space.is_owner;
+  async function newKeyIfDue() {
+    if (!keyWaits() || S.invites.length) return;
+    await loadDocs();
+    const others = S.docs.filter((d) => d.user_id !== S.me);
+    if (!keyWaits() || S.docs.some((d) => d.sealed && !d.doc) || S.formerLost || others.some((d) => !d.doc || !d.doc.pub)) return;
+    const key = C().randomBytes(32); const epoch = S.space.key_epoch; const id = S.space.id;
+    const seal = async (d) => (d.doc ? C().b64(await C().sealFamilyDoc(key, d.doc, id, d.user_id)) : null);
+    const body = { epoch, wrapped_key: await window.FMVault.wrapFamilyKey(key), members: [], former: [] };
+    for (const d of S.docs) body.members.push({ user_id: d.user_id, version: d.version, doc: await seal(d), key_box: d.user_id === S.me ? undefined : await C().sealFamilyKey(d.doc.pub, key, C().boxAad(id, d.user_id, epoch + 1)) });
+    for (const d of S.former) body.former.push({ user_id: d.user_id, doc: await seal(d) });
+    const s = await api('/rotate', 'POST', body);
+    Object.assign(S, { key, space: s.space, members: s.members, invites: s.invites });
+    await loadDocs();
   }
   async function loadDocs() {
     const r = await api('/docs');
+    if (r.epoch !== S.space.key_epoch) { await load(); return; } // the key changed while this page was open
     S.docs = await Promise.all(r.docs.map(async (d) => {
       let doc = null;
       if (d.doc) { try { doc = await C().openFamilyDoc(S.key, C().unb64(d.doc), S.space.id, d.user_id); } catch (e) { console.error('family: a document did not open', e.message); } }
@@ -52,6 +87,7 @@
     S.former = (await Promise.all((r.former || []).map(async (d) => {
       try { return { user_id: d.user_id, doc: await C().openFamilyDoc(S.key, C().unb64(d.doc), S.space.id, d.user_id) }; } catch (e) { console.error('family: a former document did not open', e.message); return null; }
     }))).filter(Boolean);
+    S.formerLost = S.former.length !== (r.former || []).length;
   }
   // Shared costs of everybody, those who left included. Somebody who came back has both.
   const books = () => S.docs.concat(S.former);
@@ -61,7 +97,7 @@
     await loadDocs();
     const d = S.docs.find((x) => x.user_id === id);
     if (d && d.sealed && !d.doc) throw new Error(t('family.failed'));
-    return { ledger: C().b64(await C().sealFamilyDoc(S.key, F().ledger(S.former.concat(S.docs), id), S.space.id, id)) };
+    return { epoch: S.space.key_epoch, ledger: C().b64(await C().sealFamilyDoc(S.key, F().ledger(S.former.concat(S.docs), id), S.space.id, id)) };
   }
   const mine = () => S.docs.find((d) => d.user_id === S.me) || { version: 0, doc: null };
   const blank = () => ({ v: 1, name: '', accounts: [], tx: [], budgets: [], expenses: [], settlements: [] });
@@ -74,11 +110,11 @@
       const doc = Object.assign(blank(), JSON.parse(JSON.stringify(cur.doc || {})));
       if (edit(doc) === false) return false;
       try {
-        await api('/doc', 'PUT', { version: cur.version, doc: C().b64(await C().sealFamilyDoc(S.key, doc, S.space.id, S.me)) });
+        await api('/doc', 'PUT', { epoch: S.space.key_epoch, version: cur.version, doc: C().b64(await C().sealFamilyDoc(S.key, doc, S.space.id, S.me)) });
         await loadDocs();
         return true;
       } catch (e) {
-        if (e.code !== 'VERSION_CONFLICT' || i >= 3) throw e;
+        if (!['VERSION_CONFLICT', 'KEY_CHANGED'].includes(e.code) || i >= 3) throw e;
         await loadDocs();
       }
     }
@@ -134,9 +170,10 @@
     main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
     if (!encrypted()) { main.innerHTML = page(`<div class="alert alert-info">${t('family.needVault')}</div>`); return; }
     try {
-      const inFamily = await load();
       const invite = window.FMFamilyInvite && window.FMFamilyInvite.get();
-      if (invite && !inFamily) return renderJoin(main, invite);
+      const look = invite && api('/invites/' + invite.id).then((info) => ({ info }), (error) => ({ error }));
+      const inFamily = await load();
+      if (invite && !inFamily) return renderJoin(main, invite, await look);
       if (invite) {
         window.FMFamilyInvite.clear();
         say(t('family.alreadyIn'), 'info');
@@ -210,7 +247,7 @@
     main.innerHTML = page(`
       ${!mineShared ? `<div class="alert alert-info fam-next"><span>${t('family.nextShare')}</span>${btn('family:share', t('family.share'), { cls: 'btn-primary' })}</div>` : S.members.length < 2 && canInvite ? `<div class="alert alert-info fam-next"><span>${t('family.nextInvite')}</span>${btn('family:invite', t('family.invite'), { cls: 'btn-primary' })}</div>` : ''}
       <div class="fam-grid">
-        ${card(t('family.members'), `<ul class="fam-list">${people}${invites}</ul>`, canInvite ? btn('family:invite', t('family.invite'), { cls: 'btn-sm btn-primary', icon: 'fa-user-plus' }) : '')}
+        ${card(t('family.members'), `<ul class="fam-list">${people}${invites}</ul>${keyWaits() ? `<p class="form-hint">${t('family.keyWaits')}</p>` : ''}`, canInvite ? btn('family:invite', t('family.invite'), { cls: 'btn-sm btn-primary', icon: 'fa-user-plus' }) : '')}
         ${card(t('family.accounts'), accounts ? `<p class="fam-total">${totals}</p><ul class="fam-list">${accounts}</ul>` : none('family.noAccounts'), btn('family:share', t('family.choose'), { cls: 'btn-sm btn-outline' }))}
         ${card(t('family.budgets'), budgets ? `<ul class="fam-list">${budgets}</ul>` : none('family.noBudgets'), btn('family:budget', t('family.add'), { cls: 'btn-sm btn-outline', icon: 'fa-plus' }))}
         ${card(t('family.costs'), `${owes ? `<ul class="fam-list fam-owes">${owes}</ul>` : costs ? `<p class="fam-even"><i class="fas fa-check" aria-hidden="true"></i> ${t('family.even')}</p>` : none('family.noCosts')}${costs ? `<ul class="fam-list">${costs}</ul>` : ''}`, S.members.length > 1 ? btn('family:expense', t('family.addCost'), { cls: 'btn-sm btn-outline', icon: 'fa-plus' }) : '')}
@@ -255,11 +292,10 @@
     paint();
   });
 
-  async function renderJoin(main, invite) {
-    let info;
-    try { info = await api('/invites/' + invite.id); } catch (e) {
+  function renderJoin(main, invite, { info, error }) {
+    if (error) {
       window.FMFamilyInvite.clear();
-      main.innerHTML = page(`<div class="alert alert-warning">${esc(e.message)}</div>${startHtml()}`);
+      main.innerHTML = page(`<div class="alert alert-warning">${esc(error.message)}</div>${startHtml()}`);
       return;
     }
     S.join = { invite, info };
@@ -298,8 +334,9 @@
 
   async function makeInvite() {
     try {
+      await loadDocs(); // the present key, if it was changed on another device
       const id = C().hex(C().randomBytes(16)); const secret = C().randomBytes(32);
-      const r = await api('/invites', 'POST', { id, wrapped_key: await C().wrap(await C().kekFromInvite(secret), S.key, C().inviteAad(id)) });
+      const r = await api('/invites', 'POST', { id, epoch: S.space.key_epoch, wrapped_key: await C().wrap(await C().kekFromInvite(secret), S.key, C().inviteAad(id)) });
       S.invites.unshift(r);
       const link = `${window.location.origin}/?family=${id}#k=${urlB64(secret)}`;
       paint();
@@ -328,16 +365,24 @@
     paint();
   });
 
+  const peopleHtml = (on) => S.members.map((m) => `<label class="fam-check"><input type="checkbox" name="who" value="${m.user_id}"${on.includes(m.user_id) ? ' checked' : ''}><span>${esc(nameOf(m.user_id))}</span></label>`).join('');
   function showExpense() {
     modal('fam-expense', t('family.addCost'), `<form data-submit="family:expense-save"><p>${t('family.costWhy')}</p>
       ${field('fam-e-what', t('family.what'), '<input class="form-control" id="fam-e-what" name="description" maxlength="80" required>')}
       <div class="form-row">${field('fam-e-sum', t('family.sum'), '<input class="form-control" id="fam-e-sum" name="sum" inputmode="decimal" autocomplete="off" required>')}${field('fam-e-cur', t('family.currency'), `<select class="form-control" id="fam-e-cur" name="currency">${currencies()}</select>`)}</div>
       ${field('fam-e-date', t('family.date'), `<input type="date" class="form-control" id="fam-e-date" name="date" value="${UI.todayYMD()}" required>`)}
-      <fieldset class="fam-checks"><legend class="form-label">${t('family.between')}</legend>${S.members.map((m) => `<label class="fam-check"><input type="checkbox" name="who" value="${m.user_id}" checked><span>${esc(nameOf(m.user_id))}</span></label>`).join('')}</fieldset>${foot(t('family.save'))}</form>`);
+      <fieldset class="fam-checks"><legend class="form-label">${t('family.between')}</legend>${peopleHtml(S.members.map((m) => m.user_id))}</fieldset>${foot(t('family.save'))}</form>`);
   }
   const saveExpense = saver('fam-expense', async (v, form) => {
     const split = [...form.querySelectorAll('input[name=who]:checked')].map((i) => Number(i.value));
     if (!split.length) throw new Error(t('family.pickPeople'));
+    // Somebody may have left while the form was open: show who is here now instead of a silent split.
+    await load();
+    if (split.some((id) => !isMember(id))) {
+      form.querySelectorAll('.fam-check').forEach((el) => el.remove());
+      form.querySelector('.fam-checks').insertAdjacentHTML('beforeend', peopleHtml(split));
+      throw new Error(t('family.peopleChanged'));
+    }
     const e = { id: newId(), date: v.date, description: String(v.description).trim(), currency: v.currency, cents: sumOf(v.sum), split };
     await change((doc) => { doc.expenses.push(e); });
     track('family_cost_added');
@@ -390,7 +435,8 @@
       'family:budget': () => showBudget(),
       'family:budget-save': (f) => saveBudget(f),
       'family:budget-del': dropFrom('budgets'),
-      'family:expense': () => showExpense(),
+      // The members first: a page opened long ago would offer to split with somebody who has left.
+      'family:expense': act(null, async (el) => { if (!(await load())) return renderFamilyPage(); paint(); showExpense(); el.disabled = false; return undefined; }),
       'family:expense-save': (f) => saveExpense(f),
       'family:expense-del': dropFrom('expenses'),
       'family:settlement-del': dropFrom('settlements'),

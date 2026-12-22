@@ -167,4 +167,80 @@ describe('family space', () => {
     expect((await cat.call('post', '/leave')).status).toBe(200);
     expect(await db.get('SELECT 1 AS x FROM family_spaces WHERE id = ?', [fam.id])).toBeFalsy();
   });
+
+  // What the owner's browser does (public/js/family.js newKeyIfDue).
+  const sealed = async (key, famId, uid, name) => b64(await C.sealFamilyDoc(key, { v: 1, name, expenses: [], settlements: [] }, famId, uid));
+  async function rotation(owner, fam, others, epoch) {
+    const key = C.randomBytes(32);
+    const docs = (await owner.call('get', '/docs')).body;
+    const members = [];
+    for (const d of docs.docs) {
+      const o = others.find((x) => x.id === d.user_id);
+      const doc = d.doc && b64(await C.sealFamilyDoc(key, await C.openFamilyDoc(fam.key, C.unb64(d.doc), fam.id, d.user_id), fam.id, d.user_id));
+      members.push({ user_id: d.user_id, version: d.version, doc, key_box: o ? await C.sealFamilyKey(await C.familyPub(o.pair), key, C.boxAad(fam.id, o.id, epoch + 1)) : undefined });
+    }
+    const former = [];
+    for (const d of docs.former) former.push({ user_id: d.user_id, doc: b64(await C.sealFamilyDoc(key, await C.openFamilyDoc(fam.key, C.unb64(d.doc), fam.id, d.user_id), fam.id, d.user_id)) });
+    return { key, body: { epoch, wrapped_key: await wrapFor(owner, key), members, former } };
+  }
+
+  test('after a removal the family gets a new key: the old one opens nothing, the others go on', async () => {
+    const [ann, bob, cat] = [await person('ann9'), await person('bob9'), await person('cat9')];
+    const fam = await createFamily(ann);
+    for (const p of [bob, cat]) expect((await join(p, await makeInvite(ann, fam.key))).status).toBe(200);
+    for (const p of [ann, bob, cat]) {
+      p.pair = await C.newFamilyPair();
+      expect((await p.call('put', '/key', { dh_key: await C.wrap(p.vaultKey, p.pair, C.wrapAad(p.id, 'family-dh')) })).status).toBe(200);
+      expect((await p.call('put', '/doc', { version: 0, doc: await sealed(fam.key, fam.id, p.id, p.id + '') })).status).toBe(200);
+    }
+    // a second device does not replace the pair
+    expect((await bob.call('put', '/key', { dh_key: await C.wrap(bob.vaultKey, await C.newFamilyPair(), C.wrapAad(bob.id, 'family-dh')) })).body.code).toBe('KEY_EXISTS');
+    expect((await ann.call('get', '/')).body.space).toMatchObject({ key_epoch: 0, key_stale: false });
+
+    const open = await makeInvite(ann, fam.key);
+    expect((await ann.call('delete', '/members/' + cat.id, { epoch: 0, ledger: await sealed(fam.key, fam.id, cat.id, 'Cat') })).status).toBe(200);
+    expect((await ann.call('get', '/')).body.space).toMatchObject({ key_epoch: 0, key_stale: true });
+
+    const r = await rotation(ann, fam, [bob], 0);
+    expect((await bob.call('post', '/rotate', r.body)).status).toBe(403); // the owner only
+    expect((await cat.call('post', '/rotate', r.body)).status).toBeGreaterThanOrEqual(400);
+    expect((await ann.call('post', '/rotate', { ...r.body, members: r.body.members.slice(0, 1) })).body.code).toBe('VERSION_CONFLICT');
+    expect((await ann.call('post', '/rotate', { ...r.body, former: [] })).body.code).toBe('VERSION_CONFLICT');
+    expect((await ann.call('post', '/rotate', { ...r.body, members: r.body.members.map((m) => ({ ...m, key_box: undefined })) })).body.code).toBe('BAD_KEY');
+    // Bob saved meanwhile: nothing is taken, his change is not lost
+    expect((await bob.call('put', '/doc', { version: 1, epoch: 0, doc: await sealed(fam.key, fam.id, bob.id, 'Bob') })).status).toBe(200);
+    expect((await ann.call('post', '/rotate', r.body)).body.code).toBe('VERSION_CONFLICT');
+
+    const again = await rotation(ann, fam, [bob], 0);
+    const done = await ann.call('post', '/rotate', again.body);
+    expect(done.status).toBe(200);
+    expect(done.body).toMatchObject({ space: { key_epoch: 1, key_stale: false }, invites: [] });
+    expect((await ann.call('post', '/rotate', again.body)).body.code).toBe('KEY_CHANGED');
+
+    // Bob opens the box with his own pair and reads everybody; the old key opens nothing
+    const me = (await bob.call('get', '/')).body;
+    const pair = await C.unwrap(bob.vaultKey, me.dh_key, C.wrapAad(bob.id, 'family-dh'));
+    await expect(C.openFamilyKey(pair, me.key_box, C.boxAad(fam.id, bob.id, 2))).rejects.toThrow();
+    await expect(C.openFamilyKey(cat.pair, me.key_box, C.boxAad(fam.id, bob.id, 1))).rejects.toThrow();
+    const key = await C.openFamilyKey(pair, me.key_box, C.boxAad(fam.id, bob.id, 1));
+    expect(b64(key)).toBe(b64(again.key));
+    const docs = (await bob.call('get', '/docs')).body;
+    expect(docs.epoch).toBe(1);
+    const all = docs.docs.concat(docs.former);
+    expect(all).toHaveLength(3);
+    for (const d of all) {
+      expect((await C.openFamilyDoc(key, C.unb64(d.doc), fam.id, d.user_id)).v).toBe(1);
+      await expect(C.openFamilyDoc(fam.key, C.unb64(d.doc), fam.id, d.user_id)).rejects.toThrow();
+    }
+    expect((await bob.call('put', '/key', { epoch: 1, wrapped_key: await wrapFor(bob, key) })).status).toBe(200);
+    expect((await bob.call('get', '/')).body.key_box).toBe(null);
+
+    // A tab that slept through it cannot write or invite with the old key, and the old link is dead
+    const v = docs.docs.find((d) => d.user_id === bob.id).version;
+    expect((await bob.call('put', '/doc', { version: v, epoch: 0, doc: await sealed(fam.key, fam.id, bob.id, 'old') })).body.code).toBe('KEY_CHANGED');
+    expect((await makeInvite(ann, fam.key)).body.code).toBe('KEY_CHANGED');
+    expect((await bob.call('post', '/leave', { ledger: await sealed(fam.key, fam.id, bob.id, 'old') })).body.code).toBe('KEY_CHANGED');
+    expect((await cat.call('get', '/invites/' + open.id)).status).toBeGreaterThanOrEqual(400);
+    expect((await bob.call('put', '/doc', { version: v, epoch: 1, doc: await sealed(key, fam.id, bob.id, 'new') })).status).toBe(200);
+  });
 });

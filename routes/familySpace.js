@@ -5,6 +5,8 @@
 //   GET    /invites/:id       look at an invite before joining
 //   POST   /join              { invite, wrapped_key }
 //   GET    /docs              every member's encrypted document      PUT /doc  { doc, version }  mine only
+//   PUT    /key               { dh_key } once, or { wrapped_key, epoch } after opening a key box
+//   POST   /rotate  (owner)   { epoch, members, former }: a new family key, everything sealed again
 //   POST   /leave             DELETE /members/:userId  (owner)   both { ledger }: shared costs that stay
 'use strict';
 
@@ -34,6 +36,8 @@ router.delete('/invites/:id', wrap((req) => family.cancelInvite(req.user.id, req
 router.post('/join', wrap(async (req) => { const r = await family.join(req.user.id, req.body); track(req, 'family_joined'); return r; }));
 router.get('/docs', wrap((req) => family.docs(req.user.id)));
 router.put('/doc', wrap((req) => family.putDoc(req.user.id, req.body)));
+router.put('/key', wrap((req) => family.setKey(req.user.id, req.body)));
+router.post('/rotate', wrap((req) => family.rotate(req.user.id, req.body)));
 router.post('/leave', wrap((req) => family.leave(req.user.id, req.body)));
 router.delete('/members/:userId', wrap((req) => family.removeMember(req.user.id, req.params.userId, req.body)));
 

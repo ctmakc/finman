@@ -145,6 +145,10 @@ module.exports = {
     return Number.isFinite(n) && n >= 4 && n <= 31 ? n : 12;
   })(),
 
+  // For the token the browser derives with argon2id (fm1$ + 256 bits): guessing already costs an
+  // argon2id run each time. At 12 a sign-up waited 1.2-1.7 s for bcrypt twice (22.12).
+  get tokenBcryptRounds() { return Math.min(this.bcryptRounds, 10); },
+
   // Google OAuth 2.0 (вход через Google). Стратегия регистрируется только
   // когда заданы clientId и clientSecret — без них приложение стартует как обычно.
   google: {

@@ -10,7 +10,6 @@ const MOUNTS = [
   ['/api/transactions', () => require('../routes/transactions')],
   ['/api/bank-api', () => require('../routes/bank-api')],
   ['/api/budgets', () => require('../routes/budgets')],
-  ['/api/family', () => require('../routes/family')],
   ['/api/recurring', () => require('../routes/recurring')],
   ['/api/currency', () => require('../routes/currency')],
   ['/api/goals', () => require('../routes/goals')],

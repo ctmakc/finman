@@ -15,6 +15,7 @@ const { AppError } = require('../middleware/error');
 const AiConversation = require('../models/aiConversation');
 const insights = require('./financialInsights');
 const fx = require('../lib/fx');
+const dates = require('../lib/dates');
 const { cashflowOnly } = require('../lib/txFilter');
 const { partialMonths } = require('../lib/fullMonths');
 const logger = require('../lib/logger');
@@ -22,6 +23,7 @@ const logger = require('../lib/logger');
 // Сколько последних транзакций и сообщений тянуть в контекст.
 const RECENT_TX_LIMIT = 30;
 const TOP_CATEGORIES_LIMIT = 8;
+const PERIOD_DAYS = 90;
 const HISTORY_MESSAGE_LIMIT = 20;
 
 // Wave-2: авто-категоризация и месячная сводка.
@@ -115,16 +117,43 @@ async function getLatestNetWorth(userId) {
   );
 }
 
-// Топ-категории расходов по сумме (только type='expense').
-async function getTopSpendingCategories(userId, limit = TOP_CATEGORIES_LIMIT) {
+// The one period behind income, expense and categories: 90 days up to the newest entry (not up to
+// today: a statement uploaded in December may end in October). Before 22.12 income came from the
+// last 30 rows and categories from all time, so a category could exceed the whole expense.
+async function spendingPeriod(userId) {
+  const cf = cashflowOnly();
+  const r = await get(`SELECT MIN(date) AS a, MAX(date) AS b FROM transactions WHERE user_id = ? AND date <= date('now', '+1 day')${cf.sql}`, [userId, ...cf.params]);
+  if (!r || !r.b) return null;
+  const first = String(r.a).slice(0, 10); const to = String(r.b).slice(0, 10);
+  const from = dates.addDaysISO(to, 1 - PERIOD_DAYS);
+  return { from: from < first ? first : from, to };
+}
+async function periodTotals(userId, period) {
+  if (!period) return { income: 0, expense: 0, count: 0 };
+  const cf = cashflowOnly('t');
+  const raw = await query(
+    `SELECT t.type, a.currency AS currency, SUM(ABS(t.amount)) AS total, COUNT(*) AS n
+       FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id
+      WHERE t.user_id = ? AND substr(t.date, 1, 10) BETWEEN ? AND ?${cf.sql} GROUP BY t.type, a.currency`,
+    [userId, period.from, period.to, ...cf.params]);
+  const { rows } = await withBase(userId, raw, 'total');
+  const of = (type) => money.round(money.sum(rows.filter((r) => r.type === type).map((r) => r.base)));
+  return { income: of('income'), expense: of('expense'), count: rows.reduce((n, r) => n + r.n, 0) };
+}
+
+// Топ-категории расходов за период (только type='expense').
+async function getTopSpendingCategories(userId, limit = TOP_CATEGORIES_LIMIT, period = undefined) {
+  const p = period === undefined ? await spendingPeriod(userId) : period;
+  if (!p) return [];
+  const cf = cashflowOnly('t');
   const raw = await query(
     `SELECT COALESCE(t.category, 'Uncategorized') AS category, a.currency AS currency,
             SUM(ABS(t.amount)) AS total, COUNT(*) AS tx_count
        FROM transactions t
        LEFT JOIN accounts a ON a.id = t.account_id
-      WHERE t.user_id = ? AND t.type = 'expense'
+      WHERE t.user_id = ? AND t.type = 'expense' AND substr(t.date, 1, 10) BETWEEN ? AND ?${cf.sql}
       GROUP BY COALESCE(t.category, 'Uncategorized'), a.currency`,
-    [userId]
+    [userId, p.from, p.to, ...cf.params]
   );
   const { rows } = await withBase(userId, raw, 'total');
   const byCategory = new Map();
@@ -143,6 +172,7 @@ async function getTopSpendingCategories(userId, limit = TOP_CATEGORIES_LIMIT) {
 // --------------------------------------------------------------------------
 
 async function buildFinancialContext(userId) {
+  const period = await spendingPeriod(userId);
   const [
     transactions,
     budgets,
@@ -151,6 +181,7 @@ async function buildFinancialContext(userId) {
     accounts,
     netWorth,
     topCategories,
+    flow,
   ] = await Promise.all([
     getRecentTransactions(userId),
     getBudgets(userId),
@@ -158,24 +189,22 @@ async function buildFinancialContext(userId) {
     getDebts(userId),
     getAccounts(userId),
     getLatestNetWorth(userId),
-    getTopSpendingCategories(userId),
+    getTopSpendingCategories(userId, TOP_CATEGORIES_LIMIT, period),
+    periodTotals(userId, period),
   ]);
 
-  // Агрегаты по последним транзакциям.
-  const { rows: inBase, currency } = await withBase(userId, transactions);
-  const incomeList = inBase.filter((t) => t.type === 'income').map((t) => t.base);
-  const expenseList = inBase.filter((t) => t.type === 'expense').map((t) => t.base);
-
-  const totalIncome = money.sum(incomeList);
-  const totalExpense = money.sum(expenseList);
+  const totalIncome = flow.income;
+  const totalExpense = flow.expense;
   const netFlow = money.sub(totalIncome, totalExpense);
 
   const balances = await withBase(userId, accounts, 'balance');
+  const currency = balances.currency;
   const totalBalance = money.round(money.sum(balances.rows.map((a) => (Number(a.balance) < 0 ? -a.base : a.base))));
 
   const summary = {
     currency,
-    recentTransactionsCount: transactions.length,
+    period,
+    recentTransactionsCount: flow.count,
     recentIncome: totalIncome,
     recentExpense: totalExpense,
     recentNetFlow: netFlow,
@@ -267,7 +296,7 @@ function renderContextText(ctx) {
     `Accounts: ${s.accountsCount}, total balance: ${s.totalAccountBalance} ${s.currency}`
   );
   lines.push(
-    `Recent activity (last ${s.recentTransactionsCount} transactions, all in ${s.currency}): income ${s.recentIncome}, expense ${s.recentExpense}, net ${s.recentNetFlow}`
+    `${s.period ? `From ${s.period.from} to ${s.period.to}` : 'So far'} (${s.recentTransactionsCount} transactions, all in ${s.currency}): income ${s.recentIncome}, expense ${s.recentExpense}, net ${s.recentNetFlow}`
   );
 
   if (ctx.netWorth) {
@@ -284,7 +313,7 @@ function renderContextText(ctx) {
   }
 
   if (ctx.topSpendingCategories.length) {
-    lines.push('\nTop spending categories:');
+    lines.push('\nTop spending categories, the same period:');
     ctx.topSpendingCategories.forEach((c) => {
       lines.push(`- ${c.category}: ${c.total} (${c.txCount} tx)`);
     });
@@ -370,7 +399,8 @@ async function analyzeSpending(userId) {
   const context = await buildFinancialContext(userId);
 
   const top = context.topSpendingCategories;
-  const totalSpent = money.sum(top.map((c) => c.total));
+  const totalSpent = context.summary.recentExpense;
+  const rest = money.round(totalSpent - money.sum(top.map((c) => c.total)));
   const analysis = {
     currency: context.summary.currency,
     totalSpent,
@@ -381,6 +411,8 @@ async function analyzeSpending(userId) {
       sharePercent:
         totalSpent > 0 ? money.round((c.total / totalSpent) * 100) : 0,
     })),
+    otherSpent: rest > 0 ? rest : 0, // categories past the listed ones: the list adds up to the expense
+    period: context.summary.period,
     recentCount: context.summary.recentTransactionsCount,
     recentIncome: context.summary.recentIncome,
     recentExpense: context.summary.recentExpense,

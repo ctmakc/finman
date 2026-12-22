@@ -1069,6 +1069,10 @@ function renderLoginPage() {
   const startBtn = document.querySelector(`.auth-tab[data-tab="${startTab}"]`);
   if (startBtn) startBtn.click();
   if (window.FMFamily) window.FMFamily.authNotice();
+  if (window.FMVault) {
+    if (window.FMFamilyInvite && window.FMFamilyInvite.get()) window.FMVault.preload();
+    else document.querySelectorAll('.auth-form').forEach((f) => f.addEventListener('focusin', () => window.FMVault.preload(), { once: true }));
+  }
 
   document.querySelectorAll('.auth-pass-toggle').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1197,7 +1201,7 @@ async function handleLogin(e) {
     appState.isAuthenticated = true;
     appState.user = data.user;
 
-    initApp();
+    await initApp(); // the form stays busy until the app is open: a second press started a second sign-in
   } catch (error) {
     console.error('Sign-in error:', error);
     errorElement.textContent = error && error.status ? authErrorText(null, error.status, 'login') : t('auth.err.loginNetwork');
@@ -1223,7 +1227,16 @@ async function handleRegister(e) {
     document.getElementById('register-password').focus();
     return;
   }
+  if (window.FMCrypto && window.FMCrypto.commonPassword(password)) {
+    errorElement.textContent = t('auth.err.common');
+    document.getElementById('register-password').focus();
+    return;
+  }
   errorElement.textContent = '';
+  const submit = document.querySelector('#register-form button[type=submit]');
+  const label = submit.textContent;
+  submit.textContent = t('auth.page.creating');
+  let done = false;
 
   try {
     const response = await fetch('/api/auth/register', {
@@ -1254,13 +1267,20 @@ async function handleRegister(e) {
     try { localStorage.setItem('fm_returning', '1'); } catch (_) { /* private mode */ }
     if (window.FirstRun) window.FirstRun.track('signup_done', { method: 'email' });
 
+    if (window.FMVault) window.FMVault.prefetch();
+
     appState.isAuthenticated = true;
     appState.user = data.user;
+    done = true;
 
-    initApp();
+    // Awaited: the button came back to life a second later, and a second press replaced the key salt
+    // in the middle of making the vault (22.12).
+    await initApp();
   } catch (error) {
     console.error('Registration error:', error);
     errorElement.textContent = t('auth.err.registerNetwork');
+  } finally {
+    if (!done) submit.textContent = label;
   }
 }
 
@@ -1279,6 +1299,7 @@ async function renderDashboard() {
 
   const recentTransactions = await fetchTransactions({ limit: 5 });
   const statsData = (await fetchTransactionStats()) || {};
+  if (appState.currentPage !== 'dashboard') return; // another page was opened meanwhile: do not draw over it
 
   const accountsHtml = appState.accounts.map((account) => `
     <div class="account-summary">
@@ -1458,6 +1479,7 @@ async function renderDashboard() {
 
   if (window.FMSteps && typeof window.FMSteps.render === 'function') {
     try { await window.FMSteps.render(document.getElementById('sd-steps-holder'), frState); } catch (error) { console.error('First steps failed:', error); }
+    if (appState.currentPage !== 'dashboard') return;
   }
   const headImport = document.getElementById('sd-head-import');
   if (headImport) headImport.addEventListener('click', () => {

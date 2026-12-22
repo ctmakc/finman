@@ -191,8 +191,11 @@ describe('prelogin and register with fm1', () => {
     expect((await ctx.request.post('/api/vault/setup').set(auth(r.body.token)).send(body)).body.code).toBe('wrong_password');
     const other = await setupBody(uid, { auth_token: at });
     expect((await ctx.request.post('/api/vault/setup').set(auth(r.body.token)).send(other.body)).body.code).toBe('SALT_MISMATCH');
-    const ok = await ctx.request.post('/api/vault/setup').set(auth(r.body.token)).send({ ...other.body, kdf_salt: salt });
+    const ok = await ctx.request.post('/api/vault/setup').set(auth(r.body.token)).send({ ...other.body, kdf_salt: salt, counts: { accounts: 0, transactions: 0 } });
     expect(ok.status).toBe(200);
+    // A new account has no readable rows on the server: done in one request, no purge.
+    expect(ok.body.state).toBe('active');
+    expect((await db.get('SELECT vault_state FROM users WHERE id = ?', [uid])).vault_state).toBe('active');
   });
 });
 

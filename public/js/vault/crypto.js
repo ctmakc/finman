@@ -166,6 +166,40 @@
   const familyDocAad = (spaceId, userId) => `finman-family-doc:v1:${spaceId}:${userId}`;
   const inviteAad = (inviteId) => `finman-family-invite:v1:${inviteId}`;
   const kekFromInvite = (secret) => hkdf(secret, 'finman/family-invite/v1');
+  // A new family key for one member: ephemeral ECDH P-256 to their public key -> HKDF -> AES-GCM.
+  // "b1.<ephemeral public>.<iv>.<ct>". The private half is stored as pkcs8 wrapped with the vault key.
+  const EC = { name: 'ECDH', namedCurve: 'P-256' };
+  const boxAad = (spaceId, userId, epoch) => `finman-family-box:v1:${spaceId}:${userId}:${epoch}`;
+  const newFamilyPair = async () => new Uint8Array(await subtle.exportKey('pkcs8', (await subtle.generateKey(EC, true, ['deriveBits'])).privateKey));
+  async function familyPub(pkcs8) {
+    const j = await subtle.exportKey('jwk', await subtle.importKey('pkcs8', pkcs8, EC, true, ['deriveBits']));
+    const part = (s) => unb64(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4));
+    return b64(concat(new Uint8Array([4]), part(j.x), part(j.y)));
+  }
+  async function boxKek(privateKey, pubB64) {
+    const pub = await subtle.importKey('raw', unb64(pubB64), EC, false, []);
+    return hkdf(new Uint8Array(await subtle.deriveBits({ name: 'ECDH', public: pub }, privateKey, 256)), 'finman/family-box/v1');
+  }
+  async function sealFamilyKey(pubB64, familyKey, aad) {
+    const eph = await subtle.generateKey(EC, true, ['deriveBits']);
+    const w = await wrap(await boxKek(eph.privateKey, pubB64), familyKey, aad);
+    return 'b1.' + b64(new Uint8Array(await subtle.exportKey('raw', eph.publicKey))) + w.slice(2);
+  }
+  async function openFamilyKey(pkcs8, box, aad) {
+    const p = String(box || '').split('.');
+    if (p.length !== 4 || p[0] !== 'b1') throw new Error('Bad key box');
+    const priv = await subtle.importKey('pkcs8', pkcs8, EC, false, ['deriveBits']);
+    return unwrap(await boxKek(priv, p[1]), ['w1', p[2], p[3]].join('.'), aad);
+  }
+  // The password locks the data itself, so the first guesses of any attacker are refused.
+  const COMMON = new Set(('password password1 password12 password123 passw0rd p@ssw0rd p@ssword qwertyui qwerty12 qwerty123 qwertyuiop 1q2w3e4r 1qaz2wsx '
+    + 'abc12345 abcd1234 a1b2c3d4 iloveyou sunshine princess football baseball superman welcome1 letmein1 admin123 administrator trustno1 whatever changeme '
+    + 'starwars computer internet finman123 finmanfinman').split(' '));
+  function commonPassword(value) {
+    const p = String(value || '').toLowerCase();
+    if (COMMON.has(p) || /^(.)\1*$/.test(p) || /^(\d{2,4})\1+$/.test(p)) return true;
+    return '01234567890123456789'.includes(p) || '98765432109876543210'.includes(p) || 'abcdefghijklmnopqrstuvwxyz'.includes(p);
+  }
   async function sealFamilyDoc(familyKey, obj, spaceId, userId) {
     const { iv, ct } = await seal(familyKey, await gzip(te.encode(JSON.stringify(obj))), familyDocAad(spaceId, userId));
     return concat(DOC_MAGIC, iv, ct);
@@ -233,6 +267,7 @@
     DEFAULT_PARAMS, loginScheme, b64, unb64, hex, randomBytes,
     deriveMaster, hkdf, authToken, kekFromMaster, kekFromRecovery, kekFromGrant,
     wrap, unwrap, wrapAad, blobAad, encryptVault, decryptVault, encryptFile, decryptFile,
+    commonPassword, newFamilyPair, familyPub, sealFamilyKey, openFamilyKey, boxAad,
     sealFamilyDoc, openFamilyDoc, inviteAad, kekFromInvite,
     newRecoveryKey, parseRecoveryKey: fromB32, gzip, gunzip,
     newSalt: () => b64(randomBytes(16)),

@@ -135,6 +135,23 @@ describe('AI Financial CFO — context builder', () => {
     expect(context.summary.recentExpense).toBe(2850); // 1200+350+800+500
   });
 
+  test('income, expense and categories cover one period, and the categories add up to the expense', async () => {
+    ctx = await makeApp();
+    const acc = await dbRun(ctx.db, `INSERT INTO accounts (user_id, name, currency, balance, account_type, is_active) VALUES (?, 'A', 'CAD', 0, 'checking', 1)`, [ctx.userId]);
+    const tx = (date, category, amount, type) => dbRun(ctx.db, `INSERT INTO transactions (account_id, user_id, date, description, category, amount, type) VALUES (?, ?, ?, 'x', ?, ?, ?)`, [acc.id, ctx.userId, date, category, amount, type]);
+    await tx('2026-01-10', 'Rent', -9000, 'expense'); // older than 90 days before the newest entry
+    await tx('2026-01-10', 'Salary', 7000, 'income');
+    await tx('2026-06-02', 'Salary', 3000, 'income');
+    await tx('2026-06-02', 'Opening balance', 500, 'opening');
+    for (let i = 0; i < 40; i += 1) await tx('2026-06-' + String(1 + (i % 28)).padStart(2, '0'), 'Cat' + (i % 10), -10, 'expense'); // more than 30 rows, more than 8 categories
+    const { analysis } = await require('../services/aiService').analyzeSpending(ctx.userId);
+    expect(analysis.period).toEqual({ from: '2026-03-31', to: '2026-06-28' });
+    expect(analysis).toMatchObject({ recentIncome: 3000, recentExpense: 400, totalSpent: 400, otherSpent: 80, recentCount: 41 });
+    expect(analysis.topCategories).toHaveLength(8);
+    expect(analysis.topCategories.reduce((n, c) => n + c.total, 0) + analysis.otherSpent).toBe(analysis.recentExpense);
+    expect(analysis.topCategories.map((c) => c.category)).not.toContain('Rent');
+  });
+
   test('hryvnia and dollars are not added up as if they were the same money', async () => {
     ctx = await makeApp();
     const add = (cur, amount, type) => dbRun(ctx.db, `INSERT INTO accounts (user_id, name, currency, balance, account_type, is_active) VALUES (?, ?, ?, ?, 'checking', 1)`, [ctx.userId, cur, cur, amount])

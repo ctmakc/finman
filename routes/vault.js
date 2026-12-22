@@ -36,7 +36,6 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 function signToken(user) {
   return jwt.sign({ id: user.id, tv: Number(user.token_version || 0) }, config.jwtSecret, { expiresIn: config.jwtExpiration });
 }
-const bcryptRounds = () => config.bcryptRounds || 12;
 
 // "FMV1" | iv(12) | ciphertext+tag(≥16). Anything else is not a vault (e.g. a plain SQLite file).
 function looksEncrypted(buf) {
@@ -181,10 +180,11 @@ router.post('/setup', wrap(async (req, res) => {
         && await User.verifyPassword(u, b.current_password);
       // 400, never 401: the client treats 401 as an expired session.
       if (!ok) return bad(res, 400, 'wrong_password', 'Current password is incorrect');
-      newHash = await bcrypt.hash(b.auth_token, bcryptRounds());
+      newHash = await bcrypt.hash(b.auth_token, config.tokenBcryptRounds);
     }
   }
 
+  let state = u.vault_state || 'none';
   try {
     await transaction(async () => {
       await run(
@@ -203,6 +203,11 @@ router.post('/setup', wrap(async (req, res) => {
         await run(`UPDATE users SET kdf_salt = ?, kdf_params = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
           [b.kdf_salt, params, uid]);
       }
+      // A new account has nothing readable on the server: no purge round trip for it.
+      if (b.counts && typeof b.counts === 'object' && !vault.sum(b.counts) && !vault.sum(await vault.legacyCounts(uid))) {
+        await run(`UPDATE users SET vault_state = 'active' WHERE id = ?`, [uid]);
+        state = 'active';
+      }
     });
   } catch (e) {
     if (/UNIQUE constraint failed: user_vaults|PRIMARY KEY/.test(e.message || '')) {
@@ -211,7 +216,7 @@ router.post('/setup', wrap(async (req, res) => {
     throw e;
   }
   tracker.track('vault_setup', { userId: uid, req, test: tracker.isTestEmail(u.email) });
-  return res.json({ version: 1, state: u.vault_state || 'none', kdf: 'fm1' });
+  return res.json({ version: 1, state, kdf: 'fm1' });
 }));
 
 router.get('/legacy-export', wrap(async (req, res) => {
@@ -306,7 +311,7 @@ router.post('/rewrap', wrap(async (req, res) => {
     if (b.wrapped_pw == null) return bad(res, 400, 'VAULT_REWRAP_REQUIRED', 'wrapped_pw is required with a new password');
     const ok = vault.isAuthToken(b.current_auth_token) && await User.verifyPassword(u, b.current_auth_token);
     if (!ok) return bad(res, 400, 'wrong_password', 'Current password is incorrect');
-    newHash = await bcrypt.hash(b.auth_token, bcryptRounds());
+    newHash = await bcrypt.hash(b.auth_token, config.tokenBcryptRounds);
   }
 
   await transaction(async () => {

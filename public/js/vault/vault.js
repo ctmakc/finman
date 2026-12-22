@@ -38,6 +38,7 @@
       setShort: 'Use at least 8 characters.', setMismatch: 'The passwords do not match.', create: 'Encrypt my data',
       migPwLead: 'To encrypt your data we need your Finman password once more.',
       failed: 'Encryption did not finish. Your data is safe and unchanged — we will try again next time you open Finman.',
+      failedNew: 'Finman could not finish setting up your encrypted storage: our server did not answer as expected. Your account exists and nothing has been lost. Try again now, or sign out and come back a little later.', tryAgain: 'Try again',
       signOut: 'Sign out', newPwTitle: 'Set a new vault password',
       syncFail: 'Could not save the encrypted copy. Finman will retry.',
       working: 'Working…',
@@ -65,6 +66,7 @@
       setShort: 'Минимум 8 символов.', setMismatch: 'Пароли не совпадают.', create: 'Зашифровать данные',
       migPwLead: 'Чтобы зашифровать данные, введите пароль Finman ещё раз.',
       failed: 'Шифрование не завершилось. Данные целы и не изменились — попробуем снова при следующем входе.',
+      failedNew: 'Не удалось создать ваше зашифрованное хранилище: сервер не ответил как нужно. Аккаунт создан, ничего не потеряно. Попробуйте ещё раз или выйдите и вернитесь чуть позже.', tryAgain: 'Попробовать ещё раз',
       signOut: 'Выйти', newPwTitle: 'Новый пароль сейфа',
       syncFail: 'Не удалось сохранить зашифрованную копию. Finman повторит попытку.',
       working: 'Секунду…',
@@ -92,6 +94,7 @@
       setShort: 'Щонайменше 8 символів.', setMismatch: 'Паролі не збігаються.', create: 'Зашифрувати дані',
       migPwLead: 'Щоб зашифрувати дані, введіть пароль Finman ще раз.',
       failed: 'Шифрування не завершилося. Дані цілі й не змінилися — спробуємо знову під час наступного входу.',
+      failedNew: 'Не вдалося створити ваше зашифроване сховище: сервер не відповів як слід. Акаунт створено, нічого не втрачено. Спробуйте ще раз або вийдіть і поверніться трохи пізніше.', tryAgain: 'Спробувати ще раз',
       signOut: 'Вийти', newPwTitle: 'Новий пароль сейфа',
       syncFail: 'Не вдалося зберегти зашифровану копію. Finman спробує ще раз.',
       working: 'Секунду…',
@@ -144,7 +147,20 @@
     } catch (_) { /* analytics never breaks the app */ }
   }
 
+  // Right after a sign-up three requests are known in advance: ask together, not one by one.
+  const early = new Map();
+  function prefetch() {
+    for (const path of ['/api/vault/meta', '/api/vault/legacy-export', '/api/currency/rates?base=USD']) {
+      const p = api(path); p.catch(() => {});
+      early.set(path, { p, tk: token() });
+    }
+    setTimeout(() => early.clear(), 15000);
+  }
   async function api(path, init = {}) {
+    if ((init.method || 'GET') === 'GET' && early.has(path)) {
+      const e = early.get(path); early.delete(path);
+      if (e.tk === token()) return e.p; // another person may have signed in on this page
+    }
     const headers = Object.assign({ Authorization: 'Bearer ' + token() }, init.headers || {});
     if (init.json !== undefined) { headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(init.json); }
     const r = await origFetch(path, Object.assign({}, init, { headers }));
@@ -221,6 +237,7 @@
         const SQL = await window.initSqlJs({ locateFile: () => '/vendor/sqljs/sql-wasm.wasm' });
         return { SQL, FE: window.FinmanEngine };
       });
+      enginePromise.catch(() => { enginePromise = null; }); // the next call tries again
     }
     return enginePromise;
   }
@@ -373,6 +390,7 @@
         const v = host.querySelector('#fmv-secret').value;
         if (isSet) {
           if (v.length < 8) { err.textContent = t('setShort'); err.hidden = false; return; }
+          if (C.commonPassword(v)) { err.textContent = window.t ? window.t('auth.err.common') : t('setShort'); err.hidden = false; return; }
           if (v !== host.querySelector('#fmv-secret2').value) { err.textContent = t('setMismatch'); err.hidden = false; return; }
         }
         if (!v) return;
@@ -533,6 +551,7 @@
     let params = (st.loginCtx && st.loginCtx.params) || (m.kdf === 'fm1' ? m.params : C.DEFAULT_PARAMS);
     let currentPassword = raw || null;
     let quiet = false;
+    if (m.kdf === 'fm1' && salt !== m.salt) { master = null; salt = m.salt; params = m.params; } // the key of another attempt
     // New accounts have nothing readable to move: no «Encrypting your data» screen for them.
     const visible = Number(m.legacyRows) > 0;
     const progress = (a, d) => { if (visible) showMigration(a, d); };
@@ -572,7 +591,7 @@
     }
 
     progress(0, 0);
-    const dump = await apiJson('/api/vault/legacy-export');
+    const [dump] = await Promise.all([apiJson('/api/vault/legacy-export'), engineLib()]);
     progress(1, 1);
     const eng = await openEngine(null);
     await eng.importLegacy({ tables: dump.tables || {}, user: dump.user || st.user });
@@ -587,6 +606,7 @@
       wrapped_rc: await C.wrap(await C.kekFromRecovery(rk.bytes), vk, C.wrapAad(uid, 'rc')),
       kdf_salt: salt,
       kdf_params: typeof params === 'string' ? params : JSON.stringify(params),
+      counts,
     };
     if (m.hasPassword) {
       body.auth_token = await C.authToken(master);
@@ -603,7 +623,8 @@
     await idbSet('protect:' + uid, { password: quiet, recovery: true, at: Date.now() });
     journal('vault_quiet_setup', { quiet: quiet ? 1 : 0 });
     progress(3, 3);
-    await purge(counts);
+    if (setup && setup.state === 'active') await clearApiCache(); // a new account: nothing to delete on the server
+    else await purge(counts);
     return true;
   }
 
@@ -717,6 +738,9 @@
 
   async function purge(counts) {
     await apiJson('/api/vault/purge-legacy', { method: 'POST', json: { counts } });
+    await clearApiCache();
+  }
+  async function clearApiCache() {
     // Старые ответы API в кэше Service Worker были открытым текстом — убираем.
     try {
       if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: 'clear-api-cache' });
@@ -1080,12 +1104,20 @@
       return true;
     } catch (e) {
       console.error('Vault:', e);
-      overlay(`<h2>${esc(t('migTitle'))}</h2><p>${esc(t('failed'))}</p><p class="fmv-small">${esc(e.message || '')}</p>
-        <button type="button" class="btn btn-primary fmv-wide" id="fmv-retry">${esc(t('rkContinue'))}</button>`);
-      await new Promise((r) => { document.getElementById('fmv-retry').onclick = r; });
+      // Nothing readable on the server yet: never start writing it there, only try again.
+      const fresh = st.meta && st.meta.state !== 'active' && (st.meta.kdf === 'fm1' || !st.meta.legacyRows);
+      overlay(`<h2>${esc(t('migTitle'))}</h2><p>${esc(t(fresh ? 'failedNew' : 'failed'))}</p>${fresh ? '' : `<p class="fmv-small">${esc(e.message || '')}</p>`}
+        <button type="button" class="btn btn-primary fmv-wide" id="fmv-retry">${esc(t(fresh ? 'tryAgain' : 'rkContinue'))}</button>
+        ${fresh ? `<button type="button" class="btn btn-outline fmv-wide" id="fmv-leave">${esc(t('signOut'))}</button>` : ''}`);
+      const leave = await new Promise((r) => {
+        document.getElementById('fmv-retry').onclick = () => r(false);
+        if (fresh) document.getElementById('fmv-leave').onclick = () => r(true);
+      });
+      if (leave) { signOutNow(); return false; }
       closeOverlay();
       if (st.meta && st.meta.state === 'active') { location.reload(); return false; }
-      // Сейфа ещё нет — работаем по-старому до следующего входа, данные не тронуты.
+      if (fresh) return ensureReady(user);
+      // An account from before the encryption: works as it did until the next sign-in, data untouched.
       st.mode = 'legacy'; st.waiting = false; st.readyResolve();
       return true;
     }
@@ -1128,13 +1160,16 @@
     },
     // Family (22.12): the family key is wrapped with this vault's key, so every device of the
     // person opens it and the server only stores the wrap.
-    async wrapFamilyKey(familyKey) {
+    // The sign-up form is being filled in: fetch the engine now, not after the button.
+    prefetch,
+    preload: () => { if (window.crypto && window.crypto.subtle && window.indexedDB) engineLib().catch(() => {}); },
+    async wrapFamilyKey(familyKey, kind = 'family') {
       if (!st.vaultKey || !st.user) throw new Error('Vault is locked');
-      return C.wrap(st.vaultKey, familyKey, C.wrapAad(st.user.id, 'family'));
+      return C.wrap(st.vaultKey, familyKey, C.wrapAad(st.user.id, kind));
     },
-    async unwrapFamilyKey(wrapped) {
+    async unwrapFamilyKey(wrapped, kind = 'family') {
       if (!st.vaultKey || !st.user) throw new Error('Vault is locked');
-      return C.unwrap(st.vaultKey, wrapped, C.wrapAad(st.user.id, 'family'));
+      return C.unwrap(st.vaultKey, wrapped, C.wrapAad(st.user.id, kind));
     },
     _state: st,
   };
