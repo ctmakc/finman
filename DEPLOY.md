@@ -5,7 +5,7 @@ on the owner's explicit go.
 
 | | Staging | Production |
 |---|---|---|
-| Host | MMIX-Apps-US `212.56.34.78` (Caddy, `vps-site`) | docker-1 `46.175.145.172`, `/opt/finman` |
+| Host | MMIX-Apps-US `212.56.34.78` (Caddy, `vps-site`) | BOTFerma (ssh alias `botferma`), `/opt/finman` |
 | URL | `https://finman.apps.mmix.biz` (wildcard DNS, `noindex`) | `https://app.finman.money` |
 | Container | `finman` via `site-run`, `127.0.0.1:<port>:3000` | `finman` via `docker compose`, `127.0.0.1:3011:3000` |
 | Env | `~/.config/vps-migration/env/finman.env` on the workstation, shipped as `/srv/apps/finman.env.json` | `/opt/finman/.env` (`env_file` in compose) |
@@ -79,14 +79,29 @@ the very first boot, because the users table is no longer empty afterwards.
 
 `finman` is not registered in `sites.json` yet; the first `vps-site app` call
 registers it and assigns a port. Never set `DEMO_SEED_ON_EMPTY` or `DEMO_MODE`
-on docker-1 (`app.finman.money`).
+on production (`app.finman.money`).
 
-## Production cutover (docker-1, preserves the existing user)
+## Production release (current way, since 12.2026)
+
+Production lives on BOTFerma: container `finman`, `127.0.0.1:3011`, volume `finman-data`, image tag
+`finman:latest`. A release is a script on the workstation (`/data/backups/finman/release-<name>.sh`,
+copy the latest one): no flag builds and prints the plan, `--go` ships, `--rollback` returns the image,
+`--rollback-db` the image and the database.
+
+1. `origin/main` must be an ancestor of the released commit (the script refuses otherwise).
+2. Full Jest is green for that commit; `CACHE_VERSION` in `public/sw.js` is bumped.
+3. The script copies the database (`VACUUM INTO`), `.env` and the image id to `/opt/finman-backups/<name>`.
+4. When dependencies and the Dockerfile did not change, only the changed files travel and the image is
+   built on the host on top of the running one; every runtime file is then checked by sha256 against the
+   commit. Otherwise the whole image is shipped.
+5. `/api/ready`, the service worker version and `/api/t/me` are checked; then walk `docs/paths.json`.
+
+## Production cutover (history: the first move, docker-1)
 
 Pre-flight on the workstation: full Jest suite green, `docker build .` passes,
 `test/migration-017.test.js` green (it replays the prod schema).
 
-1. **Backup** (on docker-1):
+1. **Backup** (on the production host):
    ```bash
    docker exec finman /app/scripts/backup-db.sh                 # if the old image has the script
    # or, image-independent:

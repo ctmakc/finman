@@ -49,7 +49,7 @@ const PLANS = [
     interval: 'month',
     features: [
       'Everything in Free',
-      'AI CFO: questions about your own money',
+      'AI CFO: ask about your money through your own ChatGPT, Claude or Gemini',
       'Monobank sync with a personal token',
       'Unusual spending alerts',
     ],

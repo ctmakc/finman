@@ -17525,7 +17525,7 @@ var require_billingService = __commonJS({
         interval: "month",
         features: [
           "Everything in Free",
-          "AI CFO: questions about your own money",
+          "AI CFO: ask about your money through your own ChatGPT, Claude or Gemini",
           "Monobank sync with a personal token",
           "Unusual spending alerts"
         ],
@@ -23143,9 +23143,9 @@ var require_agent = __commonJS({
       const text = proc.env.STATEMENT_AI_MODEL || void 0;
       const vis = proc.env.STATEMENT_AI_VISION_MODEL || text;
       const google = !proc.env.STATEMENT_AI_PROVIDER || /^(google|gemini)/.test(proc.env.STATEMENT_AI_PROVIDER);
-      const spare = proc.env.STATEMENT_AI_SPARE_MODEL || (text && google && /^gemini/.test(text) ? "gemini-3.1-flash-lite" : null);
+      const spares = (proc.env.STATEMENT_AI_SPARE_MODEL || (text && google && /^gemini/.test(text) ? "gemini-3.1-flash-lite,gemini-4-helium" : "")).split(",").map((x) => x.trim()).filter((x) => x && x !== text && x !== vis);
       const first = vision && vis !== text ? [vis, text] : [text, text];
-      return spare && !first.includes(spare) ? [...first, spare] : [...first, first[1]];
+      return spares.length ? [...first, ...spares, spares[0]] : [...first, first[1]];
     }
     async function callModel(ai, parts, { vision = false, system = SYSTEM } = {}) {
       const models = ai.source === "user" ? [ai.model, ai.model, ai.model] : platformModels(vision);

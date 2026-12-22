@@ -41,11 +41,16 @@ describe('statement reader: spare model', () => {
     expect(used).toEqual(['gemini-eye', 'gemini-main', 'gemini-3.1-flash-lite']);
   });
   test('everything is busy: plain words with a way out, no HTTP codes', async () => {
-    answers({ 'gemini-main': 429, 'gemini-3.1-flash-lite': 503 });
+    answers({ 'gemini-main': 429, 'gemini-3.1-flash-lite': 503, 'gemini-4-helium': 429 });
     const e = await agent._callModel({ source: 'platform' }, []).catch((x) => x);
     expect(e).toMatchObject({ code: 'STATEMENT_AI_BUSY', status: 503 });
     expect(e.message).toMatch(/CSV/);
     expect(e.message).not.toMatch(/HTTP|429/);
+    expect(used).toEqual(['gemini-main', 'gemini-3.1-flash-lite', 'gemini-4-helium', 'gemini-3.1-flash-lite']);
+  });
+  test('the spare is busy too: the second spare reads the file', async () => {
+    answers({ 'gemini-main': 429, 'gemini-3.1-flash-lite': 503, 'gemini-4-helium': 'ok' });
+    expect((await agent._callModel({ source: 'platform' }, [])).text).toBe('ok');
   });
   test('a refusal that is not about load is passed on at once', async () => {
     answers({ 'gemini-main': 400 });

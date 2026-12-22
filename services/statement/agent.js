@@ -124,15 +124,17 @@ const spent = (e) => !!e && (e.code === 'AI_RATE_LIMIT' || /HTTP 429\b/.test(Str
 // Instance AI: text pages go to STATEMENT_AI_MODEL; scans and photos to STATEMENT_AI_VISION_MODEL
 // (a stronger reader: on tilted photos the light model paired dates with the row below). A busy
 // model gets two quiet retries (3 s, 6 s); the vision model hands over to the text model on the
-// retry. STATEMENT_AI_SPARE_MODEL has a daily limit of its own and takes over last: on 22.12 the
+// retry. STATEMENT_AI_SPARE_MODEL (one or several, by comma) have daily limits of their own and take over last: on 22.12 the
 // 500 free reads a day of the main model ran out and every PDF ended in «HTTP 429».
 function platformModels(vision) {
   const text = process.env.STATEMENT_AI_MODEL || undefined;
   const vis = process.env.STATEMENT_AI_VISION_MODEL || text;
   const google = !process.env.STATEMENT_AI_PROVIDER || /^(google|gemini)/.test(process.env.STATEMENT_AI_PROVIDER);
-  const spare = process.env.STATEMENT_AI_SPARE_MODEL || (text && google && /^gemini/.test(text) ? 'gemini-3.1-flash-lite' : null);
+  const spares = (process.env.STATEMENT_AI_SPARE_MODEL || (text && google && /^gemini/.test(text) ? 'gemini-3.1-flash-lite,gemini-4-helium' : ''))
+    .split(',').map((x) => x.trim()).filter((x) => x && x !== text && x !== vis);
   const first = vision && vis !== text ? [vis, text] : [text, text];
-  return spare && !first.includes(spare) ? [...first, spare] : [...first, first[1]];
+  // The first spare gets a second try at the end: with the main limit gone it carries every read.
+  return spares.length ? [...first, ...spares, spares[0]] : [...first, first[1]];
 }
 
 async function callModel(ai, parts, { vision = false, system = SYSTEM } = {}) {
