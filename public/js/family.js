@@ -427,7 +427,8 @@
       'family:budget': () => showBudget(),
       'family:budget-save': (f) => saveBudget(f),
       'family:budget-del': dropFrom('budgets'),
-      'family:expense': () => showExpense(),
+      // The members first: a page opened long ago would offer to split with somebody who has left.
+      'family:expense': act(null, async (el) => { if (!(await load())) return renderFamilyPage(); paint(); showExpense(); el.disabled = false; return undefined; }),
       'family:expense-save': (f) => saveExpense(f),
       'family:expense-del': dropFrom('expenses'),
       'family:settlement-del': dropFrom('settlements'),

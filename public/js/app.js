@@ -1292,6 +1292,7 @@ async function renderDashboard() {
 
   const recentTransactions = await fetchTransactions({ limit: 5 });
   const statsData = (await fetchTransactionStats()) || {};
+  if (appState.currentPage !== 'dashboard') return; // another page was opened meanwhile: do not draw over it
 
   const accountsHtml = appState.accounts.map((account) => `
     <div class="account-summary">
@@ -1471,6 +1472,7 @@ async function renderDashboard() {
 
   if (window.FMSteps && typeof window.FMSteps.render === 'function') {
     try { await window.FMSteps.render(document.getElementById('sd-steps-holder'), frState); } catch (error) { console.error('First steps failed:', error); }
+    if (appState.currentPage !== 'dashboard') return;
   }
   const headImport = document.getElementById('sd-head-import');
   if (headImport) headImport.addEventListener('click', () => {
