@@ -933,13 +933,17 @@ function toCounts(existing) {
 //
 // In-file: a row with a bank id (OFX FITID, Wise ID) is a file duplicate only
 // when the same id repeats; identical rows with different ids are distinct
-// transactions. Rows without an id fall back to the fingerprint.
+// transactions. Without an id the running balance decides: the same balance after the payment is
+// the same line written twice. Otherwise two $3.25 coffees on one day are two payments, and
+// leaving one out made the balance wrong (22.12): marked `twin`, imported by default.
 function markDuplicates(rows, existing) {
   const remaining = toCounts(existing);
   const seenFp = new Set();
+  const seenLines = new Set();
   const seenIds = new Set();
   for (const r of rows) {
     r.duplicate = null;
+    r.twin = false;
     if (!r.fingerprint) continue;
     const left = remaining.get(r.fingerprint) || 0;
     if (left > 0) {
@@ -947,9 +951,12 @@ function markDuplicates(rows, existing) {
       remaining.set(r.fingerprint, left - 1);
     } else if (r.externalId) {
       if (seenIds.has(r.externalId)) r.duplicate = 'file';
-    } else if (seenFp.has(r.fingerprint)) {
+    } else if (r.balance != null && seenLines.has(r.fingerprint + '|' + r.balance)) {
       r.duplicate = 'file';
+    } else if (seenFp.has(r.fingerprint)) {
+      r.twin = true;
     }
+    if (r.balance != null) seenLines.add(r.fingerprint + '|' + r.balance);
     seenFp.add(r.fingerprint);
     if (r.externalId) seenIds.add(r.externalId);
   }
@@ -957,12 +964,13 @@ function markDuplicates(rows, existing) {
 }
 
 function summarize(rows) {
-  const stats = { total: rows.length, valid: 0, duplicates: 0, skipped: 0, errors: 0, sum: 0, income: 0, expense: 0, minDate: null, maxDate: null };
+  const stats = { total: rows.length, valid: 0, duplicates: 0, twins: 0, skipped: 0, errors: 0, sum: 0, income: 0, expense: 0, minDate: null, maxDate: null };
   for (const r of rows) {
     if (r.error) stats.errors++;
     else if (r.skipped) stats.skipped++;
     else if (r.duplicate) stats.duplicates++;
     else {
+      if (r.twin) stats.twins++;
       stats.valid++;
       stats.sum = money.add(stats.sum, r.amount);
       if (r.amount >= 0) stats.income = money.add(stats.income, r.amount);

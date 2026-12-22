@@ -99,6 +99,10 @@ describe('Your AI: keys', () => {
     expect(r.body.code).toBe('AI_KEY_REJECTED');
     expect(r.body.message).not.toContain('sk-bad-key-9999999999');
     expect((await dbAll(ctx.db, 'SELECT id FROM user_ai_keys WHERE user_id = ?', [bob.id]))).toHaveLength(0);
+    // Google answers a wrong key with 400, not 401
+    providers._setHttp(() => Promise.resolve({ status: 400, data: { error: { message: 'API key not valid. Please pass a valid API key.' } } }), 0);
+    await expect(providers.listModels({ provider: 'google', key: 'wrong-key-1234567890' })).rejects.toMatchObject({ code: 'AI_KEY_REJECTED' });
+    providers._setHttp(fakeHttp);
     const bad = await ctx.request.post('/api/ai/my/keys').set(auth(bob.token)).send({ provider: 'nope', key: 'whatever-123456' });
     expect(bad.body.code).toBe('AI_BAD_PROVIDER');
   });

@@ -726,6 +726,7 @@ function bankStatusLabel(row) {
   if (row.skipped) return ['skipped', `Skipped (${row.skipped})`];
   if (row.duplicate === 'existing') return ['dup', 'Already imported'];
   if (row.duplicate === 'file') return ['dup', 'Duplicate in file'];
+  if (row.twin) return ['new', 'New · same as another row'];
   return ['new', 'New'];
 }
 
@@ -977,6 +978,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
         <span><strong>${s.total}</strong> rows</span>
         <span class="bank-status bank-status-new">${s.valid} new</span>
         ${s.duplicates ? `<span class="bank-status bank-status-dup">${s.duplicates} duplicate${s.duplicates === 1 ? '' : 's'}</span>` : ''}
+        ${s.twins ? `<span class="bank-status bank-status-new">${s.twins} same as another row, counted as separate</span>` : ''}
         ${s.skipped ? `<span class="bank-status bank-status-skipped">${s.skipped} skipped</span>` : ''}
         ${s.errors ? `<span class="bank-status bank-status-error">${s.errors} error${s.errors === 1 ? '' : 's'}</span>` : ''}
         <span class="bank-summary-net">Selected <strong>${chosen.length}</strong> · net ${bankMoney(net, currency)}</span>`;

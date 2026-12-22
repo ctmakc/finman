@@ -6141,9 +6141,11 @@ var require_csvImportService = __commonJS({
     function markDuplicates(rows, existing) {
       const remaining = toCounts(existing);
       const seenFp = /* @__PURE__ */ new Set();
+      const seenLines = /* @__PURE__ */ new Set();
       const seenIds = /* @__PURE__ */ new Set();
       for (const r of rows) {
         r.duplicate = null;
+        r.twin = false;
         if (!r.fingerprint) continue;
         const left = remaining.get(r.fingerprint) || 0;
         if (left > 0) {
@@ -6151,21 +6153,25 @@ var require_csvImportService = __commonJS({
           remaining.set(r.fingerprint, left - 1);
         } else if (r.externalId) {
           if (seenIds.has(r.externalId)) r.duplicate = "file";
-        } else if (seenFp.has(r.fingerprint)) {
+        } else if (r.balance != null && seenLines.has(r.fingerprint + "|" + r.balance)) {
           r.duplicate = "file";
+        } else if (seenFp.has(r.fingerprint)) {
+          r.twin = true;
         }
+        if (r.balance != null) seenLines.add(r.fingerprint + "|" + r.balance);
         seenFp.add(r.fingerprint);
         if (r.externalId) seenIds.add(r.externalId);
       }
       return rows;
     }
     function summarize(rows) {
-      const stats = { total: rows.length, valid: 0, duplicates: 0, skipped: 0, errors: 0, sum: 0, income: 0, expense: 0, minDate: null, maxDate: null };
+      const stats = { total: rows.length, valid: 0, duplicates: 0, twins: 0, skipped: 0, errors: 0, sum: 0, income: 0, expense: 0, minDate: null, maxDate: null };
       for (const r of rows) {
         if (r.error) stats.errors++;
         else if (r.skipped) stats.skipped++;
         else if (r.duplicate) stats.duplicates++;
         else {
+          if (r.twin) stats.twins++;
           stats.valid++;
           stats.sum = money.add(stats.sum, r.amount);
           if (r.amount >= 0) stats.income = money.add(stats.income, r.amount);
@@ -16147,7 +16153,8 @@ var require_providers = __commonJS({
       }
       if (r.status >= 200 && r.status < 300) return r.data;
       const msg = scrub(providerMessage(r.data), key);
-      if (r.status === 401 || r.status === 403) throw new UserAiError("AI_KEY_REJECTED", `The key was rejected${msg ? ": " + msg : ""}`, 400);
+      const badKey = r.status === 400 && /api[ _]key (not valid|invalid|expired)|invalid api[ _]key/i.test(msg);
+      if (r.status === 401 || r.status === 403 || badKey) throw new UserAiError("AI_KEY_REJECTED", `The key was rejected${msg ? ": " + msg : ""}`, 400);
       if (r.status === 429) throw new UserAiError("AI_RATE_LIMIT", `The AI service limit is reached${msg ? ": " + msg : ""}`, 429);
       if (BUSY.has(r.status)) throw new UserAiError("AI_BUSY", `The AI service is busy right now, try again in a minute${msg ? ": " + msg : ""}`, 503);
       if (r.status === 404) throw new UserAiError("AI_MODEL_NOT_FOUND", `Not found${msg ? ": " + msg : ""}`, 400);

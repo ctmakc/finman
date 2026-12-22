@@ -207,16 +207,20 @@ describe('generic CSV auto-mapping', () => {
     ]);
   });
 
-  test('Withdrawals/Deposits columns + in-file duplicate flagged', () => {
+  test('Withdrawals/Deposits columns; two equal purchases are kept, a repeated line is not', () => {
     const p = csv.previewCsv(read('generic-debit-credit.csv'));
     expect(p.preset).toBeNull();
     expect(p.mapping.debit).toBe(2);
     expect(p.mapping.credit).toBe(3);
     expect(p.mapping.balance).toBe(4);
     expect(p.rows.map((r) => r.amount)).toEqual([-4.5, 2000, -4.5, -4.5]);
-    expect(p.rows.map((r) => r.duplicate)).toEqual([null, null, null, 'file']);
-    expect(p.stats.duplicates).toBe(1);
-    expect(p.stats.valid).toBe(3);
+    // two coffees on 2 October: the running balance falls twice, so both are real
+    expect(p.rows.map((r) => r.duplicate)).toEqual([null, null, null, null]);
+    expect(p.rows.map((r) => r.twin)).toEqual([false, false, false, true]);
+    expect(p.stats).toMatchObject({ valid: 4, duplicates: 0, twins: 1 });
+    // the same line with the same balance is the same payment written twice
+    const again = csv.previewCsv(read('generic-debit-credit.csv').trimEnd() + '\n2026-10-02,Coffee shop,4.50,,2986.50\n');
+    expect(again.rows.map((r) => r.duplicate)).toEqual([null, null, null, null, 'file']);
   });
 
   test('manual mapping overrides detection and dateOrder can be forced', () => {
