@@ -36,6 +36,7 @@ describe('AI Money Plan', () => {
     ctx = await makeApp();
     request = ctx.request;
     const uid = ctx.userId;
+    await dbRun(ctx.db, `INSERT INTO user_currency_settings (user_id, base_currency, display_currencies) VALUES (?, 'UAH', '["UAH"]')`, [uid]);
     await dbRun(ctx.db,
       `INSERT INTO accounts (user_id,name,currency,balance,account_type,is_active) VALUES (?,?,?,?,?,1)`,
       [uid, 'Main', 'UAH', 10000, 'card']);

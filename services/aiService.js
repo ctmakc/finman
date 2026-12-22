@@ -39,6 +39,15 @@ async function withBase(userId, rows, field = 'amount') {
   return { rows: out, currency: conv.baseCurrency };
 }
 
+// Goals and debts keep their own currency; to compare them with the monthly net we need the rate.
+async function ratesToBase(conv, rows) {
+  const map = new Map();
+  for (const r of rows) {
+    if (!map.has(r.currency)) map.set(r.currency, (await conv.convert(1000000, r.currency)) / 1000000);
+  }
+  return (currency) => (map.has(currency) ? map.get(currency) : 1);
+}
+
 async function getRecentTransactions(userId, limit = RECENT_TX_LIMIT) {
   return query(
     `SELECT t.id, t.date, t.description, t.category, t.amount, t.type,
@@ -361,6 +370,7 @@ async function analyzeSpending(userId) {
   const top = context.topSpendingCategories;
   const totalSpent = money.sum(top.map((c) => c.total));
   const analysis = {
+    currency: context.summary.currency,
     totalSpent,
     topCategories: top.map((c) => ({
       category: c.category,
@@ -973,6 +983,8 @@ async function buildFinancialPlan(userId, { now } = {}) {
   const savingsGap = money.round(targetMonthlySavings - net); // >0 => нужно ужаться
 
   // Финансирование целей: сколько в месяц нужно, чтобы успеть к target_date.
+  const conv = await fx.converterForUser(userId);
+  const rate = await ratesToBase(conv, [...goals, ...debts]);
   const goalPlans = goals
     .filter((g) => !g.is_completed)
     .map((g) => {
@@ -986,7 +998,7 @@ async function buildFinancialPlan(userId, { now } = {}) {
         targetDate: g.target_date || null,
         monthsLeft: months,
         monthlyNeeded,
-        onTrackHint: monthlyNeeded === null ? 'no-date' : (monthlyNeeded <= net ? 'affordable' : 'stretch'),
+        onTrackHint: monthlyNeeded === null ? 'no-date' : (monthlyNeeded * rate(g.currency) <= net ? 'affordable' : 'stretch'),
       };
     });
 
@@ -1000,9 +1012,10 @@ async function buildFinancialPlan(userId, { now } = {}) {
       remaining: money.round(money.sub(d.amount, d.paid_amount || 0)),
       dueDate: d.due_date || null,
     }))
-    .sort((a, b) => b.remaining - a.remaining);
+    .sort((a, b) => b.remaining * rate(b.currency) - a.remaining * rate(a.currency));
 
   const plan = {
+    currency: conv.baseCurrency,
     monthlyIncome: income,
     monthlyExpense: expense,
     monthlyNet: net,
@@ -1012,7 +1025,7 @@ async function buildFinancialPlan(userId, { now } = {}) {
     savingsGap,
     goals: goalPlans,
     debts: debtPlans,
-    totalDebt: money.sum(debtPlans.map((d) => d.remaining)),
+    totalDebt: money.round(money.sum(debtPlans.map((d) => d.remaining * rate(d.currency)))),
     topCategories,
   };
 
@@ -1081,12 +1094,15 @@ async function simulateScenario(userId, scenario = {}, { now } = {}) {
   const baselineRate = income > 0 ? money.round((net / income) * 100) : 0;
   const newRate = income > 0 ? money.round((newNet / income) * 100) : 0;
 
+  const conv = await fx.converterForUser(userId);
+  const rate = await ratesToBase(conv, goals);
   const goalImpact = goals
     .filter((g) => !g.is_completed)
     .map((g) => {
       const remaining = money.sub(g.target_amount, g.current_amount || 0);
-      const monthsBaseline = net > 0 ? Math.ceil(remaining / net) : null;
-      const monthsScenario = newNet > 0 ? Math.ceil(remaining / newNet) : null;
+      const inBase = remaining * rate(g.currency);
+      const monthsBaseline = net > 0 ? Math.ceil(inBase / net) : null;
+      const monthsScenario = newNet > 0 ? Math.ceil(inBase / newNet) : null;
       const monthsToDate = g.target_date ? monthsBetween(reference, g.target_date) : null;
       const requiredByDate = monthsToDate && monthsToDate > 0 ? money.round(remaining / monthsToDate) : null;
       return {
@@ -1097,11 +1113,12 @@ async function simulateScenario(userId, scenario = {}, { now } = {}) {
         monthsScenario,
         monthsSaved: monthsBaseline !== null && monthsScenario !== null ? monthsBaseline - monthsScenario : null,
         requiredByDate,
-        feasibleByDate: requiredByDate === null ? null : requiredByDate <= newNet,
+        feasibleByDate: requiredByDate === null ? null : requiredByDate * rate(g.currency) <= newNet,
       };
     });
 
   const result = {
+    currency: conv.baseCurrency,
     income,
     baseline: { monthlyExpense: expense, monthlyNet: net, savingsRate: baselineRate },
     scenario: { monthlyExpense: newExpense, monthlyNet: newNet, savingsRate: newRate, monthlyFreed },

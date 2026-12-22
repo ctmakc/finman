@@ -335,9 +335,7 @@ const AiCfoModule = {
     const container = document.getElementById('ai-plan');
     if (!container || !data) return;
     const p = data.plan || {};
-    const cur = (p.goals && p.goals[0] && p.goals[0].currency) ||
-                (p.debts && p.debts[0] && p.debts[0].currency) || '';
-    const fmt = (n) => this.fmtMoney(n, cur);
+    const fmt = (n, cur = p.currency) => this.fmtMoney(n, cur);
     const perMonth = t('ai.plan.perMonth');
     const rows = [];
     rows.push(`<div class="ai-plan-stat"><span>${t('ai.plan.savingsRate')}</span><strong>${this.escape(String(p.currentSavingsRate))}%</strong></div>`);
@@ -347,13 +345,13 @@ const AiCfoModule = {
     }
     let goalsHtml = '';
     (p.goals || []).forEach((g) => {
-      goalsHtml += `<li><strong>${this.escape(g.name)}</strong> — ${t('ai.plan.remaining', { amount: fmt(g.remaining) })}` +
-        `${g.monthlyNeeded ? `, ${fmt(g.monthlyNeeded)}${perMonth}` : ''}` +
+      goalsHtml += `<li><strong>${this.escape(g.name)}</strong> — ${t('ai.plan.remaining', { amount: fmt(g.remaining, g.currency) })}` +
+        `${g.monthlyNeeded ? `, ${fmt(g.monthlyNeeded, g.currency)}${perMonth}` : ''}` +
         `${g.monthsLeft ? ` ${t('ai.plan.monthsLeft', { n: this.escape(String(g.monthsLeft)) })}` : ''}</li>`;
     });
     let debtsHtml = '';
     (p.debts || []).forEach((d) => {
-      debtsHtml += `<li><strong>${this.escape(d.name)}</strong> — ${fmt(d.remaining)}</li>`;
+      debtsHtml += `<li><strong>${this.escape(d.name)}</strong> — ${fmt(d.remaining, d.currency)}</li>`;
     });
     const aiHtml = (data.aiConfigured && data.planText)
       ? `<div class="ai-plan-ai">${this.escape(data.planText).replace(/\n/g, '<br>')}</div>`
@@ -420,7 +418,7 @@ const AiCfoModule = {
     const b = r.baseline || {};
     const s = r.scenario || {};
     const fmt = (n) => (n === null || n === undefined ? '—' : this.escape(String(n)));
-    const money = (n) => this.fmtMoney(n);
+    const money = (n) => this.fmtMoney(n, r.currency);
     let goals = '';
     (r.goals || []).forEach((g) => {
       const sooner = g.monthsSaved && g.monthsSaved > 0 ? ` — ${t('ai.whatif.sooner', { n: this.escape(String(g.monthsSaved)) })}` : '';
@@ -541,12 +539,12 @@ const AiCfoModule = {
 
     let html = '<div class="ai-insights-card">';
     html += `<h4>${t('ai.insights.title')}</h4>`;
-    html += `<div class="ai-insights-summary">${t('common.income')}: <b>${this.fmtFigure(a.recentIncome)}</b> · ${t('common.expense')}: <b>${this.fmtFigure(a.recentExpense)}</b> · ${t('ai.insights.savings')}: <b>${this.escape(String(a.savingsRate || 0))}%</b></div>`;
+    html += `<div class="ai-insights-summary">${t('common.income')}: <b>${this.fmtMoney(a.recentIncome, a.currency)}</b> · ${t('common.expense')}: <b>${this.fmtMoney(a.recentExpense, a.currency)}</b> · ${t('ai.insights.savings')}: <b>${this.escape(String(a.savingsRate || 0))}%</b></div>`;
 
     if (cats.length) {
       html += '<ul class="ai-cat-list">';
       cats.forEach((c) => {
-        html += `<li><span>${this.escape(c.category)}</span><span>${this.fmtFigure(c.total)} (${this.escape(String(c.sharePercent))}%)</span></li>`;
+        html += `<li><span>${this.escape(c.category)}</span><span>${this.fmtMoney(c.total, a.currency)} (${this.escape(String(c.sharePercent))}%)</span></li>`;
       });
       html += '</ul>';
     }
@@ -613,10 +611,10 @@ const AiCfoModule = {
     if (data && data.narrative) {
       html += `<p class="ai-summary-text">${this.escape(data.narrative)}</p>`;
     }
-    html += `<div class="ai-summary-stats">${t('common.income')}: <b>${this.fmtFigure(stats.totalIncome)}</b> · ${t('common.expense')}: <b>${this.fmtFigure(stats.totalExpense)}</b> · ${t('ai.summary.net')}: <b>${this.fmtFigure(stats.netFlow)}</b> · ${t('ai.insights.savings')}: <b>${this.escape(String(stats.savingsRate || 0))}%</b></div>`;
+    html += `<div class="ai-summary-stats">${t('common.income')}: <b>${this.fmtMoney(stats.totalIncome, stats.currency)}</b> · ${t('common.expense')}: <b>${this.fmtMoney(stats.totalExpense, stats.currency)}</b> · ${t('ai.summary.net')}: <b>${this.fmtMoney(stats.netFlow, stats.currency)}</b> · ${t('ai.insights.savings')}: <b>${this.escape(String(stats.savingsRate || 0))}%</b></div>`;
     const top = (stats.topCategories || [])[0];
     if (top) {
-      html += `<div class="ai-summary-top">${t('ai.summary.top', { category: this.escape(top.category), total: this.fmtFigure(top.total) })}</div>`;
+      html += `<div class="ai-summary-top">${t('ai.summary.top', { category: this.escape(top.category), total: this.fmtMoney(top.total, stats.currency) })}</div>`;
     }
     if (data && data.aiUsed === false) {
       html += `<div class="ai-note">${t('ai.summary.connect')}</div>`;
