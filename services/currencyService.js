@@ -16,6 +16,7 @@
 
 const axios = require('axios');
 const Currency = require('../models/currency');
+const { get } = require('../db/database');
 const money = require('../lib/money');
 const logger = require('../lib/logger');
 const { AppError } = require('../middleware/error');
@@ -95,7 +96,31 @@ async function fetchLiveToUsd(code) {
   }
 }
 
+// The bank's table, once a day, when somebody asks for rates. Until 22.12 only a button did it,
+// and the table stood still for weeks.
+const REFRESH_RETRY_MS = 10 * 60 * 1000;
+let refreshing = null;
+let lastTry = 0;
+
 const currencyService = {
+  // Resolves when today's table is in place, or after waitMs with what there is.
+  async refreshDaily({ live = liveAllowed(), waitMs = 4000, now = Date.now() } = {}) {
+    if (!live) return false;
+    const today = new Date(now).toISOString().split('T')[0];
+    const last = await get("SELECT MAX(date) AS d FROM currency_rates WHERE source = 'nbu' AND to_currency = 'USD'");
+    if (last && last.d >= today) return false;
+    if (!refreshing) {
+      if (now - lastTry < REFRESH_RETRY_MS) return false;
+      lastTry = now;
+      refreshing = Currency.fetchRatesFromNBU().catch((e) => ({ success: false, error: e.message })).finally(() => { refreshing = null; });
+    }
+    let timer;
+    const done = await Promise.race([refreshing, new Promise((ok) => { timer = setTimeout(() => ok(null), waitMs); })]);
+    clearTimeout(timer);
+    return !!(done && done.success);
+  },
+  _resetRefresh() { refreshing = null; lastTry = 0; },
+
   CORE_CURRENCIES,
   FALLBACK_TO_USD,
   FALLBACK_DATE,

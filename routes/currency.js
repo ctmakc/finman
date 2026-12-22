@@ -61,6 +61,7 @@ router.get('/rates', authenticate, async (req, res) => {
     // way) that row would be plaintext on the server.
     const baseCurrency = base || (await Currency.getUserSettings(req.user.id)).base_currency;
 
+    await currencyService.refreshDaily();
     const rates = await Currency.getRatesForCurrency(baseCurrency);
     res.json({ base: baseCurrency, rates });
   } catch (error) {

@@ -2702,20 +2702,13 @@ var require_currency = __commonJS({
         const to = toCurrency.toUpperCase();
         if (from === to) return 1;
         const rateDate = date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-        let rate = await get(
-          `SELECT rate FROM currency_rates
-       WHERE from_currency = ? AND to_currency = ? AND date <= ?
-       ORDER BY date DESC LIMIT 1`,
-          [from, to, rateDate]
+        const row = await get(
+          `SELECT rate, from_currency AS f FROM currency_rates
+       WHERE ((from_currency = ? AND to_currency = ?) OR (from_currency = ? AND to_currency = ?)) AND date <= ?
+       ORDER BY date DESC, CASE WHEN from_currency = ? THEN 0 ELSE 1 END LIMIT 1`,
+          [from, to, to, from, rateDate, from]
         );
-        if (rate) return rate.rate;
-        rate = await get(
-          `SELECT rate FROM currency_rates
-       WHERE from_currency = ? AND to_currency = ? AND date <= ?
-       ORDER BY date DESC LIMIT 1`,
-          [to, from, rateDate]
-        );
-        if (rate) return 1 / rate.rate;
+        if (row && row.rate) return row.f === from ? row.rate : 1 / row.rate;
         if (from !== "USD" && to !== "USD") {
           const rateToUsd = await this.getRate(from, "USD", rateDate);
           const rateFromUsd = await this.getRate("USD", to, rateDate);
@@ -2757,7 +2750,7 @@ var require_currency = __commonJS({
         try {
           const https = require_https();
           const response = await new Promise((resolve, reject) => {
-            https.get("https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json", (res) => {
+            const rq = https.get("https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json", (res) => {
               let data = "";
               res.on("data", (chunk) => data += chunk);
               res.on("end", () => {
@@ -2769,22 +2762,30 @@ var require_currency = __commonJS({
               });
               res.on("error", reject);
             }).on("error", reject);
+            if (rq && typeof rq.setTimeout === "function") rq.setTimeout(8e3, () => rq.destroy(new Error("NBU timeout")));
           });
-          const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-          let saved = 0;
-          for (const item of response) {
-            const currencyCode = item.cc;
-            const rate = item.rate;
-            if (SUPPORTED_CURRENCIES.some((c) => c.code === currencyCode)) {
-              await this.saveRate(currencyCode, "UAH", rate, "nbu", today);
-              saved++;
-            }
-          }
+          const saved = await this.saveNbuTable(response);
           return { success: true, saved, source: "NBU" };
         } catch (error) {
           console.error("Error fetching NBU rates:", error);
           return { success: false, error: error.message };
         }
+      }
+      // One table, one day: every currency to UAH as printed, and to USD computed from the same
+      // table, so a cross rate never mixes the bank's figure with another source.
+      static async saveNbuTable(list, date = (/* @__PURE__ */ new Date()).toISOString().split("T")[0]) {
+        const rates = /* @__PURE__ */ new Map();
+        for (const item of Array.isArray(list) ? list : []) {
+          const code = String(item && item.cc || "").toUpperCase();
+          const rate = Number(item && item.rate);
+          if (rate > 0 && Number.isFinite(rate) && code !== "UAH" && SUPPORTED_CURRENCIES.some((c) => c.code === code)) rates.set(code, rate);
+        }
+        const usd = rates.get("USD");
+        for (const [code, rate] of rates) {
+          await this.saveRate(code, "UAH", rate, "nbu", date);
+          if (usd && code !== "USD") await this.saveRate(code, "USD", rate / usd, "nbu", date);
+        }
+        return rates.size;
       }
       // Обновить курсы с exchangerate.host (бесплатный API)
       static async fetchRatesFromExchangeRate(baseCurrency = "USD") {
@@ -3079,6 +3080,7 @@ var require_currencyService = __commonJS({
     init_globals();
     var axios = require_axios();
     var Currency = require_currency();
+    var { get } = require_database();
     var money = require_money();
     var logger = require_logger();
     var { AppError } = require_error();
@@ -3139,7 +3141,34 @@ var require_currencyService = __commonJS({
         return null;
       }
     }
+    var REFRESH_RETRY_MS = 10 * 60 * 1e3;
+    var refreshing = null;
+    var lastTry = 0;
     var currencyService = {
+      // Resolves when today's table is in place, or after waitMs with what there is.
+      async refreshDaily({ live = liveAllowed(), waitMs = 4e3, now = Date.now() } = {}) {
+        if (!live) return false;
+        const today = new Date(now).toISOString().split("T")[0];
+        const last = await get("SELECT MAX(date) AS d FROM currency_rates WHERE source = 'nbu' AND to_currency = 'USD'");
+        if (last && last.d >= today) return false;
+        if (!refreshing) {
+          if (now - lastTry < REFRESH_RETRY_MS) return false;
+          lastTry = now;
+          refreshing = Currency.fetchRatesFromNBU().catch((e) => ({ success: false, error: e.message })).finally(() => {
+            refreshing = null;
+          });
+        }
+        let timer;
+        const done = await Promise.race([refreshing, new Promise((ok) => {
+          timer = setTimeout(() => ok(null), waitMs);
+        })]);
+        clearTimeout(timer);
+        return !!(done && done.success);
+      },
+      _resetRefresh() {
+        refreshing = null;
+        lastTry = 0;
+      },
       CORE_CURRENCIES,
       FALLBACK_TO_USD,
       FALLBACK_DATE,
@@ -10509,6 +10538,7 @@ var require_currency2 = __commonJS({
       try {
         const { base } = req.query;
         const baseCurrency = base || (await Currency.getUserSettings(req.user.id)).base_currency;
+        await currencyService.refreshDaily();
         const rates = await Currency.getRatesForCurrency(baseCurrency);
         res.json({ base: baseCurrency, rates });
       } catch (error) {

@@ -38,7 +38,18 @@
    "accept": [
     "A2"
    ],
-   "passes": false
+   "passes": true,
+   "last": {
+    "result": "pass",
+    "at": "2026-12-22T11:10-05:00",
+    "by": "приёмщик-1 (ae0990cd)",
+    "how": "живой адрес, 390 и 1440, v37: разрыв -81.11 на строке 28, 49 строк загружены с предупреждением; второй снимок P2-1440.png",
+    "built_by": "proekt-finman-1222",
+    "where": "https://app.finman.money",
+    "commit": "0250b019b568eab7a58ef51c46778d2d42e83703",
+    "shot": "docs/path-shots/P2-20261222-111058.png",
+    "sha256": "3ca631fb5e35dd499a0711ea98e053f73f5af636f8a47a8c5e3a05fd5e52fad3"
+   }
   },
   {
    "id": "P3",
@@ -56,7 +67,18 @@
    "accept": [
     "A5"
    ],
-   "passes": false
+   "passes": true,
+   "last": {
+    "result": "pass",
+    "at": "2026-12-22T11:10-05:00",
+    "by": "приёмщик-2 (a3fb4df3)",
+    "how": "живой адрес, 390 и 1440, v37: два аккаунта, долг 50.00, после оплаты All settled up; второй снимок P3-1440.png",
+    "built_by": "proekt-finman-1222",
+    "where": "https://app.finman.money",
+    "commit": "0250b019b568eab7a58ef51c46778d2d42e83703",
+    "shot": "docs/path-shots/P3-20261222-111058.png",
+    "sha256": "78e551feacc0b598a59a76ae3d7df85f2e605085e60b1d00dae2514302ac6629"
+   }
   },
   {
    "id": "P4",
@@ -74,7 +96,18 @@
    "accept": [
     "A4"
    ],
-   "passes": false
+   "passes": true,
+   "last": {
+    "result": "pass",
+    "at": "2026-12-22T11:10-05:00",
+    "by": "приёмщик-2 (a3fb4df3)",
+    "how": "живой адрес, 390 и 1440, v37: плюс 6 операций, повтор ничего не добавил, на втором устройстве те же 14 строк; второй снимок P4-1440.png",
+    "built_by": "proekt-finman-1222",
+    "where": "https://app.finman.money",
+    "commit": "0250b019b568eab7a58ef51c46778d2d42e83703",
+    "shot": "docs/path-shots/P4-20261222-111059.png",
+    "sha256": "385dcd120704502c82c5f78fe2b96bbb556d0f721ba581cbd141829efb380ec8"
+   }
   },
   {
    "id": "P5",
@@ -91,7 +124,18 @@
    "accept": [
     "A3"
    ],
-   "passes": false
+   "passes": true,
+   "last": {
+    "result": "pass",
+    "at": "2026-12-22T11:10-05:00",
+    "by": "приёмщик-2 (a3fb4df3)",
+    "how": "живой адрес, 390 и 1440, v37: сумма 188.41 верна, ответ Gemini подменён, с настоящим ключом ответ не проверен; второй снимок P5-1440.png",
+    "built_by": "proekt-finman-1222",
+    "where": "https://app.finman.money",
+    "commit": "0250b019b568eab7a58ef51c46778d2d42e83703",
+    "shot": "docs/path-shots/P5-20261222-111059.png",
+    "sha256": "5c7015857ae9760267d1782db8a6f227aa6ad8f8482f5a01100a1f55c56c6b09"
+   }
   },
   {
    "id": "P6",
@@ -108,7 +152,18 @@
    "accept": [
     "A6"
    ],
-   "passes": false
+   "passes": true,
+   "last": {
+    "result": "pass",
+    "at": "2026-12-22T11:10-05:00",
+    "by": "приёмщик-1 (ae0990cd)",
+    "how": "живой адрес, 390 и 1440, v37: настоящий банк отказал неверному токену, загрузка с подменённым ответом банка; второй снимок P6-1440.png",
+    "built_by": "proekt-finman-1222",
+    "where": "https://app.finman.money",
+    "commit": "0250b019b568eab7a58ef51c46778d2d42e83703",
+    "shot": "docs/path-shots/P6-20261222-111059.png",
+    "sha256": "c51223be4b4d08d801ba7138e6b5ec13a839d1f99aae77dfb2c8080687121713"
+   }
   },
   {
    "id": "P7",
@@ -124,7 +179,26 @@
    "accept": [
     "A7"
    ],
-   "passes": false
+   "passes": true,
+   "last": {
+    "result": "pass",
+    "at": "2026-12-22T11:11-05:00",
+    "by": "приёмщик-1 (ae0990cd)",
+    "how": "живой адрес, 390 и 1440, v37: всё бесплатно, кнопок оплаты нет; второй снимок P7-1440.png",
+    "built_by": "proekt-finman-1222",
+    "where": "https://app.finman.money",
+    "commit": "0250b019b568eab7a58ef51c46778d2d42e83703",
+    "shot": "docs/path-shots/P7-20261222-111100.png",
+    "sha256": "f526fdccff457e2fa78566e403f410caaff87bf1a39d1b88108c0776cd6d3fae"
+   }
   }
- ]
+ ],
+ "checks": {
+  "cmd": "bash scripts/test-remote.sh",
+  "last": {
+   "exit": 0,
+   "at": "2026-12-22T11:12-05:00",
+   "commit": "0250b019b568eab7a58ef51c46778d2d42e83703"
+  }
+ }
 }
