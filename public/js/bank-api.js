@@ -625,6 +625,8 @@ function showAccountSelectionModal(connection) {
     showNotification('No synced accounts for this connection yet', 'warning');
     return;
   }
+  // One account: nothing to choose, go straight to the dates.
+  if (accounts.length === 1) return showSyncTransactionsModal(accounts[0]);
   const m = bankModal(
     'account-selection-modal',
     'Choose the account to sync',
