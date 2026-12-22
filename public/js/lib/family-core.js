@@ -19,18 +19,21 @@
     return out;
   }
 
-  // docs: [{ user_id, doc }]. Positive = the family owes this person.
-  function balances(docs) {
+  // docs: [{ user_id, doc }]. Positive = the family owes this person. known: the ids whose entries
+  // we have; the part of anybody else (a deleted account) is left out on both sides, otherwise what
+  // they had paid back would show as a debt again.
+  function balances(docs, known) {
+    var has = function (u) { return !known || known.indexOf(Number(u)) >= 0; };
     var net = {}; // currency -> user -> cents
     docs.forEach(function (d) {
       ((d.doc && d.doc.expenses) || []).forEach(function (e) {
         var cur = net[e.currency] || (net[e.currency] = {});
         var s = shares(e.cents, e.split || []);
         if (!Object.keys(s).length) return;
-        add(cur, d.user_id, e.cents);
-        Object.keys(s).forEach(function (u) { add(cur, u, -s[u]); });
+        Object.keys(s).forEach(function (u) { if (has(u)) { add(cur, d.user_id, s[u]); add(cur, u, -s[u]); } });
       });
       ((d.doc && d.doc.settlements) || []).forEach(function (p) {
+        if (!has(p.to)) return;
         var cur = net[p.currency] || (net[p.currency] = {});
         add(cur, d.user_id, p.cents); add(cur, p.to, -p.cents);
       });
@@ -39,8 +42,8 @@
   }
 
   // The fewest obvious transfers: the biggest debtor pays the biggest creditor.
-  function transfers(docs) {
-    var net = balances(docs); var out = [];
+  function transfers(docs, known) {
+    var net = balances(docs, known); var out = [];
     Object.keys(net).sort().forEach(function (c) {
       var list = Object.keys(net[c]).map(function (u) { return { u: Number(u), v: net[c][u] }; });
       var debt = list.filter(function (x) { return x.v < 0; }).sort(function (a, b) { return a.v - b.v || a.u - b.u; });
@@ -76,6 +79,18 @@
     return out.sort(function (a, b) { return a.category.localeCompare(b.category); });
   }
 
+  // What stays in the family when `id` leaves: the name, shared costs and paybacks, nothing else.
+  function ledger(docs, id) {
+    var out = { v: 1, name: '', expenses: [], settlements: [] };
+    docs.forEach(function (d) {
+      if (d.user_id !== id || !d.doc) return;
+      out.name = d.doc.name || out.name;
+      out.expenses = out.expenses.concat(d.doc.expenses || []);
+      out.settlements = out.settlements.concat(d.doc.settlements || []);
+    });
+    return out;
+  }
+
   function totals(docs) {
     var t = {};
     docs.forEach(function (d) { ((d.doc && d.doc.accounts) || []).forEach(function (a) { add(t, a.currency, a.cents); }); });
@@ -102,5 +117,5 @@
     };
   }
 
-  return { cents: cents, shares: shares, balances: balances, transfers: transfers, budgets: budgets, totals: totals, recent: recent, shareOf: shareOf };
+  return { cents: cents, shares: shares, balances: balances, transfers: transfers, ledger: ledger, budgets: budgets, totals: totals, recent: recent, shareOf: shareOf };
 });

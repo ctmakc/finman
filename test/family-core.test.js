@@ -55,3 +55,22 @@ test('only the chosen accounts are shared, without private fields', () => {
   expect(JSON.stringify(s)).not.toMatch(/PRIVATE-NOTE|Gift|"Private"/);
   expect(F.shareOf(accounts, rows, []).accounts).toEqual([]);
 });
+
+test('somebody who paid back and left does not turn into a debt again', () => {
+  const a = d(1, { expenses: [{ cents: 9000, currency: 'CAD', split: [1, 2] }], settlements: [{ to: 2, cents: 5000, currency: 'CAD' }] });
+  const b = d(2, { name: 'Ben', accounts: [{ id: 1 }], tx: [{ id: 1 }], expenses: [{ cents: 10000, currency: 'CAD', split: [1, 2] }], settlements: [{ to: 1, cents: 4500, currency: 'CAD' }] });
+  expect(F.transfers([a, b])).toEqual([]);
+  const left = d(2, F.ledger([a, b], 2));
+  expect(left.doc).toEqual({ v: 1, name: 'Ben', expenses: b.doc.expenses, settlements: b.doc.settlements });
+  expect(F.transfers([a, left], [1, 2])).toEqual([]);
+  // a deleted account leaves nothing: its part is dropped on both sides
+  expect(F.transfers([a], [1])).toEqual([]);
+});
+
+test('what a former member still owes can be marked as returned by the one who got it', () => {
+  const a = d(1, { expenses: [{ cents: 9000, currency: 'CAD', split: [1, 2] }] });
+  const left = d(2, F.ledger([d(2, { name: 'Ben' })], 2));
+  expect(F.transfers([a, left], [1, 2])).toEqual([{ from: 2, to: 1, cents: 4500, currency: 'CAD' }]);
+  a.doc.settlements = [{ to: 2, cents: -4500, currency: 'CAD' }];
+  expect(F.transfers([a, left], [1, 2])).toEqual([]);
+});
