@@ -20,7 +20,18 @@
    "accept": [
     "A1"
    ],
-   "passes": false
+   "passes": true,
+   "last": {
+    "result": "pass",
+    "at": "2026-12-22T11:21-05:00",
+    "by": "приёмщик-1 (ae0990cd)",
+    "how": "живой адрес, 390 и 1440, v38: с сайта через регистрацию, CSV и PDF до Home, расходы 1,627.52, суммы видны без прокрутки; второй снимок P1-390.png",
+    "built_by": "proekt-finman-1222",
+    "where": "https://app.finman.money",
+    "commit": "d92fd117c81332cc257a4db23d05750783953633",
+    "shot": "docs/path-shots/P1-20261222-112107.png",
+    "sha256": "c3a5c5f4a2e832ad4858773ae6db1c972ddfa00e69ea2805e2e63ffefca30b6f"
+   }
   },
   {
    "id": "P2",
@@ -197,8 +208,8 @@
   "cmd": "bash scripts/test-remote.sh",
   "last": {
    "exit": 0,
-   "at": "2026-12-22T11:12-05:00",
-   "commit": "0250b019b568eab7a58ef51c46778d2d42e83703"
+   "at": "2026-12-22T11:21-05:00",
+   "commit": "d92fd117c81332cc257a4db23d05750783953633"
   }
  }
 }
