@@ -32,3 +32,5 @@
 .fam-check input { width: 20px; height: 20px; flex: none; accent-color: var(--fm-primary); }
 .fam-leave { justify-self: start; }
 .fam-auth { margin: 0 0 16px; padding: 12px 14px; border-radius: 10px; background: var(--fm-primary-tint); }
+.fam-start .form-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+[id^="fam-"] form > p { margin: 0 0 16px; }
