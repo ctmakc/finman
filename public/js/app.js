@@ -1365,7 +1365,9 @@ async function renderDashboard() {
   const flowSymbol = currencySymbol(flowCurrency);
   const legend = noActivity
     ? 'Nothing recorded this month yet. Add one entry and this line starts filling.'
-    : (monthIn > 0
+    : (monthIn > 0 && monthOut > monthIn
+      ? `${statsData.mixedCurrencies ? flowCurrency + ' only: ' : ''}More went out than came in · day ${now.getDate()} of ${daysInMonth}`
+      : monthIn > 0
       ? `${statsData.mixedCurrencies ? flowCurrency + ' only: ' : ''}${outShare}% of what came in has gone out · day ${now.getDate()} of ${daysInMonth}`
       : `Money went out with nothing recorded coming in · day ${now.getDate()} of ${daysInMonth}`);
 

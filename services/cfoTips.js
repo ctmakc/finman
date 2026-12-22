@@ -12,6 +12,7 @@ const money = require('../lib/money');
 const dates = require('../lib/dates');
 const fx = require('../lib/fx');
 const { isCashflow } = require('../lib/txFilter');
+const { partialMonths } = require('../lib/fullMonths');
 const { detectRecurring } = require('./subscriptionDetector');
 
 const TZ = 'America/Toronto';
@@ -63,7 +64,8 @@ async function tips(userId, { now = new Date(), limit = 5 } = {}) {
     if (FEES.test(String(r.description || '')) || /^(bank )?fees?/i.test(String(r.category || ''))) fees.push(amt);
   }
   const thisKey = monthStart.slice(0, 7);
-  const pastKeys = Object.keys(byMonth).filter((k) => k < thisKey).sort().slice(-3);
+  const partial = await partialMonths(userId);
+  const pastKeys = Object.keys(byMonth).filter((k) => k < thisKey && !partial.has(k)).sort().slice(-3);
   const dayOfMonth = Number(today.slice(8));
   const daysInMonth = Number(dates.endOfMonthISO(today).slice(8));
   const share = dayOfMonth / daysInMonth;

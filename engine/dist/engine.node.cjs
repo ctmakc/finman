@@ -25339,6 +25339,25 @@ Week data: ${JSON.stringify(weekData)}`
   }
 });
 
+// lib/fullMonths.js
+var require_fullMonths = __commonJS({
+  "lib/fullMonths.js"(exports2, module2) {
+    init_globals();
+    var { query } = require_database();
+    var { cashflowOnly } = require_txFilter();
+    var LATEST_FIRST_DAY = 5;
+    async function partialMonths(userId) {
+      const cf = cashflowOnly();
+      const rows = await query(
+        `SELECT MIN(date) AS d FROM transactions WHERE user_id = ?${cf.sql} GROUP BY account_id`,
+        [userId, ...cf.params]
+      );
+      return new Set(rows.map((r) => String(r.d || "")).filter((d) => Number(d.slice(8, 10)) > LATEST_FIRST_DAY).map((d) => d.slice(0, 7)));
+    }
+    module2.exports = { partialMonths };
+  }
+});
+
 // services/cfoTips.js
 var require_cfoTips = __commonJS({
   "services/cfoTips.js"(exports2, module2) {
@@ -25349,6 +25368,7 @@ var require_cfoTips = __commonJS({
     var dates = require_dates();
     var fx = require_fx();
     var { isCashflow } = require_txFilter();
+    var { partialMonths } = require_fullMonths();
     var { detectRecurring } = require_subscriptionDetector();
     var TZ = "America/Toronto";
     var FIXED_CATS = /^(housing|rent|mortgage|utilities|insurance|transfer|investments?|savings|taxes|salary|income|loans?|debt|childcare|education|tuition)$/i;
@@ -25397,7 +25417,8 @@ var require_cfoTips = __commonJS({
         if (FEES.test(String(r.description || "")) || /^(bank )?fees?/i.test(String(r.category || ""))) fees.push(amt);
       }
       const thisKey = monthStart.slice(0, 7);
-      const pastKeys = Object.keys(byMonth).filter((k) => k < thisKey).sort().slice(-3);
+      const partial = await partialMonths(userId);
+      const pastKeys = Object.keys(byMonth).filter((k) => k < thisKey && !partial.has(k)).sort().slice(-3);
       const dayOfMonth = Number(today.slice(8));
       const daysInMonth = Number(dates.endOfMonthISO(today).slice(8));
       const share = dayOfMonth / daysInMonth;
@@ -25568,6 +25589,7 @@ var require_aiService = __commonJS({
     var insights = require_financialInsights();
     var fx = require_fx();
     var { cashflowOnly } = require_txFilter();
+    var { partialMonths } = require_fullMonths();
     var logger = require_logger();
     var RECENT_TX_LIMIT = 30;
     var TOP_CATEGORIES_LIMIT = 8;
@@ -26282,12 +26304,12 @@ ${t}` : text;
     async function usualMonth(userId, reference = /* @__PURE__ */ new Date()) {
       const cf = cashflowOnly("t");
       const raw = await query(
-        `SELECT substr(t.date, 1, 7) AS month, t.account_id AS account_id, t.type AS type, COALESCE(t.category, 'Uncategorized') AS category,
+        `SELECT substr(t.date, 1, 7) AS month, t.type AS type, COALESCE(t.category, 'Uncategorized') AS category,
             a.currency AS currency, SUM(ABS(t.amount)) AS total, COUNT(*) AS tx_count, MIN(t.date) AS first
        FROM transactions t
        LEFT JOIN accounts a ON a.id = t.account_id
       WHERE t.user_id = ?${cf.sql}
-      GROUP BY substr(t.date, 1, 7), t.account_id, t.type, COALESCE(t.category, 'Uncategorized'), a.currency`,
+      GROUP BY substr(t.date, 1, 7), t.type, COALESCE(t.category, 'Uncategorized'), a.currency`,
         [userId, ...cf.params]
       );
       const { rows, currency } = await withBase(userId, raw, "total");
@@ -26295,12 +26317,7 @@ ${t}` : text;
       const index = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1;
       const past = rows.filter((r) => r.month <= thisMonth);
       const first = past.map((r) => String(r.first)).sort()[0] || "";
-      const starts = /* @__PURE__ */ new Map();
-      for (const r of past) {
-        const d = String(r.first);
-        if (!starts.has(r.account_id) || d < starts.get(r.account_id)) starts.set(r.account_id, d);
-      }
-      const partial = new Set([...starts.values()].filter((d) => Number(d.slice(8, 10)) > 5).map((d) => d.slice(0, 7)));
+      const partial = await partialMonths(userId);
       const full = [...new Set(past.map((r) => r.month))].sort().filter((m) => m < thisMonth && !partial.has(m));
       let from;
       let to;

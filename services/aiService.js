@@ -16,6 +16,7 @@ const AiConversation = require('../models/aiConversation');
 const insights = require('./financialInsights');
 const fx = require('../lib/fx');
 const { cashflowOnly } = require('../lib/txFilter');
+const { partialMonths } = require('../lib/fullMonths');
 const logger = require('../lib/logger');
 
 // Сколько последних транзакций и сообщений тянуть в контекст.
@@ -971,12 +972,12 @@ function monthsBetween(from, to) {
 async function usualMonth(userId, reference = new Date()) {
   const cf = cashflowOnly('t');
   const raw = await query(
-    `SELECT substr(t.date, 1, 7) AS month, t.account_id AS account_id, t.type AS type, COALESCE(t.category, 'Uncategorized') AS category,
+    `SELECT substr(t.date, 1, 7) AS month, t.type AS type, COALESCE(t.category, 'Uncategorized') AS category,
             a.currency AS currency, SUM(ABS(t.amount)) AS total, COUNT(*) AS tx_count, MIN(t.date) AS first
        FROM transactions t
        LEFT JOIN accounts a ON a.id = t.account_id
       WHERE t.user_id = ?${cf.sql}
-      GROUP BY substr(t.date, 1, 7), t.account_id, t.type, COALESCE(t.category, 'Uncategorized'), a.currency`,
+      GROUP BY substr(t.date, 1, 7), t.type, COALESCE(t.category, 'Uncategorized'), a.currency`,
     [userId, ...cf.params]
   );
   const { rows, currency } = await withBase(userId, raw, 'total');
@@ -984,13 +985,7 @@ async function usualMonth(userId, reference = new Date()) {
   const index = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1;
   const past = rows.filter((r) => r.month <= thisMonth);
   const first = past.map((r) => String(r.first)).sort()[0] || '';
-  // Each account has its own first day: a card added on the 28th makes that month partial too.
-  const starts = new Map();
-  for (const r of past) {
-    const d = String(r.first);
-    if (!starts.has(r.account_id) || d < starts.get(r.account_id)) starts.set(r.account_id, d);
-  }
-  const partial = new Set([...starts.values()].filter((d) => Number(d.slice(8, 10)) > 5).map((d) => d.slice(0, 7)));
+  const partial = await partialMonths(userId); // a card added on the 28th makes that month partial too
   const full = [...new Set(past.map((r) => r.month))].sort().filter((m) => m < thisMonth && !partial.has(m));
   let from; let to;
   if (full.length) {
