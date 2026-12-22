@@ -832,6 +832,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
     drop.addEventListener('drop', (e) => setFile(e.dataTransfer.files && e.dataTransfer.files[0]));
     document.getElementById('biw-account').addEventListener('change', (e) => {
       state.accountId = e.target.value;
+      state.picked = true;
     });
     document.getElementById('biw-preset').addEventListener('change', (e) => {
       state.presetId = e.target.value;
@@ -1137,17 +1138,9 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
     );
   };
 
-  // Import target for a statement: the chosen account if its currency matches,
-  // else the first account in the statement's currency, else a new account.
-  const pickAccountFor = (task) => {
-    const cur = task.currency;
-    if (state.accountId === '__new') return '__new';
-    const chosen = accounts.find((a) => String(a.id) === String(state.accountId));
-    if (chosen && (!cur || !chosen.currency || chosen.currency === cur)) return String(chosen.id);
-    const same = cur ? accounts.find((a) => a.currency === cur) : null;
-    if (same) return String(same.id);
-    return '__new';
-  };
+  // Import target for a statement: what the person picked, else the account of the same bank and
+  // currency, else a new account (public/js/lib/statement-target.js).
+  const pickAccountFor = (task) => FMStatementTarget.pick(task, accounts, state.accountId, state.picked);
 
   const newAccountName = (task) => {
     const parts = [task.institution || (task.statement_type === 'card' ? 'Credit card' : 'Bank account')];
