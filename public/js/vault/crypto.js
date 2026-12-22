@@ -219,7 +219,7 @@
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(/@/.test(identifier) ? { email: identifier } : { username: identifier }),
         });
-        status = r.status;
+        status = r.ok ? 0 : r.status; // a broken answer with 200 is not «HTTP 200» to the person
         if (r.ok) {
           const pre = await r.json();
           if (pre && (pre.kdf === 'legacy' || (pre.kdf === 'fm1' && pre.salt))) return pre;

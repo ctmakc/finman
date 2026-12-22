@@ -331,6 +331,15 @@ const AiCfoModule = {
     }
   },
 
+  // «Average of Sep to Nov 2026», «December 2026 so far»: what the monthly figures stand on.
+  basisHtml(b) {
+    if (!b || !b.to) return '';
+    const name = (m) => { const [y, n] = String(m).split('-').map(Number); return new Date(y, n - 1, 1).toLocaleDateString(t('ai.plan.locale'), { month: 'short', year: 'numeric' }); };
+    const text = b.soFar ? t('ai.plan.basisNow', { month: name(b.to) })
+      : b.from === b.to ? t('ai.plan.basisOne', { month: name(b.to) }) : t('ai.plan.basis', { from: name(b.from), to: name(b.to) });
+    return `<p class="form-hint ai-plan-basis">${this.escape(text)}</p>`;
+  },
+
   renderPlan(data) {
     const container = document.getElementById('ai-plan');
     if (!container || !data) return;
@@ -360,6 +369,7 @@ const AiCfoModule = {
       <div class="ai-plan-card">
         <h4>${t('ai.plan.title')}</h4>
         <div class="ai-plan-stats">${rows.join('')}</div>
+        ${this.basisHtml(p.basis)}
         ${goalsHtml ? `<div class="ai-plan-section"><h5>${t('ai.plan.goals')}</h5><ul>${goalsHtml}</ul></div>` : ''}
         ${debtsHtml ? `<div class="ai-plan-section"><h5>${t('ai.plan.debts')}</h5><ul>${debtsHtml}</ul></div>` : ''}
         ${aiHtml}
@@ -433,6 +443,7 @@ const AiCfoModule = {
           <div class="ai-whatif-arrow">→</div>
           <div class="ai-whatif-col ai-whatif-after"><span>${t('ai.whatif.scenario')}</span><strong>${money(s.monthlyNet)}</strong><em>${fmt(s.savingsRate)}%</em></div>
         </div>
+        ${this.basisHtml(r.basis)}
         ${s.monthlyFreed ? `<p class="ai-whatif-freed">${t('ai.whatif.freed', { amount: `<strong>${money(s.monthlyFreed)}</strong>` })}</p>` : ''}
         ${goals ? `<ul class="ai-whatif-goals">${goals}</ul>` : ''}
         ${ai}

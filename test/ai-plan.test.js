@@ -111,3 +111,40 @@ describe('AI Money Plan', () => {
     mockProvider._configured = true;
   });
 });
+
+describe('a usual month is an average of full months, not a pile of the last rows', () => {
+  let ctx;
+  afterEach(async () => { if (ctx) await ctx.close(); ctx = null; });
+  const seed = async (rows) => {
+    ctx = await makeApp();
+    const uid = ctx.userId;
+    const acc = await dbRun(ctx.db, `INSERT INTO accounts (user_id,name,currency,balance,account_type,is_active) VALUES (?,'Main','CAD',0,'checking',1)`, [uid]);
+    for (const [date, amount, type, category] of rows) {
+      await dbRun(ctx.db, `INSERT INTO transactions (account_id,user_id,date,description,amount,type,category) VALUES (?,?,?,'x',?,?,?)`, [acc.id, uid, date, amount, type, category]);
+    }
+    return { uid, ai: require('../services/aiService') };
+  };
+  const month = (m) => [[`${m}-01`, 3000, 'income', 'Salary'], [`${m}-02`, -1000, 'expense', 'Housing'], [`${m}-10`, -300, 'expense', 'Groceries']];
+
+  test('four equal months: 1,700 a month is left, 10% off groceries is 30', async () => {
+    const { uid, ai } = await seed([...month('2026-09'), ...month('2026-10'), ...month('2026-11'), ...month('2026-12')]);
+    const now = new Date(2026, 11, 22);
+    const { plan } = await ai.buildFinancialPlan(uid, { now });
+    expect(plan).toMatchObject({ currency: 'CAD', monthlyIncome: 3000, monthlyExpense: 1300, monthlyNet: 1700, basis: { from: '2026-09', to: '2026-11', months: 3, soFar: false } });
+    const { result } = await ai.simulateScenario(uid, { cuts: [{ category: 'Groceries', percent: 10 }] }, { now });
+    expect(result.cuts[0].monthlySaved).toBe(30);
+    expect(result.scenario.monthlyNet).toBe(1730);
+  });
+
+  test('a statement that starts at the end of a month does not pass for a full month', async () => {
+    const { uid, ai } = await seed([['2026-11-28', 2650, 'income', 'Salary'], ...month('2026-12')]);
+    const { plan } = await ai.buildFinancialPlan(uid, { now: new Date(2026, 11, 22) });
+    expect(plan).toMatchObject({ monthlyIncome: 3000, monthlyNet: 1700, basis: { to: '2026-12', soFar: true } });
+  });
+
+  test('an empty month in between counts as a month', async () => {
+    const { uid, ai } = await seed([...month('2026-09'), ...month('2026-11')]);
+    const { plan } = await ai.buildFinancialPlan(uid, { now: new Date(2026, 11, 22) });
+    expect(plan).toMatchObject({ monthlyIncome: 2000, basis: { months: 3 } });
+  });
+});

@@ -25537,6 +25537,7 @@ var require_aiService = __commonJS({
     var AiConversation = require_aiConversation();
     var insights = require_financialInsights();
     var fx = require_fx();
+    var { cashflowOnly } = require_txFilter();
     var logger = require_logger();
     var RECENT_TX_LIMIT = 30;
     var TOP_CATEGORIES_LIMIT = 8;
@@ -26247,18 +26248,72 @@ ${t}` : text;
       if (isNaN(a.getTime()) || isNaN(b.getTime())) return null;
       return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
     }
+    async function usualMonth(userId, reference = /* @__PURE__ */ new Date()) {
+      const cf = cashflowOnly("t");
+      const raw = await query(
+        `SELECT substr(t.date, 1, 7) AS month, t.type AS type, COALESCE(t.category, 'Uncategorized') AS category,
+            a.currency AS currency, SUM(ABS(t.amount)) AS total, COUNT(*) AS tx_count, MIN(t.date) AS first
+       FROM transactions t
+       LEFT JOIN accounts a ON a.id = t.account_id
+      WHERE t.user_id = ?${cf.sql}
+      GROUP BY substr(t.date, 1, 7), t.type, COALESCE(t.category, 'Uncategorized'), a.currency`,
+        [userId, ...cf.params]
+      );
+      const { rows, currency } = await withBase(userId, raw, "total");
+      const thisMonth = `${reference.getFullYear()}-${String(reference.getMonth() + 1).padStart(2, "0")}`;
+      const index = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1;
+      const past = rows.filter((r) => r.month <= thisMonth);
+      const first = past.map((r) => String(r.first)).sort()[0] || "";
+      const full = [...new Set(past.map((r) => r.month))].sort().filter((m) => m < thisMonth && !(first.slice(0, 7) === m && Number(first.slice(8, 10)) > 5));
+      let from;
+      let to;
+      if (full.length) {
+        to = full[full.length - 1];
+        from = full.find((m) => index(m) > index(to) - 3);
+      } else {
+        from = to = past.some((r) => r.month === thisMonth) ? thisMonth : first.slice(0, 7) || thisMonth;
+      }
+      const months = index(to) - index(from) + 1;
+      let income = 0;
+      let expense = 0;
+      const cats = /* @__PURE__ */ new Map();
+      for (const r of past) {
+        if (r.month < from || r.month > to) continue;
+        if (r.type === "income") {
+          income = money.add(income, r.base);
+          continue;
+        }
+        expense = money.add(expense, r.base);
+        const c = cats.get(r.category) || { category: r.category, total: 0, txCount: 0 };
+        c.total = money.add(c.total, r.base);
+        c.txCount += r.tx_count;
+        cats.set(r.category, c);
+      }
+      income = money.round(income / months);
+      expense = money.round(expense / months);
+      return {
+        currency,
+        income,
+        expense,
+        net: money.sub(income, expense),
+        categories: [...cats.values()].map((c) => ({ ...c, total: money.round(c.total / months) })).sort((a, b) => b.total - a.total),
+        basis: { from, to, months, soFar: to === thisMonth }
+      };
+    }
+    function monthFacts(m) {
+      const span = m.basis.soFar ? `${m.basis.to} so far` : `average of ${m.basis.from} to ${m.basis.to}`;
+      return `My usual month (${span}, ${m.currency}): income ${m.income}, expense ${m.expense}, net ${m.net}. By category: ${m.categories.slice(0, TOP_CATEGORIES_LIMIT).map((c) => `${c.category} ${c.total}`).join(", ") || "none"}.`;
+    }
     async function buildFinancialPlan(userId, { now } = {}) {
       const reference = now ? now instanceof Date ? now : new Date(now) : /* @__PURE__ */ new Date();
       const context = await buildFinancialContext(userId);
-      const [goals, debts, , topCategories] = await Promise.all([
+      const [goals, debts, month] = await Promise.all([
         getGoals(userId),
         getDebts(userId),
-        getBudgets(userId),
-        getTopSpendingCategories(userId)
+        usualMonth(userId, reference)
       ]);
-      const income = context.summary.recentIncome || 0;
-      const expense = context.summary.recentExpense || 0;
-      const net = context.summary.recentNetFlow || 0;
+      const { income, expense, net, basis } = month;
+      const topCategories = month.categories.slice(0, TOP_CATEGORIES_LIMIT);
       const currentSavingsRate = income > 0 ? money.round(net / income * 100) : 0;
       const targetSavingsRate = Math.max(currentSavingsRate, 20);
       const targetMonthlySavings = money.round(income * targetSavingsRate / 100);
@@ -26288,6 +26343,7 @@ ${t}` : text;
       })).sort((a, b) => b.remaining * rate(b.currency) - a.remaining * rate(a.currency));
       const plan = {
         currency: conv.baseCurrency,
+        basis,
         monthlyIncome: income,
         monthlyExpense: expense,
         monthlyNet: net,
@@ -26305,6 +26361,7 @@ ${t}` : text;
         const system = buildSystemPrompt(context.text);
         const userMsg = [
           "Build me a concrete, prioritized MONTHLY FINANCIAL PLAN based STRICTLY on my data above.",
+          monthFacts(month),
           "Structure it as short sections with bullet points:",
           "1) Savings target \u2014 recommend a monthly savings amount and rate, and whether I am on track.",
           "2) Where to cut \u2014 2-3 SPECIFIC spending categories to trim, each with a concrete amount and a realistic new target.",
@@ -26325,13 +26382,9 @@ ${t}` : text;
     async function simulateScenario(userId, scenario = {}, { now } = {}) {
       const reference = now ? now instanceof Date ? now : new Date(now) : /* @__PURE__ */ new Date();
       const context = await buildFinancialContext(userId);
-      const [goals, topCategories] = await Promise.all([
-        getGoals(userId),
-        getTopSpendingCategories(userId)
-      ]);
-      const income = context.summary.recentIncome || 0;
-      const expense = context.summary.recentExpense || 0;
-      const net = context.summary.recentNetFlow || 0;
+      const [goals, month] = await Promise.all([getGoals(userId), usualMonth(userId, reference)]);
+      const { income, expense, net, basis } = month;
+      const topCategories = month.categories;
       const catSpend = {};
       topCategories.forEach((c) => {
         catSpend[c.category] = c.total;
@@ -26374,6 +26427,7 @@ ${t}` : text;
       });
       const result = {
         currency: conv.baseCurrency,
+        basis,
         income,
         baseline: { monthlyExpense: expense, monthlyNet: net, savingsRate: baselineRate },
         scenario: { monthlyExpense: newExpense, monthlyNet: newNet, savingsRate: newRate, monthlyFreed },
@@ -26385,7 +26439,7 @@ ${t}` : text;
       if (provider.isConfigured() && (appliedCuts.length || extraMonthlySaving)) {
         const system = buildSystemPrompt(context.text);
         const changes = appliedCuts.map((c) => `cut ${c.category} by ${c.percent}% (saves ${c.monthlySaved})`).concat(extraMonthlySaving ? [`save an extra ${extraMonthlySaving}/month`] : []).join("; ");
-        const userMsg = `WHAT-IF scenario: if I ${changes}, my monthly savings would change from ${net} to ${newNet} (rate ${baselineRate}% -> ${newRate}%). In 2-3 short sentences, tell me the impact on my goals and whether this is worth it. Use my real numbers, be encouraging and concrete.`;
+        const userMsg = `${monthFacts(month)} WHAT-IF scenario: if I ${changes}, my monthly savings would change from ${net} to ${newNet} (rate ${baselineRate}% -> ${newRate}%). In 2-3 short sentences, tell me the impact on my goals and whether this is worth it. Use my real numbers, be encouraging and concrete.`;
         const r = await provider.chat({
           system,
           messages: [{ role: "user", content: userMsg }],
