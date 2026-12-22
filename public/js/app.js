@@ -266,7 +266,10 @@ async function initApp() {
   try {
     if (localStorage.getItem('fm_tpl')) startPage = 'invoices';
   } catch (e) { /* storage blocked */ }
+  // A family invite link waited through sign-up the same way (family-invite.js).
+  if (window.FMFamilyInvite && window.FMFamilyInvite.get()) startPage = 'family';
   navigateTo(startPage, { replace: true });
+  if (startPage !== 'family' && window.FMFamily) setTimeout(window.FMFamily.background, 4000);
 }
 
 // ---------------------------------------------------------------------------
@@ -1065,6 +1068,7 @@ function renderLoginPage() {
 
   const startBtn = document.querySelector(`.auth-tab[data-tab="${startTab}"]`);
   if (startBtn) startBtn.click();
+  if (window.FMFamily) window.FMFamily.authNotice();
 
   document.querySelectorAll('.auth-pass-toggle').forEach((btn) => {
     btn.addEventListener('click', () => {

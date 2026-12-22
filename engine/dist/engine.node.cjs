@@ -2916,6 +2916,7 @@ var require_net = __commonJS({
     init_globals();
     var { ctx: ctx2, EngineUnavailable } = require_context();
     var PUBLIC_DATA = /^(?:[a-z0-9-]+\.)*(stooq\.com|stooq\.pl|bank\.gov\.ua|exchangerate\.host)$/i;
+    var DIRECT_BANKS = /* @__PURE__ */ new Set(["api.monobank.ua"]);
     async function unlocked(fn) {
       const release = !!(ctx2.lock && ctx2.lock.held && !ctx2.inTx);
       const saved = { inst: ctx2.inst, sql: ctx2.sql, user: ctx2.user, serverFetch: ctx2.serverFetch };
@@ -2944,6 +2945,9 @@ var require_net = __commonJS({
       const host = hostOf(url);
       if (PUBLIC_DATA.test(host) && typeof ctx2.serverFetch === "function") {
         return unlocked(() => ctx2.serverFetch(url, init));
+      }
+      if (DIRECT_BANKS.has(host) && /^https:/i.test(url) && typeof fetch === "function") {
+        return unlocked(() => fetch(url, { ...init, credentials: "omit", referrerPolicy: "no-referrer" }));
       }
       const err = new EngineUnavailable(`network access to ${host || url}`);
       err.code = "ENOTAVAIL";
@@ -7124,7 +7128,7 @@ var require_bank_api_config = __commonJS({
         authType: "api_key",
         requiresRedirect: false,
         tokenInstructions: 'Open the Monobank app \u2192 Settings \u2192 "API for developers" (or visit api.monobank.ua), sign in with your phone and copy the personal token. The token is read-only.',
-        rateLimitNote: "Monobank allows one statement request per account every 60 seconds and at most 31 days per request.",
+        rateLimitNote: "Monobank answers one request a minute, up to 31 days at a time. If it says \u201Cwait\u201D, try again in 60 seconds.",
         endpoints: {
           clientInfo: "/personal/client-info",
           statement: "/personal/statement/{account}/{from}/{to}"
@@ -7408,11 +7412,33 @@ var require_bankApiService = __commonJS({
       if (t === "fop") return "checking";
       return "checking";
     }
+    function monoAccounts(data) {
+      const accounts = Array.isArray(data?.accounts) ? data.accounts : [];
+      const out = [];
+      for (const acc of accounts) {
+        const currency = currencyFromNumeric(acc.currencyCode);
+        if (!currency) continue;
+        const balanceMinor = Number(acc.balance) || 0;
+        const limitMinor = Number(acc.creditLimit) || 0;
+        out.push({
+          id: acc.id,
+          name: acc.maskedPan?.[0] ? `Monobank ${acc.maskedPan[0]}` : `Monobank ${acc.type || "card"}`,
+          accountNumber: acc.id,
+          type: mapMonoAccountType(acc.type),
+          // Monobank's `balance` includes the credit limit: own money = balance - creditLimit.
+          balance: money.round((balanceMinor - limitMinor) / 100),
+          creditLimit: money.round(limitMinor / 100),
+          currency,
+          iban: acc.iban || null
+        });
+      }
+      return out;
+    }
     function monoErrorMessage(error) {
       const status = error.response?.status;
       const desc = error.response?.data?.errorDescription;
       if (status === 403) return "Monobank rejected the token (403). Check the token in the Monobank app.";
-      if (status === 429) return "Monobank rate limit: one statement request per account every 60 seconds.";
+      if (status === 429) return "Monobank allows one request a minute. Wait 60 seconds and try again.";
       if (desc) return `Monobank: ${desc}`;
       return error.message || "Monobank request failed";
     }
@@ -7449,7 +7475,10 @@ var require_bankApiService = __commonJS({
             return {
               ok: true,
               clientName: res.data?.name || null,
-              accounts: Array.isArray(res.data?.accounts) ? res.data.accounts.length : 0
+              accounts: Array.isArray(res.data?.accounts) ? res.data.accounts.length : 0,
+              // The bank allows one client-info request a minute: hand the accounts over with the
+              // check, so connecting does not need a second request that would answer 429.
+              bankAccounts: monoAccounts(res.data)
             };
           } catch (error) {
             return { ok: false, message: monoErrorMessage(error) };
@@ -7463,26 +7492,7 @@ var require_bankApiService = __commonJS({
         if (bankId === "monobank") {
           try {
             const res = await axios.get(`${cfg.apiUrl}${cfg.endpoints.clientInfo}`, { headers, timeout: HTTP_TIMEOUT_MS });
-            const accounts = Array.isArray(res.data?.accounts) ? res.data.accounts : [];
-            const out = [];
-            for (const acc of accounts) {
-              const currency = currencyFromNumeric(acc.currencyCode);
-              if (!currency) continue;
-              const balanceMinor = Number(acc.balance) || 0;
-              const limitMinor = Number(acc.creditLimit) || 0;
-              out.push({
-                id: acc.id,
-                name: acc.maskedPan?.[0] ? `Monobank ${acc.maskedPan[0]}` : `Monobank ${acc.type || "card"}`,
-                accountNumber: acc.id,
-                type: mapMonoAccountType(acc.type),
-                // Monobank's `balance` includes the credit limit: own money = balance - creditLimit.
-                balance: money.round((balanceMinor - limitMinor) / 100),
-                creditLimit: money.round(limitMinor / 100),
-                currency,
-                iban: acc.iban || null
-              });
-            }
-            return out;
+            return monoAccounts(res.data);
           } catch (error) {
             throw new Error(monoErrorMessage(error));
           }
@@ -8139,9 +8149,11 @@ var require_bank_api = __commonJS({
           if (!verification.ok) return fail(res, 400, verification.message || "The bank rejected this token");
         }
         const connection = await BankConnection.createOrUpdate({ userId: req.user.id, bankId, accessToken: token });
+        const saved = verification && verification.bankAccounts && verification.bankAccounts.length ? await saveBankAccounts(req.user.id, await BankConnection.findById(connection.id, req.user.id), verification.bankAccounts, bank.name) : [];
         res.json({
           success: true,
           connectionId: connection.id,
+          accountsSaved: saved.length,
           bankName: bank.name,
           verified: !!(verification && verification.ok),
           clientName: verification ? verification.clientName : null,
@@ -8164,6 +8176,46 @@ var require_bank_api = __commonJS({
         fail(res, 500, "Failed to disconnect the bank");
       }
     });
+    async function saveBankAccounts(userId, connection, bankAccounts, bankName) {
+      const existing = await Account.findByUserId(userId);
+      const byNumber = new Map(existing.map((a) => [a.account_number, a]));
+      const result = [];
+      await transaction(async () => {
+        for (const ba of bankAccounts) {
+          const found = byNumber.get(ba.accountNumber);
+          if (found) {
+            await Account.update(found.id, userId, {
+              name: found.name || ba.name,
+              bankName,
+              currency: ba.currency,
+              balance: ba.balance,
+              accountType: ba.type
+            });
+            result.push({ ...found, name: found.name || ba.name, balance: ba.balance, currency: ba.currency, updated: true });
+          } else {
+            const created = await Account.create({
+              userId,
+              name: ba.name,
+              accountNumber: ba.accountNumber,
+              bankName,
+              currency: ba.currency,
+              balance: ba.balance,
+              accountType: ba.type
+            });
+            result.push({ ...created, updated: false });
+          }
+        }
+        await BankConnection.createOrUpdate({
+          userId,
+          bankId: connection.bank_id,
+          accessToken: connection.access_token,
+          refreshToken: connection.refresh_token || null,
+          expiresAt: connection.expires_at || null,
+          accountIds: result.map((a) => a.id)
+        });
+      });
+      return result;
+    }
     router.post("/sync-accounts/:connectionId", authenticate, async (req, res) => {
       try {
         const connection = await BankConnection.findById(req.params.connectionId, req.user.id);
@@ -8171,44 +8223,7 @@ var require_bank_api = __commonJS({
         const bank = bankSummary(connection.bank_id);
         const bankName = bank ? bank.name : connection.bank_id;
         const bankAccounts = await bankApiService.getAccounts(connection.bank_id, connection);
-        const existing = await Account.findByUserId(req.user.id);
-        const byNumber = new Map(existing.map((a) => [a.account_number, a]));
-        const { transaction: transaction2 } = require_database();
-        const result = [];
-        await transaction2(async () => {
-          for (const ba of bankAccounts) {
-            const found = byNumber.get(ba.accountNumber);
-            if (found) {
-              await Account.update(found.id, req.user.id, {
-                name: found.name || ba.name,
-                bankName,
-                currency: ba.currency,
-                balance: ba.balance,
-                accountType: ba.type
-              });
-              result.push({ ...found, name: found.name || ba.name, balance: ba.balance, currency: ba.currency, updated: true });
-            } else {
-              const created = await Account.create({
-                userId: req.user.id,
-                name: ba.name,
-                accountNumber: ba.accountNumber,
-                bankName,
-                currency: ba.currency,
-                balance: ba.balance,
-                accountType: ba.type
-              });
-              result.push({ ...created, updated: false });
-            }
-          }
-          await BankConnection.createOrUpdate({
-            userId: req.user.id,
-            bankId: connection.bank_id,
-            accessToken: connection.access_token,
-            refreshToken: connection.refresh_token || null,
-            expiresAt: connection.expires_at || null,
-            accountIds: result.map((a) => a.id)
-          });
-        });
+        const result = await saveBankAccounts(req.user.id, connection, bankAccounts, bankName);
         res.json({ success: true, accounts: result });
       } catch (error) {
         console.error("Error syncing accounts:", error);
@@ -17497,8 +17512,9 @@ var require_billingService = __commonJS({
         features: [
           "Accounts and transactions",
           "Budgets and goals",
-          "CSV import"
-        ]
+          "Statement import: CSV, Excel, OFX, QFX, PDF or photo"
+        ],
+        featureKeys: ["accounts", "budgets", "import"]
       },
       {
         id: "pro",
@@ -17509,10 +17525,11 @@ var require_billingService = __commonJS({
         interval: "month",
         features: [
           "Everything in Free",
-          "AI finance assistant",
-          "Bank sync",
-          "Anomaly detection"
-        ]
+          "AI CFO: ask about your money through your own ChatGPT, Claude or Gemini",
+          "Monobank sync with a personal token",
+          "Unusual spending alerts"
+        ],
+        featureKeys: ["allFree", "ai", "monobank", "anomalies"]
       },
       {
         id: "family",
@@ -17523,10 +17540,10 @@ var require_billingService = __commonJS({
         interval: "month",
         features: [
           "Everything in Pro",
-          "Family sharing and shared budget",
-          "Up to 5 members",
-          "Priority support"
-        ]
+          "Family sharing: shared accounts, budgets and who owes whom",
+          "Up to 5 members"
+        ],
+        featureKeys: ["allPro", "sharing", "members"]
       }
     ];
     function stripePriceIdFor(planId) {
@@ -17553,7 +17570,7 @@ var require_billingService = __commonJS({
       }
     }
     function getPlans() {
-      return PLANS.map((p) => ({ ...p, features: [...p.features] }));
+      return PLANS.map((p) => ({ ...p, features: [...p.features], featureKeys: [...p.featureKeys] }));
     }
     function getPlan(planId) {
       const p = PLANS.find((x) => x.id === planId || x.tier === planId);
@@ -23121,23 +23138,31 @@ var require_agent = __commonJS({
     }
     var retryDelayMs = 3e3;
     var busy = (e) => !!e && (["AI_BUSY", "AI_RATE_LIMIT", "AI_TIMEOUT"].includes(e.code) || /HTTP (429|500|502|503|504)\b/.test(String(e.message || "")) || e.code === "AI_REQUEST_FAILED" && !/HTTP \d/.test(String(e.message || "")));
+    var spent = (e) => !!e && (e.code === "AI_RATE_LIMIT" || /HTTP 429\b/.test(String(e.message || "")));
     function platformModels(vision) {
       const text = proc.env.STATEMENT_AI_MODEL || void 0;
       const vis = proc.env.STATEMENT_AI_VISION_MODEL || text;
-      return vision && vis !== text ? [vis, text] : [text];
+      const google = !proc.env.STATEMENT_AI_PROVIDER || /^(google|gemini)/.test(proc.env.STATEMENT_AI_PROVIDER);
+      const spares = (proc.env.STATEMENT_AI_SPARE_MODEL || (text && google && /^gemini/.test(text) ? "gemini-3.1-flash-lite,gemini-4-helium" : "")).split(",").map((x) => x.trim()).filter((x) => x && x !== text && x !== vis);
+      const first = vision && vis !== text ? [vis, text] : [text, text];
+      return spares.length ? [...first, ...spares, spares[0]] : [...first, first[1]];
     }
     async function callModel(ai, parts, { vision = false, system = SYSTEM } = {}) {
-      const models = ai.source === "user" ? [ai.model] : platformModels(vision);
-      for (let attempt = 0; ; attempt += 1) {
-        const model = models[Math.min(attempt, models.length - 1)];
+      const models = ai.source === "user" ? [ai.model, ai.model, ai.model] : platformModels(vision);
+      for (let i = 0; ; ) {
         try {
-          return await callModelOnce(ai, parts, model, system);
+          return await callModelOnce(ai, parts, models[i], system);
         } catch (e) {
-          if (!busy(e) || attempt >= 2) throw e;
-          await new Promise((ok) => setTimeout(ok, retryDelayMs * (attempt + 1)));
+          if (!busy(e)) throw e;
+          let next = i + 1;
+          if (spent(e) && ai.source !== "user") while (next < models.length && models[next] === models[i]) next += 1;
+          if (next >= models.length) throw ai.source === "user" ? e : busyError();
+          if (models[next] === models[i] || !spent(e)) await new Promise((ok) => setTimeout(ok, retryDelayMs * (i + 1)));
+          i = next;
         }
       }
     }
+    var busyError = () => new StatementError("STATEMENT_AI_BUSY", "Finman AI is overloaded and could not read this file. Nothing was saved. Try again in an hour, or import the CSV, OFX or Excel file from your online banking: those are read without AI.", 503);
     function _setRetryDelay(ms) {
       retryDelayMs = ms;
     }
@@ -23394,7 +23419,23 @@ ${pg ? pg.text : ""}` }];
       const p = proof.prove({ opening_cents: m2.opening_cents, closing_cents: m2.closing_cents, rows, kind: m2.statement_type });
       return { meta: m2, proof: p };
     }
-    module2.exports = { _setRetryDelay, applyLook, read, reprove, detectKind, parseJson, normalizeRows, meta, check, dateIssues, SYSTEM, StatementError, MAX_REREADS };
+    module2.exports = {
+      _callModel: callModel,
+      _platformModels: platformModels,
+      _setRetryDelay,
+      applyLook,
+      read,
+      reprove,
+      detectKind,
+      parseJson,
+      normalizeRows,
+      meta,
+      check,
+      dateIssues,
+      SYSTEM,
+      StatementError,
+      MAX_REREADS
+    };
   }
 });
 
@@ -28293,7 +28334,10 @@ var require_track = __commonJS({
       "statement_import_unchecked",
       "spreadsheet_converted",
       // weekly 21.12: the AI chat answered with an error (code only) — the encrypted engine's errors never reach the server
-      "ai_chat_failed"
+      "ai_chat_failed",
+      // family 22.12: shared something / settled a cost (created and joined are written by the server)
+      "family_shared",
+      "family_cost_added"
     ]);
     var ME_PROPS = /* @__PURE__ */ new Set(["code", "ext", "page", "source", "mode", "bank", "rows", "local", "kind", "step", "sinceStart", "emailVerified", "demo", "done", "total", "current", "from"]);
     var DAILY = /* @__PURE__ */ new Set(["report_viewed", "example_report_viewed", "summary_viewed", "onboarding_firstrun_shown", "onboarding_steps_shown"]);
@@ -30147,14 +30191,15 @@ var require_routes = __commonJS({
       "/api/v1",
       "/api/invoice-links",
       "/api/invoice-shares",
+      "/api/family-space",
       "/oauth",
       "/mcp",
       "/.well-known",
       "/op"
     ];
     var VAULT_UNAVAILABLE = [
-      ["POST", /^\/api\/bank-api\/(connect|connect-custom)\/[^/]+(\/direct)?\/?$/],
-      ["POST", /^\/api\/bank-api\/(sync-accounts|sync-transactions)\/[^/]+\/?$/]
+      ["POST", /^\/api\/bank-api\/connect\/(?!monobank(?:\/|$))[^/]+(\/direct)?\/?$/],
+      ["POST", /^\/api\/bank-api\/connect-custom\/[^/]+(\/direct)?\/?$/]
     ];
     function pathOf(url) {
       let p = String(url || "");
@@ -30190,7 +30235,7 @@ var require_routes = __commonJS({
 var require_schema = __commonJS({
   "engine/schema.sql"(exports2, module2) {
     module2.exports = `-- engine/schema.sql \u2014 GENERATED by engine/build.js from db/database.js initDatabase() + migrations/.
--- Do not edit. 77 tables, 38 migrations.
+-- Do not edit. 80 tables, 39 migrations.
 CREATE TABLE IF NOT EXISTS users (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           username TEXT UNIQUE NOT NULL,
@@ -31233,6 +31278,32 @@ CREATE TABLE IF NOT EXISTS user_files (
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
 ;;
+CREATE TABLE IF NOT EXISTS family_spaces (
+        id TEXT PRIMARY KEY,
+        owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+;;
+CREATE TABLE IF NOT EXISTS family_space_members (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        space_id TEXT NOT NULL REFERENCES family_spaces(id) ON DELETE CASCADE,
+        wrapped_key TEXT NOT NULL,
+        doc BLOB,
+        doc_version INTEGER NOT NULL DEFAULT 0,
+        doc_updated_at DATETIME,
+        joined_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+;;
+CREATE TABLE IF NOT EXISTS family_space_invites (
+        id TEXT PRIMARY KEY,
+        space_id TEXT NOT NULL REFERENCES family_spaces(id) ON DELETE CASCADE,
+        created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        wrapped_key TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        expires_at DATETIME NOT NULL,
+        used_at DATETIME
+      );
+;;
 CREATE TABLE IF NOT EXISTS onboarding_progress (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL,
@@ -31358,6 +31429,10 @@ CREATE INDEX IF NOT EXISTS idx_transactions_receipt ON transactions (receipt_id)
 ;;
 CREATE INDEX IF NOT EXISTS idx_user_files_user ON user_files (user_id);
 ;;
+CREATE INDEX IF NOT EXISTS idx_family_space_members_space ON family_space_members (space_id);
+;;
+CREATE INDEX IF NOT EXISTS idx_family_space_invites_space ON family_space_invites (space_id);
+;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('001_users_subscription');
 ;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('002_ai_conversations');
@@ -31433,6 +31508,8 @@ INSERT OR IGNORE INTO schema_migrations (name) VALUES ('038_feedback_done');
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('039_tx_supplier_subcategory');
 ;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('040_receipt_attach');
+;;
+INSERT OR IGNORE INTO schema_migrations (name) VALUES ('041_family_spaces');
 `;
   }
 });
@@ -32663,6 +32740,49 @@ var require_receipt_attach = __commonJS({
   }
 });
 
+// migrations/041_family_spaces.js
+var require_family_spaces = __commonJS({
+  "migrations/041_family_spaces.js"(exports2, module2) {
+    init_globals();
+    module2.exports = {
+      name: "041_family_spaces",
+      async up(db2) {
+        await db2.run(`
+      CREATE TABLE IF NOT EXISTS family_spaces (
+        id TEXT PRIMARY KEY,
+        owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+        await db2.run(`
+      CREATE TABLE IF NOT EXISTS family_space_members (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        space_id TEXT NOT NULL REFERENCES family_spaces(id) ON DELETE CASCADE,
+        wrapped_key TEXT NOT NULL,
+        doc BLOB,
+        doc_version INTEGER NOT NULL DEFAULT 0,
+        doc_updated_at DATETIME,
+        joined_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+        await db2.run("CREATE INDEX IF NOT EXISTS idx_family_space_members_space ON family_space_members (space_id)");
+        await db2.run(`
+      CREATE TABLE IF NOT EXISTS family_space_invites (
+        id TEXT PRIMARY KEY,
+        space_id TEXT NOT NULL REFERENCES family_spaces(id) ON DELETE CASCADE,
+        created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        wrapped_key TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        expires_at DATETIME NOT NULL,
+        used_at DATETIME
+      )
+    `);
+        await db2.run("CREATE INDEX IF NOT EXISTS idx_family_space_invites_space ON family_space_invites (space_id)");
+      }
+    };
+  }
+});
+
 // finman-virtual:migrations
 var require_migrations = __commonJS({
   "finman-virtual:migrations"(exports2, module2) {
@@ -32705,7 +32825,8 @@ var require_migrations = __commonJS({
       { file: "037_transaction_note.js", mod: require_transaction_note() },
       { file: "038_feedback_done.js", mod: require_feedback_done() },
       { file: "039_tx_supplier_subcategory.js", mod: require_tx_supplier_subcategory() },
-      { file: "040_receipt_attach.js", mod: require_receipt_attach() }
+      { file: "040_receipt_attach.js", mod: require_receipt_attach() },
+      { file: "041_family_spaces.js", mod: require_family_spaces() }
     ];
   }
 });
@@ -33364,7 +33485,7 @@ var Engine = class {
       else for (const [k, v] of Object.entries(h)) if (v != null) headers[k.toLowerCase()] = String(v);
     }
     if (routes.vaultUnavailable(method, path)) {
-      return jsonResult(409, { error: true, success: false, code: "VAULT_UNAVAILABLE", message: "Live bank connections are not available while your data is encrypted. Import a CSV or OFX statement instead." });
+      return jsonResult(409, { error: true, success: false, code: "VAULT_UNAVAILABLE", message: "This bank cannot be connected directly. Import its statement file instead: CSV, OFX, QFX or PDF." });
     }
     if (method === "POST" && /^\/api\/sync\/run\/?$/.test(path)) {
       return jsonResult(200, { success: true, data: { summary: { connections: 0, accounts: 0, fetched: 0, inserted: 0, skipped: 0, errors: 0 }, available: false, code: "VAULT_UNAVAILABLE" } });

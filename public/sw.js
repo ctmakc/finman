@@ -18,7 +18,7 @@
 // precache); activate удаляет все НЕ-текущие кэши, включая старый finman-v3-api
 // с ответами API.
 
-const CACHE_VERSION = 'finman-v31'; // v31 (22.12): the Google button keeps its place while loading, the sign-up form no longer jumps; v30 (21.12): Excel .xlsx import (read in the browser), a statement that does not prove can be imported «without the check»; v29 (14.12): Google vault opens on other devices (Settings → Encryption), sign-out keeps the only key, Spanish/French CSV columns, CSV mapping opens on the same file, statement cap 40 with the time it frees up; v28 (10.12): First steps «Ask about your money in ChatGPT or Claude» after own data; v27 (07.12): file uploads bypass the service worker (iPhone Safari cut the statement body), statements never go into demo accounts; v26 (05.12): deleting a receipt or its last transaction deletes the encrypted photo on the server; v25 (05.12): merchant logos left of each transaction, supplier, subcategories, tags, «where the money went» report (migrations/039); v24 (05.12): receipt photo in the transaction form (camera / gallery, read, attached encrypted); v23 (05.12): thank-you emails after a report and after «implemented»; v22 (05.12): thank-you screen after a feedback message, sender + «implemented» on /admin; v21 (05.12): the person's own note on a transaction (migrations/037); v20 (05.12): engine rebuilt with the night bughunt fixes (import rounding, empty amounts, regex rules, receipts, SSRF); v19 (05.12): server-queued vault jobs (remove_demo), own rows kept from demo accounts; v18 (05.12): hidden demo accounts count as demo; v17 (04.12): «Ask Finman» helper
+const CACHE_VERSION = 'finman-v33'; // v33 (22.12): family sharing between separate accounts (invite link, shared accounts, budgets, who owes whom), encrypted with a family key; v32 (22.12): Monobank connects from the browser, own import removes the example, plans page says what is free; v31 (22.12): the Google button keeps its place while loading, the sign-up form no longer jumps; v30 (21.12): Excel .xlsx import (read in the browser), a statement that does not prove can be imported «without the check»; v29 (14.12): Google vault opens on other devices (Settings → Encryption), sign-out keeps the only key, Spanish/French CSV columns, CSV mapping opens on the same file, statement cap 40 with the time it frees up; v28 (10.12): First steps «Ask about your money in ChatGPT or Claude» after own data; v27 (07.12): file uploads bypass the service worker (iPhone Safari cut the statement body), statements never go into demo accounts; v26 (05.12): deleting a receipt or its last transaction deletes the encrypted photo on the server; v25 (05.12): merchant logos left of each transaction, supplier, subcategories, tags, «where the money went» report (migrations/039); v24 (05.12): receipt photo in the transaction form (camera / gallery, read, attached encrypted); v23 (05.12): thank-you emails after a report and after «implemented»; v22 (05.12): thank-you screen after a feedback message, sender + «implemented» on /admin; v21 (05.12): the person's own note on a transaction (migrations/037); v20 (05.12): engine rebuilt with the night bughunt fixes (import rounding, empty amounts, regex rules, receipts, SSRF); v19 (05.12): server-queued vault jobs (remove_demo), own rows kept from demo accounts; v18 (05.12): hidden demo accounts count as demo; v17 (04.12): «Ask Finman» helper
 const STATIC_CACHE = CACHE_VERSION + '-static';
 
 const STATIC_ASSETS = [
@@ -35,6 +35,7 @@ const STATIC_ASSETS = [
   '/css/parts/ai.css',
   '/css/parts/firstrun.css',
   '/css/parts/engage.css',
+  '/css/parts/family.css',
   '/css/parts/money-map.css',
   '/css/fresh.css',
   '/css/native.css',
@@ -60,6 +61,8 @@ const STATIC_ASSETS = [
   '/js/tx-receipt.js',
   '/js/transactions.js',
   '/js/budgets.js',
+  '/js/family-invite.js',
+  '/js/lib/family-core.js',
   '/js/family.js',
   '/js/recurring.js',
   '/js/currency.js',

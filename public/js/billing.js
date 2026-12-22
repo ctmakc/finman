@@ -54,7 +54,7 @@
       const { plans, meta } = await loadPlans();
       const currentTier = _currentUserTier();
       const disabledBanner = meta && meta.billingConfigured === false
-        ? `<div class="alert alert-warning"><i class="fas fa-info-circle"></i> ${t('billing.demoBanner')}</div>`
+        ? `<div class="alert alert-info"><i class="fas fa-info-circle"></i> ${t('billing.freeNow')}</div>`
         : '';
       mainContent.innerHTML = `
         <div class="billing-page">
@@ -63,7 +63,7 @@
           </div>
           ${disabledBanner}
           <div class="card-grid billing-plans">
-            ${plans.map((p) => _renderPlanCard(p, currentTier)).join('')}
+            ${plans.map((p) => _renderPlanCard(p, currentTier, !(meta && meta.billingConfigured === false))).join('')}
           </div>
         </div>`;
     } catch (e) {
@@ -80,16 +80,26 @@
     return 'free';
   }
 
-  function _renderPlanCard(p, currentTier) {
+  function _featureText(text, key) {
+    if (!key) return text;
+    const k = 'billing.f.' + key;
+    const v = t(k);
+    return v && v !== k ? v : text;
+  }
+
+  function _renderPlanCard(p, currentTier, payable) {
     const isCurrent = p.tier === currentTier || p.id === currentTier;
     const priceLabel = p.price > 0 ? t('billing.perMonth', { price: _money(p.price, p.currency) }) : t('billing.free');
     const esc = (typeof UI !== 'undefined' && UI.esc) ? UI.esc : (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    const features = (p.features || []).map((f) => `<li><i class="fas fa-check"></i> ${esc(f)}</li>`).join('');
+    const features = (p.features || []).map((f, i) => `<li><i class="fas fa-check" aria-hidden="true"></i> ${esc(_featureText(f, (p.featureKeys || [])[i]))}</li>`).join('');
     let action;
     if (isCurrent) {
       action = `<button class="btn btn-outline" disabled>${t('billing.currentPlan')}</button>`;
     } else if (p.tier === 'free' || p.id === 'free') {
       action = `<button class="btn btn-outline" disabled>${t('billing.basic')}</button>`;
+    } else if (!payable) {
+      // Payment is off: no button that can only answer with an error.
+      action = `<span class="billing-open">${t('billing.openNow')}</span>`;
     } else {
       action = `<button class="btn btn-primary" onclick="startCheckout('${esc(p.id)}')"><i class="fas fa-arrow-up"></i> ${t('billing.upgradeTo', { name: esc(p.name) })}</button>`;
     }

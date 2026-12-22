@@ -990,7 +990,7 @@
     } catch (_) { /* analytics never breaks the app */ }
   }
 
-  const SERVER_ONLY = /^\/api\/(auth|t|vault|health|ready|billing|invoice-links|invoice-shares|v1|oauth|mcp)(\/|$)/;
+  const SERVER_ONLY = /^\/api\/(auth|t|vault|health|ready|billing|invoice-links|invoice-shares|family-space|v1|oauth|mcp)(\/|$)/;
 
   window.fetch = async function (input, init) {
     let path;
@@ -1133,6 +1133,16 @@
     async wrapForGrant(secretBytes) {
       if (!st.vaultKey) throw new Error('Vault is locked');
       return C.wrap(await C.kekFromGrant(secretBytes), st.vaultKey, C.wrapAad(st.user.id, 'grant'));
+    },
+    // Family (22.12): the family key is wrapped with this vault's key, so every device of the
+    // person opens it and the server only stores the wrap.
+    async wrapFamilyKey(familyKey) {
+      if (!st.vaultKey || !st.user) throw new Error('Vault is locked');
+      return C.wrap(st.vaultKey, familyKey, C.wrapAad(st.user.id, 'family'));
+    },
+    async unwrapFamilyKey(wrapped) {
+      if (!st.vaultKey || !st.user) throw new Error('Vault is locked');
+      return C.unwrap(st.vaultKey, wrapped, C.wrapAad(st.user.id, 'family'));
     },
     _state: st,
   };

@@ -116,11 +116,37 @@ function mapMonoAccountType(type) {
   return 'checking'; // black, platinum, iron, yellow, madeInUkraine
 }
 
+// client-info -> the app's account rows.
+function monoAccounts(data) {
+  const accounts = Array.isArray(data?.accounts) ? data.accounts : [];
+  const out = [];
+  for (const acc of accounts) {
+    const currency = currencyFromNumeric(acc.currencyCode);
+    // An account in a currency we cannot name would be created in the
+    // app's default currency; leave it out instead of mislabelling it.
+    if (!currency) continue;
+    const balanceMinor = Number(acc.balance) || 0;
+    const limitMinor = Number(acc.creditLimit) || 0;
+    out.push({
+      id: acc.id,
+      name: acc.maskedPan?.[0] ? `Monobank ${acc.maskedPan[0]}` : `Monobank ${acc.type || 'card'}`,
+      accountNumber: acc.id,
+      type: mapMonoAccountType(acc.type),
+      // Monobank's `balance` includes the credit limit: own money = balance - creditLimit.
+      balance: money.round((balanceMinor - limitMinor) / 100),
+      creditLimit: money.round(limitMinor / 100),
+      currency,
+      iban: acc.iban || null
+    });
+  }
+  return out;
+}
+
 function monoErrorMessage(error) {
   const status = error.response?.status;
   const desc = error.response?.data?.errorDescription;
   if (status === 403) return 'Monobank rejected the token (403). Check the token in the Monobank app.';
-  if (status === 429) return 'Monobank rate limit: one statement request per account every 60 seconds.';
+  if (status === 429) return 'Monobank allows one request a minute. Wait 60 seconds and try again.';
   if (desc) return `Monobank: ${desc}`;
   return error.message || 'Monobank request failed';
 }
@@ -162,7 +188,10 @@ class BankApiService {
         return {
           ok: true,
           clientName: res.data?.name || null,
-          accounts: Array.isArray(res.data?.accounts) ? res.data.accounts.length : 0
+          accounts: Array.isArray(res.data?.accounts) ? res.data.accounts.length : 0,
+          // The bank allows one client-info request a minute: hand the accounts over with the
+          // check, so connecting does not need a second request that would answer 429.
+          bankAccounts: monoAccounts(res.data)
         };
       } catch (error) {
         return { ok: false, message: monoErrorMessage(error) };
@@ -178,28 +207,7 @@ class BankApiService {
     if (bankId === 'monobank') {
       try {
         const res = await axios.get(`${cfg.apiUrl}${cfg.endpoints.clientInfo}`, { headers, timeout: HTTP_TIMEOUT_MS });
-        const accounts = Array.isArray(res.data?.accounts) ? res.data.accounts : [];
-        const out = [];
-        for (const acc of accounts) {
-          const currency = currencyFromNumeric(acc.currencyCode);
-          // An account in a currency we cannot name would be created in the
-          // app's default currency; leave it out instead of mislabelling it.
-          if (!currency) continue;
-          const balanceMinor = Number(acc.balance) || 0;
-          const limitMinor = Number(acc.creditLimit) || 0;
-          out.push({
-            id: acc.id,
-            name: acc.maskedPan?.[0] ? `Monobank ${acc.maskedPan[0]}` : `Monobank ${acc.type || 'card'}`,
-            accountNumber: acc.id,
-            type: mapMonoAccountType(acc.type),
-            // Monobank's `balance` includes the credit limit: own money = balance - creditLimit.
-            balance: money.round((balanceMinor - limitMinor) / 100),
-            creditLimit: money.round(limitMinor / 100),
-            currency,
-            iban: acc.iban || null
-          });
-        }
-        return out;
+        return monoAccounts(res.data);
       } catch (error) {
         throw new Error(monoErrorMessage(error));
       }

@@ -147,7 +147,11 @@ async function connectBankWithToken(bankId, token) {
       showNotification(data.message || 'The bank rejected this token', 'error');
       return null;
     }
-    showNotification(data.clientName ? `Connected ${data.bankName} for ${data.clientName}` : `${data.bankName} connected`, 'success');
+    if (data.accountsSaved && typeof fetchAccounts === 'function') await fetchAccounts();
+    if (data.accountsSaved) await bankExampleOut('own_bank');
+    const who = data.clientName ? `Connected ${data.bankName} for ${data.clientName}.` : `${data.bankName} connected.`;
+    const added = data.accountsSaved ? ` Accounts added: ${data.accountsSaved}. Next: press “Sync transactions”.` : '';
+    showNotification(who + added, 'success');
     return data;
   } catch (error) {
     console.error('Error connecting bank:', error);
@@ -267,7 +271,13 @@ async function commitStatementImport(accountId, rows, options = {}) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.message || 'Import failed');
   if (data && data.inserted > 0 && window.FMFeedback) window.FMFeedback.afterImport();
+  if (data && data.inserted > 0) await bankExampleOut('own_statement');
   return data;
+}
+
+// Own money is in: the sample household leaves the screen (public/js/firstrun.js exampleOut).
+async function bankExampleOut(from) {
+  if (window.FirstRun && typeof window.FirstRun.exampleOut === 'function') await window.FirstRun.exampleOut(from);
 }
 
 // ==================== Statement Agent (PDF / photo) ====================
@@ -575,7 +585,7 @@ function showTokenConnectModal(bank) {
       <div class="form-group">
         <label for="bank-token-input" class="form-label">Personal token</label>
         <input type="password" id="bank-token-input" class="form-control" autocomplete="off" spellcheck="false" placeholder="Paste the token" required>
-        <p class="form-hint">The token is checked with the bank before it is stored, and stored encrypted.</p>
+        <p class="form-hint">Your browser checks the token with the bank first. It is stored encrypted with your data, and it can only read, never pay.</p>
       </div>
       <div class="form-actions">
         <button type="button" class="btn btn-outline" id="bank-token-cancel">Cancel</button>
@@ -1546,6 +1556,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
         if (unchecked) {
           try { if (window.FMTrack && typeof window.FMTrack.act === 'function') window.FMTrack.act('statement_import_unchecked', { mode: t.status, rows: result.inserted }); } catch (_) {}
         }
+        if (result.inserted > 0) await bankExampleOut('own_statement');
         if (typeof fetchAccounts === 'function') await fetchAccounts();
         accounts = bankImportTargets();
         renderStatementDone(result, accountName || result.account || '');
