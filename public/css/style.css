@@ -4591,6 +4591,7 @@ body.fm-drawer-open { overflow: hidden; }
 
 /* --- Google sign-in (login page; token-based, light+dark follow the theme) --- */
 .auth-social { margin-bottom: 1rem; }
+.auth-social.is-pending { visibility: hidden; }
 .btn-google {
   display: flex; align-items: center; justify-content: center; gap: .6rem;
   width: 100%; padding: .7rem 1rem; cursor: pointer;

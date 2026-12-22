@@ -305,6 +305,7 @@
 
     // Apple is always offered on iOS; Google only when the server has it.
     social.hidden = false;
+    social.classList.remove('is-pending');
     google.hidden = true;
     fetch('/api/auth/google/status').then(function (r) { return r.ok ? r.json() : null; }).then(function (s) {
       if (s && s.enabled) google.hidden = false;

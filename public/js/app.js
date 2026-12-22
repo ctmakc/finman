@@ -878,13 +878,16 @@ async function loadBaseCurrencySettings() {
 // the query string or server access logs.
 // ---------------------------------------------------------------------------
 async function revealGoogleSignIn() {
+  // The block keeps its height while we ask, so the form below does not jump under the finger.
+  let enabled = false;
   try {
     const r = await fetch('/api/auth/google/status');
-    if (!r.ok) return;
-    const { enabled } = await r.json();
-    const el = document.getElementById('auth-social');
-    if (el && enabled) el.hidden = false;
+    if (r.ok) ({ enabled } = await r.json());
   } catch (_) { /* keep hidden */ }
+  const el = document.getElementById('auth-social');
+  if (!el) return;
+  if (enabled) el.classList.remove('is-pending');
+  else if (el.classList.contains('is-pending')) el.hidden = true;
 }
 
 // Google sign-in started on the MCP connector consent page (/oauth/authorize) comes back
@@ -959,7 +962,7 @@ function renderLoginPage() {
           <p>${at('auth.page.tagline')}</p>
         </div>
 
-        <div class="auth-social" id="auth-social" hidden>
+        <div class="auth-social is-pending" id="auth-social">
           <a class="btn-google" href="/api/auth/google">
             <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
               <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/>
