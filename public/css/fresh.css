@@ -737,6 +737,8 @@
 }
 /* Inside a table cell the plate keeps its own alignment. */
 :root td > .empty-state.fm-empty { margin: var(--space-2) 0; }
+/* Table cells are nowrap on phones: the text of the empty plate was cut at the edge. */
+:root td .empty-state.fm-empty { white-space: normal; }
 @media (max-width: 720px) {
   :root .empty-state.fm-empty { padding: 24px 20px; }
   :root .fm-empty .fm-empty-actions { flex-direction: column; align-items: stretch; }

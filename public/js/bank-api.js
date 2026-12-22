@@ -207,6 +207,7 @@ async function syncBankTransactions(accountId, startDate, endDate) {
       return null;
     }
     const skipped = data.skipped ? `, ${data.skipped} already there` : '';
+    if (data.inserted && window.FMFamily) setTimeout(window.FMFamily.background, 1500);
     showNotification(`Imported ${data.inserted} transaction${data.inserted === 1 ? '' : 's'}${skipped}`, 'success');
     return data;
   } catch (error) {
@@ -277,6 +278,8 @@ async function commitStatementImport(accountId, rows, options = {}) {
 
 // Own money is in: the sample household leaves the screen (public/js/firstrun.js exampleOut).
 async function bankExampleOut(from) {
+  // The family sees the new rows without waiting for my next visit (public/js/family.js).
+  if (window.FMFamily) setTimeout(window.FMFamily.background, 1500);
   if (window.FirstRun && typeof window.FirstRun.exampleOut === 'function') await window.FirstRun.exampleOut(from);
 }
 
@@ -419,8 +422,8 @@ function renderBankConnectionsList(connections) {
           <p class="bank-connection-accounts">${c.accountIds && c.accountIds.length ? `${c.accountIds.length} linked account${c.accountIds.length === 1 ? '' : 's'}` : 'No accounts synced yet'}</p>
         </div>
         <div class="bank-connection-actions">
-          <button type="button" class="btn btn-sm btn-primary" data-connection-action="sync-accounts" data-connection-id="${bankEsc(c.id)}"><i class="fas fa-sync"></i> Sync accounts</button>
-          <button type="button" class="btn btn-sm btn-outline" data-connection-action="sync-transactions" data-connection-id="${bankEsc(c.id)}"><i class="fas fa-exchange-alt"></i> Sync transactions</button>
+          <button type="button" class="btn btn-sm btn-primary" data-connection-action="sync-transactions" data-connection-id="${bankEsc(c.id)}"><i class="fas fa-exchange-alt"></i> Sync transactions</button>
+          <button type="button" class="btn btn-sm btn-outline" data-connection-action="sync-accounts" data-connection-id="${bankEsc(c.id)}"><i class="fas fa-sync"></i> Update balances</button>
           <button type="button" class="btn btn-sm btn-danger" data-connection-action="disconnect" data-connection-id="${bankEsc(c.id)}"><i class="fas fa-unlink"></i> Disconnect</button>
         </div>
       </div>`
@@ -625,6 +628,8 @@ function showAccountSelectionModal(connection) {
     showNotification('No synced accounts for this connection yet', 'warning');
     return;
   }
+  // One account: nothing to choose, go straight to the dates.
+  if (accounts.length === 1) return showSyncTransactionsModal(accounts[0]);
   const m = bankModal(
     'account-selection-modal',
     'Choose the account to sync',
@@ -662,7 +667,7 @@ function showSyncTransactionsModal(account) {
   const today = new Date();
   const monthAgo = new Date();
   monthAgo.setDate(today.getDate() - 30);
-  const iso = (d) => d.toISOString().slice(0, 10);
+  const iso = (d) => UI.ymd(d); // the local day: toISOString gave tomorrow after 19:00 in Ottawa
   const m = bankModal(
     'sync-transactions-modal',
     'Sync transactions',
@@ -721,6 +726,7 @@ function bankStatusLabel(row) {
   if (row.skipped) return ['skipped', `Skipped (${row.skipped})`];
   if (row.duplicate === 'existing') return ['dup', 'Already imported'];
   if (row.duplicate === 'file') return ['dup', 'Duplicate in file'];
+  if (row.twin) return ['new', 'New · same as another row'];
   return ['new', 'New'];
 }
 
@@ -972,6 +978,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
         <span><strong>${s.total}</strong> rows</span>
         <span class="bank-status bank-status-new">${s.valid} new</span>
         ${s.duplicates ? `<span class="bank-status bank-status-dup">${s.duplicates} duplicate${s.duplicates === 1 ? '' : 's'}</span>` : ''}
+        ${s.twins ? `<span class="bank-status bank-status-new">${s.twins} same as another row, counted as separate</span>` : ''}
         ${s.skipped ? `<span class="bank-status bank-status-skipped">${s.skipped} skipped</span>` : ''}
         ${s.errors ? `<span class="bank-status bank-status-error">${s.errors} error${s.errors === 1 ? '' : 's'}</span>` : ''}
         <span class="bank-summary-net">Selected <strong>${chosen.length}</strong> · net ${bankMoney(net, currency)}</span>`;

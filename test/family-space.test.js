@@ -126,6 +126,32 @@ describe('family space', () => {
     expect((await ann.call('put', '/doc', { version: 0, doc })).body.code).toBe('VERSION_CONFLICT');
   });
 
+  test('shared costs of a person who left stay sealed, survive a return, go with a deleted account', async () => {
+    const { deleteUserData } = require('../services/accountDeletion');
+    const [ann, bob, cat] = [await person('ann6'), await person('bob6'), await person('cat6')];
+    const fam = await createFamily(ann);
+    for (const p of [bob, cat]) await join(p, await makeInvite(ann, fam.key));
+    const ledger = async (u, n) => b64(await C.sealFamilyDoc(fam.key, { v: 1, name: 'x', expenses: [{ cents: n }], settlements: [] }, fam.id, u.id));
+    expect((await bob.call('post', '/leave', { ledger: b64('plain text plain text plain text plain text') })).body.code).toBe('NOT_ENCRYPTED');
+    expect((await bob.call('get', '/')).body.space).toBeTruthy();
+    expect((await bob.call('post', '/leave', { ledger: await ledger(bob, 100) })).status).toBe(200);
+    expect((await ann.call('delete', '/members/' + cat.id, { ledger: await ledger(cat, 200) })).status).toBe(200);
+    let r = (await ann.call('get', '/docs')).body;
+    expect(r.docs.map((x) => x.user_id)).toEqual([ann.id]);
+    expect(r.former.map((x) => x.user_id).sort()).toEqual([bob.id, cat.id].sort());
+    const opened = await C.openFamilyDoc(fam.key, C.unb64(r.former.find((x) => x.user_id === bob.id).doc), fam.id, bob.id);
+    expect(opened.expenses[0].cents).toBe(100);
+    // back again, then out again: one document per person
+    await join(bob, await makeInvite(ann, fam.key));
+    expect((await bob.call('post', '/leave', { ledger: await ledger(bob, 300) })).status).toBe(200);
+    expect((await ann.call('get', '/docs')).body.former).toHaveLength(2);
+    await deleteUserData(cat.id);
+    r = (await ann.call('get', '/docs')).body;
+    expect(r.former.map((x) => x.user_id)).toEqual([bob.id]);
+    expect((await ann.call('post', '/leave')).status).toBe(200);
+    expect((await db.get('SELECT COUNT(*) AS n FROM family_space_former')).n).toBe(0);
+  });
+
   test('the owner leaving or deleting the account hands the family over; the last one out closes it', async () => {
     const { deleteUserData } = require('../services/accountDeletion');
     const [ann, bob, cat] = [await person('ann5'), await person('bob5'), await person('cat5')];

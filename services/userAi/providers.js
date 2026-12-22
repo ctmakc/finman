@@ -160,7 +160,9 @@ async function send(cfg, key) {
   }
   if (r.status >= 200 && r.status < 300) return r.data;
   const msg = scrub(providerMessage(r.data), key);
-  if (r.status === 401 || r.status === 403) throw new UserAiError('AI_KEY_REJECTED', `The key was rejected${msg ? ': ' + msg : ''}`, 400);
+  // Google answers a wrong key with 400.
+  const badKey = r.status === 400 && /api[ _]key (not valid|invalid|expired)|invalid api[ _]key/i.test(msg);
+  if (r.status === 401 || r.status === 403 || badKey) throw new UserAiError('AI_KEY_REJECTED', `The key was rejected${msg ? ': ' + msg : ''}`, 400);
   if (r.status === 429) throw new UserAiError('AI_RATE_LIMIT', `The AI service limit is reached${msg ? ': ' + msg : ''}`, 429);
   if (BUSY.has(r.status)) throw new UserAiError('AI_BUSY', `The AI service is busy right now, try again in a minute${msg ? ': ' + msg : ''}`, 503);
   if (r.status === 404) throw new UserAiError('AI_MODEL_NOT_FOUND', `Not found${msg ? ': ' + msg : ''}`, 400);

@@ -5,7 +5,7 @@
 //   GET    /invites/:id       look at an invite before joining
 //   POST   /join              { invite, wrapped_key }
 //   GET    /docs              every member's encrypted document      PUT /doc  { doc, version }  mine only
-//   POST   /leave             DELETE /members/:userId  (owner)
+//   POST   /leave             DELETE /members/:userId  (owner)   both { ledger }: shared costs that stay
 'use strict';
 
 const express = require('express');
@@ -34,7 +34,7 @@ router.delete('/invites/:id', wrap((req) => family.cancelInvite(req.user.id, req
 router.post('/join', wrap(async (req) => { const r = await family.join(req.user.id, req.body); track(req, 'family_joined'); return r; }));
 router.get('/docs', wrap((req) => family.docs(req.user.id)));
 router.put('/doc', wrap((req) => family.putDoc(req.user.id, req.body)));
-router.post('/leave', wrap((req) => family.leave(req.user.id)));
-router.delete('/members/:userId', wrap((req) => family.removeMember(req.user.id, req.params.userId)));
+router.post('/leave', wrap((req) => family.leave(req.user.id, req.body)));
+router.delete('/members/:userId', wrap((req) => family.removeMember(req.user.id, req.params.userId, req.body)));
 
 module.exports = router;

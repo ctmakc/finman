@@ -113,15 +113,28 @@ async function join(uid, body) {
 async function docs(uid) {
   const m = await needMember(uid);
   const rows = await query('SELECT user_id, doc, doc_version, doc_updated_at FROM family_space_members WHERE space_id = ?', [m.space_id]);
-  return { docs: rows.map((r) => ({ user_id: r.user_id, version: r.doc_version, updated_at: r.doc_updated_at, doc: r.doc ? Buffer.from(r.doc).toString('base64') : null })) };
+  const former = await query('SELECT user_id, doc FROM family_space_former WHERE space_id = ? ORDER BY user_id', [m.space_id]);
+  return {
+    docs: rows.map((r) => ({ user_id: r.user_id, version: r.doc_version, updated_at: r.doc_updated_at, doc: r.doc ? Buffer.from(r.doc).toString('base64') : null })),
+    former: former.map((r) => ({ user_id: r.user_id, doc: Buffer.from(r.doc).toString('base64') })),
+  };
 }
+
+function sealedOk(value) {
+  const buf = Buffer.from(String(value || ''), 'base64');
+  if (buf.length < 32 || !buf.subarray(0, 4).equals(MAGIC)) throw new FamilyError(400, 'NOT_ENCRYPTED', 'Only an encrypted family document is accepted');
+  if (buf.length > MAX_DOC) throw new FamilyError(413, 'TOO_LARGE', 'Too much to share at once. Share fewer accounts.');
+  return buf;
+}
+// Shared costs and paybacks of somebody who is leaving: without them the sums of the others change.
+const keepLedger = (spaceId, uid, buf) => run(
+  `INSERT INTO family_space_former (space_id, user_id, doc) VALUES (?, ?, ?)
+   ON CONFLICT (space_id, user_id) DO UPDATE SET doc = excluded.doc, left_at = CURRENT_TIMESTAMP`, [spaceId, uid, buf]);
 
 // Each member writes only their own document; `version` is the one it was built on (two devices).
 async function putDoc(uid, body) {
   const m = await needMember(uid);
-  const buf = Buffer.from(String((body && body.doc) || ''), 'base64');
-  if (buf.length < 32 || !buf.subarray(0, 4).equals(MAGIC)) throw new FamilyError(400, 'NOT_ENCRYPTED', 'Only an encrypted family document is accepted');
-  if (buf.length > MAX_DOC) throw new FamilyError(413, 'TOO_LARGE', 'Too much to share at once. Share fewer accounts.');
+  const buf = sealedOk(body && body.doc);
   const r = await run(
     `UPDATE family_space_members SET doc = ?, doc_version = doc_version + 1, doc_updated_at = CURRENT_TIMESTAMP
       WHERE user_id = ? AND space_id = ? AND doc_version = ?`, [buf, uid, m.space_id, Number(body.version)]);
@@ -139,23 +152,34 @@ async function dropMember(uid) {
   const next = await get('SELECT user_id FROM family_space_members WHERE space_id = ? ORDER BY joined_at, user_id LIMIT 1', [s.id]);
   await run('DELETE FROM family_space_invites WHERE space_id = ?', [s.id]);
   if (next) await run('UPDATE family_spaces SET owner_id = ? WHERE id = ?', [next.user_id, s.id]);
-  else await run('DELETE FROM family_spaces WHERE id = ?', [s.id]);
+  else {
+    await run('DELETE FROM family_space_former WHERE space_id = ?', [s.id]);
+    await run('DELETE FROM family_spaces WHERE id = ?', [s.id]);
+  }
 }
 
-async function leave(uid) {
-  await needMember(uid);
-  await transaction(() => dropMember(uid));
+async function leave(uid, body) {
+  const m = await needMember(uid);
+  const ledger = body && body.ledger ? sealedOk(body.ledger) : null;
+  await transaction(async () => {
+    if (ledger) await keepLedger(m.space_id, uid, ledger);
+    await dropMember(uid);
+  });
   return { ok: true };
 }
 
-async function removeMember(uid, other) {
+async function removeMember(uid, other, body) {
   const s = await needOwner(uid);
   const id = Number(other);
   if (id === uid) throw new FamilyError(400, 'USE_LEAVE', 'To leave the family yourself, use Leave');
-  const r = await run('DELETE FROM family_space_members WHERE user_id = ? AND space_id = ?', [id, s.id]);
-  if (!r.changes) throw new FamilyError(404, 'NOT_A_MEMBER', 'This person is not in the family');
-  // Open links stop working too: the removed person may have seen one.
-  await run('DELETE FROM family_space_invites WHERE space_id = ? AND used_at IS NULL', [s.id]);
+  const ledger = body && body.ledger ? sealedOk(body.ledger) : null;
+  await transaction(async () => {
+    const r = await run('DELETE FROM family_space_members WHERE user_id = ? AND space_id = ?', [id, s.id]);
+    if (!r.changes) throw new FamilyError(404, 'NOT_A_MEMBER', 'This person is not in the family');
+    if (ledger) await keepLedger(s.id, id, ledger);
+    // Open links stop working too: the removed person may have seen one.
+    await run('DELETE FROM family_space_invites WHERE space_id = ? AND used_at IS NULL', [s.id]);
+  });
   return { ok: true };
 }
 

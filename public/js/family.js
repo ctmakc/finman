@@ -16,7 +16,7 @@
   const esc = (v) => UI.esc(v == null ? '' : String(v));
   const money = (c, cur) => esc(UI.money(c / 100, cur));
   const API = '/api/family-space';
-  const S = { key: null, space: null, me: null, members: [], invites: [], docs: [] };
+  const S = { key: null, space: null, me: null, members: [], invites: [], docs: [], former: [] };
 
   class ApiError extends Error {}
   async function api(path, method, body) {
@@ -37,7 +37,7 @@
   // ---------------------------------------------------------------- data
   async function load() {
     const s = await api('');
-    if (!s.space) { Object.assign(S, { key: null, space: null, members: [], invites: [], docs: [] }); flag(false); return false; }
+    if (!s.space) { Object.assign(S, { key: null, space: null, members: [], invites: [], docs: [], former: [] }); flag(false); return false; }
     S.key = await window.FMVault.unwrapFamilyKey(s.wrapped_key);
     Object.assign(S, { space: s.space, me: s.me, members: s.members, invites: s.invites });
     flag(true);
@@ -51,6 +51,19 @@
       if (d.doc) { try { doc = await C().openFamilyDoc(S.key, C().unb64(d.doc), S.space.id, d.user_id); } catch (e) { console.error('family: a document did not open', e.message); } }
       return { user_id: d.user_id, version: d.version, updated_at: d.updated_at, sealed: !!d.doc, doc };
     }));
+    S.former = (await Promise.all((r.former || []).map(async (d) => {
+      try { return { user_id: d.user_id, doc: await C().openFamilyDoc(S.key, C().unb64(d.doc), S.space.id, d.user_id) }; } catch (e) { console.error('family: a former document did not open', e.message); return null; }
+    }))).filter(Boolean);
+  }
+  // Shared costs of everybody, those who left included. Somebody who came back has both.
+  const books = () => S.docs.concat(S.former);
+  const isMember = (id) => S.members.some((m) => m.user_id === Number(id));
+  // The shared costs of a person who leaves, sealed for those who stay.
+  async function ledgerOf(id) {
+    await loadDocs();
+    const d = S.docs.find((x) => x.user_id === id);
+    if (d && d.sealed && !d.doc) throw new Error(t('family.failed'));
+    return { ledger: C().b64(await C().sealFamilyDoc(S.key, F().ledger(S.former.concat(S.docs), id), S.space.id, id)) };
   }
   const mine = () => S.docs.find((d) => d.user_id === S.me) || { version: 0, doc: null };
   const blank = () => ({ v: 1, name: '', accounts: [], tx: [], budgets: [], expenses: [], settlements: [] });
@@ -107,7 +120,10 @@
   // ---------------------------------------------------------------- page
   const nameOf = (id) => {
     const d = S.docs.find((x) => x.user_id === Number(id));
-    if (!d) return t('family.former');
+    if (!d) {
+      const gone = S.former.find((x) => x.user_id === Number(id));
+      return gone && gone.doc.name ? t('family.leftName', { name: gone.doc.name }) : t('family.former');
+    }
     return (d.doc && d.doc.name) || t('family.newMember');
   };
   const who = (id) => (Number(id) === S.me ? t('family.you') : esc(nameOf(id)));
@@ -175,13 +191,20 @@
         <div class="fam-bar${over ? ' is-over' : ''}" role="img" aria-label="${pct}%"><span style="width:${pct}%"></span></div></li>`;
     }).join('');
 
-    const owes = F().transfers(S.docs).map((x) => `<li class="fam-row"><span class="fam-main"><b>${t(x.from === S.me ? 'family.youOwe' : x.to === S.me ? 'family.owesYou' : 'family.owes', { from: esc(nameOf(x.from)), to: esc(nameOf(x.to)) })}</b></span>
-      <span class="fam-num">${money(x.cents, x.currency)}</span>${x.from === S.me ? `<button type="button" class="btn btn-sm btn-primary" data-action="family:settle" data-to="${x.to}" data-cents="${x.cents}" data-currency="${esc(x.currency)}">${t('family.settle')}</button>` : ''}</li>`).join('');
-    const costs = S.docs.flatMap((d) => [
-      ...((d.doc && d.doc.expenses) || []).map((e) => ({ at: e.date, id: e.id, by: d.user_id, kind: 'expense', html: `<b>${esc(e.description)}</b><span class="fam-sub">${esc(e.date)} · ${t('family.paidBy', { name: who(d.user_id) })} · ${t('family.splitN', { n: (e.split || []).length })}</span>`, cents: e.cents, currency: e.currency })),
-      ...((d.doc && d.doc.settlements) || []).map((p) => ({ at: p.date, id: p.id, by: d.user_id, kind: 'settlement', html: `<b>${t('family.paidBack')}</b><span class="fam-sub">${esc(p.date)} · ${who(d.user_id)} → ${who(p.to)}</span>`, cents: p.cents, currency: p.currency })),
+    const known = [...new Set(books().map((d) => d.user_id))];
+    // The one who owes confirms. If they have left, the one who got the money does.
+    const settle = (x) => {
+      const got = x.to === S.me && !isMember(x.from);
+      if (x.from !== S.me && !got) return '';
+      return `<button type="button" class="btn btn-sm btn-primary" data-action="family:settle" data-to="${got ? x.from : x.to}" data-cents="${got ? -x.cents : x.cents}" data-currency="${esc(x.currency)}">${t(got ? 'family.gotBack' : 'family.settle')}</button>`;
+    };
+    const owes = F().transfers(books(), known).filter((x) => isMember(x.from) || isMember(x.to)).map((x) => `<li class="fam-row"><span class="fam-main"><b>${t(x.from === S.me ? 'family.youOwe' : x.to === S.me ? 'family.owesYou' : 'family.owes', { from: esc(nameOf(x.from)), to: esc(nameOf(x.to)) })}</b></span>
+      <span class="fam-num">${money(x.cents, x.currency)}</span>${settle(x)}</li>`).join('');
+    const costs = books().flatMap((d) => [
+      ...((d.doc && d.doc.expenses) || []).map((e) => ({ at: e.date, id: e.id, by: d.user_id, own: d.user_id === S.me && 'version' in d, kind: 'expense', html: `<b>${esc(e.description)}</b><span class="fam-sub">${esc(e.date)} · ${t('family.paidBy', { name: who(d.user_id) })} · ${t('family.splitN', { n: (e.split || []).length })}</span>`, cents: e.cents, currency: e.currency })),
+      ...((d.doc && d.doc.settlements) || []).map((p) => ({ at: p.date, id: p.id, by: d.user_id, own: d.user_id === S.me && 'version' in d, kind: 'settlement', html: `<b>${t('family.paidBack')}</b><span class="fam-sub">${esc(p.date)} · ${p.cents < 0 ? `${who(p.to)} → ${who(d.user_id)}` : `${who(d.user_id)} → ${who(p.to)}`}</span>`, cents: Math.abs(p.cents), currency: p.currency })),
     ]).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 20)
-      .map((x) => `<li class="fam-row"><span class="fam-main">${x.html}</span><span class="fam-num">${money(x.cents, x.currency)}</span>${x.by === S.me ? btn(`family:${x.kind}-del`, t('family.delete'), { cls: 'btn-sm btn-outline', id: x.id }) : ''}</li>`).join('');
+      .map((x) => `<li class="fam-row"><span class="fam-main">${x.html}</span><span class="fam-num">${money(x.cents, x.currency)}</span>${x.own ? btn(`family:${x.kind}-del`, t('family.delete'), { cls: 'btn-sm btn-outline', id: x.id }) : ''}</li>`).join('');
 
     const recent = F().recent(S.docs, 15).map((x) => `<li class="fam-row"><span class="fam-main"><b>${esc(x.description || x.category)}</b><span class="fam-sub">${esc(x.date)} · ${esc(x.category)} · ${who(x.by)}</span></span><span class="fam-num">${money(x.cents, x.currency)}</span></li>`).join('');
     const none = (k) => `<p class="fam-none">${t(k)}</p>`;
@@ -360,8 +383,8 @@
       'family:copy-link': () => copyLink(),
       'family:send-link': () => sendLink(),
       'family:cancel-invite': act(null, async (el) => { await api('/invites/' + el.dataset.id, 'DELETE'); S.invites = S.invites.filter((i) => i.id !== el.dataset.id); paint(); }),
-      'family:remove': act((el) => t('family.confirmRemove', { name: nameOf(el.dataset.id) }), async (el) => { await api('/members/' + el.dataset.id, 'DELETE'); await load(); paint(); }),
-      'family:leave': act('family.confirmLeave', async () => { await api('/leave', 'POST'); say(t('family.left')); await renderFamilyPage(); }),
+      'family:remove': act((el) => t('family.confirmRemove', { name: nameOf(el.dataset.id) }), async (el) => { await api('/members/' + el.dataset.id, 'DELETE', await ledgerOf(Number(el.dataset.id))); await load(); paint(); }),
+      'family:leave': act('family.confirmLeave', async () => { await api('/leave', 'POST', S.members.length > 1 ? await ledgerOf(S.me) : {}); say(t('family.left')); await renderFamilyPage(); }),
       'family:share': () => showShare().catch(fail),
       'family:share-save': (f) => saveShare(f),
       'family:import': () => { UI.closeModal('fam-share'); if (typeof showImportWizard === 'function') showImportWizard({}); },
@@ -372,7 +395,7 @@
       'family:expense-save': (f) => saveExpense(f),
       'family:expense-del': dropFrom('expenses'),
       'family:settlement-del': dropFrom('settlements'),
-      'family:settle': act((el) => t('family.confirmSettle', { sum: UI.money(Number(el.dataset.cents) / 100, el.dataset.currency), name: nameOf(el.dataset.to) }), async (el) => {
+      'family:settle': act((el) => t(Number(el.dataset.cents) < 0 ? 'family.confirmGot' : 'family.confirmSettle', { sum: UI.money(Math.abs(Number(el.dataset.cents)) / 100, el.dataset.currency), name: nameOf(el.dataset.to) }), async (el) => {
         const p = { id: newId(), to: Number(el.dataset.to), cents: Number(el.dataset.cents), currency: el.dataset.currency, date: UI.todayYMD() };
         await change((doc) => { doc.settlements.push(p); });
         paint();

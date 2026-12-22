@@ -155,9 +155,9 @@ describe('count-based dedupe keeps legit identical transactions', () => {
     expect(two.rows.map((r) => r.duplicate)).toEqual(['existing', 'existing']);
   });
 
-  test('CSV without ids still flags an identical in-file row', () => {
+  test('CSV without ids: an identical row is a twin, the stored copy still matches one', () => {
     const rows = [{ fingerprint: 'x' }, { fingerprint: 'x' }, { fingerprint: 'x', externalId: 'b' }];
-    expect(csv.markDuplicates(rows, csv.fingerprintCounts(['x'])).map((r) => r.duplicate)).toEqual(['existing', 'file', null]);
+    expect(csv.markDuplicates(rows, csv.fingerprintCounts(['x'])).map((r) => r.duplicate)).toEqual(['existing', null, null]);
   });
 });
 
