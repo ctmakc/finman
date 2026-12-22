@@ -69,3 +69,5 @@
 .fmv-other p { margin: 0 0 10px; line-height: 1.45; }
 /* .btn sets display and beat the hidden attribute on «Lock on this device». */
 #vault-card [hidden] { display: none !important; }
+
+#fmv-retry + #fmv-leave { margin-top: 10px; }
