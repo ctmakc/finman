@@ -378,7 +378,7 @@
     const split = [...form.querySelectorAll('input[name=who]:checked')].map((i) => Number(i.value));
     if (!split.length) throw new Error(t('family.pickPeople'));
     // Somebody may have left while the form was open: show who is here now instead of a silent split.
-    if (!await load()) { paint(); say(t('family.youAreOut'), 'warning'); return; } // it was me who was removed
+    if (!await load()) { navigateTo('family'); say(t('family.youAreOut'), 'warning'); return; } // it was me who was removed
     if (split.some((id) => !isMember(id))) {
       const box = form.querySelector('.fam-checks');
       box.querySelectorAll('.fam-check, .fam-changed').forEach((el) => el.remove());
