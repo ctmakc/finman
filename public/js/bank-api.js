@@ -419,8 +419,8 @@ function renderBankConnectionsList(connections) {
           <p class="bank-connection-accounts">${c.accountIds && c.accountIds.length ? `${c.accountIds.length} linked account${c.accountIds.length === 1 ? '' : 's'}` : 'No accounts synced yet'}</p>
         </div>
         <div class="bank-connection-actions">
-          <button type="button" class="btn btn-sm btn-primary" data-connection-action="sync-accounts" data-connection-id="${bankEsc(c.id)}"><i class="fas fa-sync"></i> Sync accounts</button>
-          <button type="button" class="btn btn-sm btn-outline" data-connection-action="sync-transactions" data-connection-id="${bankEsc(c.id)}"><i class="fas fa-exchange-alt"></i> Sync transactions</button>
+          <button type="button" class="btn btn-sm btn-primary" data-connection-action="sync-transactions" data-connection-id="${bankEsc(c.id)}"><i class="fas fa-exchange-alt"></i> Sync transactions</button>
+          <button type="button" class="btn btn-sm btn-outline" data-connection-action="sync-accounts" data-connection-id="${bankEsc(c.id)}"><i class="fas fa-sync"></i> Update balances</button>
           <button type="button" class="btn btn-sm btn-danger" data-connection-action="disconnect" data-connection-id="${bankEsc(c.id)}"><i class="fas fa-unlink"></i> Disconnect</button>
         </div>
       </div>`
@@ -662,7 +662,7 @@ function showSyncTransactionsModal(account) {
   const today = new Date();
   const monthAgo = new Date();
   monthAgo.setDate(today.getDate() - 30);
-  const iso = (d) => d.toISOString().slice(0, 10);
+  const iso = (d) => UI.ymd(d); // the local day: toISOString gave tomorrow after 19:00 in Ottawa
   const m = bankModal(
     'sync-transactions-modal',
     'Sync transactions',

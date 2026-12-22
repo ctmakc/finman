@@ -364,3 +364,15 @@
 :root .inv-export { white-space: nowrap; }
 :root .inv-repeat { margin-top: var(--space-2); }
 :root .inv-remind-text { font: inherit; line-height: 1.5; min-height: 12rem; }
+
+/* The phone tab bar (desk.css, up to 1023px) used to cover the «Save» bar of the template and
+   invoice forms, and «Ask Finman» lay on top of it: from a phone nothing could be saved (22.12). */
+@media (max-width: 1023px) {
+  :root .sd-shell :is(.inv-savebar, .inv-mbar) { bottom: calc(var(--sd-tab-h) + 12px + env(safe-area-inset-bottom, 0px)); z-index: 135; }
+  :root .sd-shell .inv-tpl-form { padding-bottom: 170px; }
+  :root .sd-shell .inv-editor { padding-bottom: 150px; }
+}
+:root body:has(.inv-savebar) .fh-fab { bottom: calc(104px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 1023px) {
+  :root body:has(:is(.inv-savebar, .inv-mbar)) .fh-fab { bottom: calc(var(--sd-tab-h) + 92px + env(safe-area-inset-bottom, 0px)); }
+}
