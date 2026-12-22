@@ -881,7 +881,7 @@ const AiCfoModule = {
       err && err.code === 'PAYMENT_REQUIRED'
         ? 'Insights are part of the Pro plan.'
         : err && err.code === 'AI_NOT_CONFIGURED'
-        ? 'Connect an AI provider on the server to unlock generated insights.'
+        ? 'Connect your own ChatGPT, Claude or Gemini to get written insights.'
         : 'Insights are unavailable right now.';
     panel.appendChild(note);
   },
