@@ -27950,6 +27950,7 @@ var require_vault = __commonJS({
       return tables;
     }
     var VACUUM_EVERY_MS = 10 * 60 * 1e3;
+    var VACUUM_RETRY_MS = 60 * 1e3;
     var lastVacuumAt = 0;
     var vacuumTimer = null;
     function scheduleVacuum() {
@@ -27963,7 +27964,9 @@ var require_vault = __commonJS({
           await query("PRAGMA wal_checkpoint(TRUNCATE)");
           logger.info("[vault] vacuum done");
         } catch (e) {
-          logger.warn({ err: e.message }, "[vault] vacuum failed");
+          logger.warn({ err: e.message }, "[vault] vacuum failed, will retry");
+          lastVacuumAt = Date.now() - VACUUM_EVERY_MS + VACUUM_RETRY_MS;
+          scheduleVacuum();
         }
       }, delay);
       if (vacuumTimer.unref) vacuumTimer.unref();
