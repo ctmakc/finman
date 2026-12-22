@@ -30,7 +30,6 @@ const accountsRoutes = require('./routes/accounts');
 const transactionsRoutes = require('./routes/transactions');
 const bankApiRoutes = require('./routes/bank-api');
 const budgetsRoutes = require('./routes/budgets');
-const familyRoutes = require('./routes/family');
 const recurringRoutes = require('./routes/recurring');
 const currencyRoutes = require('./routes/currency');
 const goalsRoutes = require('./routes/goals');
@@ -190,6 +189,7 @@ app.use('/api/vault', (err, req, res, next) => {
   }
   return next(err);
 });
+app.post('/api/family-space/rotate', express.json({ limit: '40mb' })); // every member's document at once
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
@@ -282,7 +282,6 @@ app.use('/api/statements', rateLimit({
   legacyHeaders: false,
 }), require('./routes/statements'));
 app.use('/api/budgets', budgetsRoutes);
-app.use('/api/family', familyRoutes);
 app.use('/api/recurring', recurringRoutes);
 app.use('/api/currency', currencyRoutes);
 app.use('/api/goals', goalsRoutes);

@@ -221,6 +221,7 @@
         const SQL = await window.initSqlJs({ locateFile: () => '/vendor/sqljs/sql-wasm.wasm' });
         return { SQL, FE: window.FinmanEngine };
       });
+      enginePromise.catch(() => { enginePromise = null; }); // the next call tries again
     }
     return enginePromise;
   }
@@ -572,7 +573,7 @@
     }
 
     progress(0, 0);
-    const dump = await apiJson('/api/vault/legacy-export');
+    const [dump] = await Promise.all([apiJson('/api/vault/legacy-export'), engineLib()]);
     progress(1, 1);
     const eng = await openEngine(null);
     await eng.importLegacy({ tables: dump.tables || {}, user: dump.user || st.user });
@@ -587,6 +588,7 @@
       wrapped_rc: await C.wrap(await C.kekFromRecovery(rk.bytes), vk, C.wrapAad(uid, 'rc')),
       kdf_salt: salt,
       kdf_params: typeof params === 'string' ? params : JSON.stringify(params),
+      counts,
     };
     if (m.hasPassword) {
       body.auth_token = await C.authToken(master);
@@ -603,7 +605,8 @@
     await idbSet('protect:' + uid, { password: quiet, recovery: true, at: Date.now() });
     journal('vault_quiet_setup', { quiet: quiet ? 1 : 0 });
     progress(3, 3);
-    await purge(counts);
+    if (setup && setup.state === 'active') await clearApiCache(); // a new account: nothing to delete on the server
+    else await purge(counts);
     return true;
   }
 
@@ -717,6 +720,9 @@
 
   async function purge(counts) {
     await apiJson('/api/vault/purge-legacy', { method: 'POST', json: { counts } });
+    await clearApiCache();
+  }
+  async function clearApiCache() {
     // Старые ответы API в кэше Service Worker были открытым текстом — убираем.
     try {
       if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: 'clear-api-cache' });
@@ -1128,13 +1134,15 @@
     },
     // Family (22.12): the family key is wrapped with this vault's key, so every device of the
     // person opens it and the server only stores the wrap.
-    async wrapFamilyKey(familyKey) {
+    // The sign-up form is being filled in: fetch the engine now, not after the button.
+    preload: () => { if (window.crypto && window.crypto.subtle && window.indexedDB) engineLib().catch(() => {}); },
+    async wrapFamilyKey(familyKey, kind = 'family') {
       if (!st.vaultKey || !st.user) throw new Error('Vault is locked');
-      return C.wrap(st.vaultKey, familyKey, C.wrapAad(st.user.id, 'family'));
+      return C.wrap(st.vaultKey, familyKey, C.wrapAad(st.user.id, kind));
     },
-    async unwrapFamilyKey(wrapped) {
+    async unwrapFamilyKey(wrapped, kind = 'family') {
       if (!st.vaultKey || !st.user) throw new Error('Vault is locked');
-      return C.unwrap(st.vaultKey, wrapped, C.wrapAad(st.user.id, 'family'));
+      return C.unwrap(st.vaultKey, wrapped, C.wrapAad(st.user.id, kind));
     },
     _state: st,
   };

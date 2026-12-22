@@ -114,6 +114,8 @@ const currencyService = {
       lastTry = now;
       refreshing = Currency.fetchRatesFromNBU().catch((e) => ({ success: false, error: e.message })).finally(() => { refreshing = null; });
     }
+    // A table of the last days is good enough: do not make the first person of the day wait.
+    if (last && last.d && now - Date.parse(last.d) < 4 * 864e5) return false;
     let timer;
     const done = await Promise.race([refreshing, new Promise((ok) => { timer = setTimeout(() => ok(null), waitMs); })]);
     clearTimeout(timer);

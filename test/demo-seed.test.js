@@ -159,7 +159,6 @@ describe('DEMO_SEED_ON_EMPTY — in-process seed', () => {
     expect(await count('SELECT COUNT(*) AS n FROM recurring_payments WHERE user_id = ?')).toBe(6);
     expect(await count('SELECT COUNT(*) AS n FROM subscriptions WHERE user_id = ?')).toBe(4);
     expect(await count('SELECT COUNT(*) AS n FROM category_rules WHERE user_id = ?')).toBe(2);
-    expect(await count(`SELECT COUNT(*) AS n FROM family_members WHERE family_id IN (SELECT id FROM families WHERE owner_id = ?)`)).toBe(2);
     const settings = await database.get('SELECT base_currency FROM user_currency_settings WHERE user_id = ?', [demo.id]);
     expect(settings.base_currency).toBe('CAD');
     // Every payment is linked to a real ledger row with the same amount.
@@ -299,10 +298,11 @@ describe('demo seed safety: atomic cleanup + production guard', () => {
     const dbFile = tmpDbPath();
     const database = await freshDb(dbFile);
     try {
-      const Family = require(path.join(ROOT, 'models', 'family.js'));
-      const orig = Family.joinByCode;
-      Family.joinByCode = async () => {
-        throw new Error('disk full (simulated)');
+      const User = require(path.join(ROOT, 'models', 'user.js')); // the judge is the last account made
+      const orig = User.create;
+      User.create = async (u) => {
+        if (u.username === 'judge') throw new Error('disk full (simulated)');
+        return orig.call(User, u);
       };
       process.env.DEMO_SEED_ON_EMPTY = '1';
       const demoSeed = require(path.join(ROOT, 'lib', 'demoSeed.js'));
@@ -310,7 +310,7 @@ describe('demo seed safety: atomic cleanup + production guard', () => {
       try {
         r = await demoSeed.bootHook(silent);
       } finally {
-        Family.joinByCode = orig;
+        User.create = orig;
       }
       expect(r).toMatchObject({ seeded: false, reason: 'error' });
       expect(r.error).toContain('disk full');

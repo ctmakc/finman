@@ -3158,6 +3158,7 @@ var require_currencyService = __commonJS({
             refreshing = null;
           });
         }
+        if (last && last.d && now - Date.parse(last.d) < 4 * 864e5) return false;
         let timer;
         const done = await Promise.race([refreshing, new Promise((ok) => {
           timer = setTimeout(() => ok(null), waitMs);
@@ -4151,70 +4152,8 @@ var require_transaction = __commonJS({
 var require_permission = __commonJS({
   "models/permission.js"(exports2, module2) {
     init_globals();
-    var { query, get, run } = require_database();
-    async function sharesFamily(userA, userB) {
-      const row = await get(
-        `SELECT 1 AS ok FROM family_members a
-     JOIN family_members b ON a.family_id = b.family_id
-     WHERE a.user_id = ? AND b.user_id = ? LIMIT 1`,
-        [userA, userB]
-      );
-      return Boolean(row);
-    }
+    var { query, get } = require_database();
     var AccountPermission = class {
-      // Создание/обновление прав доступа к счету
-      static async grant(accountId, userId, permissions, grantedBy) {
-        const { canView = true, canEdit = false, canDelete = false, canAddTransactions = false } = permissions;
-        const account = await get(
-          `SELECT user_id FROM accounts WHERE id = ?`,
-          [accountId]
-        );
-        if (!account || account.user_id !== grantedBy) {
-          return { success: false, message: "Only the account owner can manage access" };
-        }
-        if (userId === grantedBy) {
-          return { success: false, message: "You cannot change your own permissions" };
-        }
-        if (!await sharesFamily(grantedBy, userId)) {
-          return { success: false, message: "Access can only be shared with members of your family" };
-        }
-        const existing = await get(
-          `SELECT id FROM account_permissions WHERE account_id = ? AND user_id = ?`,
-          [accountId, userId]
-        );
-        if (existing) {
-          await run(
-            `UPDATE account_permissions
-         SET can_view = ?, can_edit = ?, can_delete = ?, can_add_transactions = ?,
-             updated_at = CURRENT_TIMESTAMP
-         WHERE id = ?`,
-            [canView ? 1 : 0, canEdit ? 1 : 0, canDelete ? 1 : 0, canAddTransactions ? 1 : 0, existing.id]
-          );
-        } else {
-          await run(
-            `INSERT INTO account_permissions
-         (account_id, user_id, can_view, can_edit, can_delete, can_add_transactions, granted_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [accountId, userId, canView ? 1 : 0, canEdit ? 1 : 0, canDelete ? 1 : 0, canAddTransactions ? 1 : 0, grantedBy]
-          );
-        }
-        return { success: true };
-      }
-      // Отзыв прав доступа
-      static async revoke(accountId, userId, revokedBy) {
-        const account = await get(
-          `SELECT user_id FROM accounts WHERE id = ?`,
-          [accountId]
-        );
-        if (!account || account.user_id !== revokedBy) {
-          return { success: false, message: "Only the account owner can revoke access" };
-        }
-        await run(
-          `DELETE FROM account_permissions WHERE account_id = ? AND user_id = ?`,
-          [accountId, userId]
-        );
-        return { success: true };
-      }
       // Получение прав пользователя для счета
       static async getPermissions(accountId, userId) {
         const account = await get(
@@ -4244,39 +4183,6 @@ var require_permission = __commonJS({
           canAddTransactions: !!permission.can_add_transactions
         };
       }
-      // Проверка конкретного права
-      static async hasPermission(accountId, userId, permissionType) {
-        const permissions = await this.getPermissions(accountId, userId);
-        if (!permissions) return false;
-        return permissions[permissionType] === true;
-      }
-      // Получение всех пользователей с доступом к счету
-      static async getAccountUsers(accountId, ownerId) {
-        const account = await get(
-          `SELECT user_id FROM accounts WHERE id = ?`,
-          [accountId]
-        );
-        if (!account || account.user_id !== ownerId) {
-          return [];
-        }
-        return query(
-          // email/имя — только тех, кто сейчас в общей семье с владельцем.
-          `SELECT ap.*, u.username,
-              CASE WHEN EXISTS (
-                SELECT 1 FROM family_members a JOIN family_members b ON a.family_id = b.family_id
-                WHERE a.user_id = ? AND b.user_id = ap.user_id
-              ) THEN u.email END AS email,
-              CASE WHEN EXISTS (
-                SELECT 1 FROM family_members a JOIN family_members b ON a.family_id = b.family_id
-                WHERE a.user_id = ? AND b.user_id = ap.user_id
-              ) THEN u.full_name END AS full_name
-       FROM account_permissions ap
-       JOIN users u ON ap.user_id = u.id
-       WHERE ap.account_id = ?
-       ORDER BY ap.created_at DESC`,
-          [ownerId, ownerId, accountId]
-        );
-      }
       // Получение всех доступных счетов пользователя (свои + расшаренные)
       static async getAccessibleAccounts(userId) {
         const ownAccounts = await query(
@@ -4300,116 +4206,8 @@ var require_permission = __commonJS({
           all: [...ownAccounts, ...sharedAccounts]
         };
       }
-      // Массовая выдача прав (для семьи)
-      static async grantToFamilyMember(ownerId, targetUserId, permissions, grantedBy) {
-        const accounts = await query(
-          `SELECT id FROM accounts WHERE user_id = ? AND is_active = 1`,
-          [ownerId]
-        );
-        for (const account of accounts) {
-          await this.grant(account.id, targetUserId, permissions, ownerId);
-        }
-        return { success: true, accountsCount: accounts.length };
-      }
     };
-    var BudgetPermission = class {
-      // Создание/обновление прав доступа к бюджету
-      static async grant(budgetId, userId, permissions, grantedBy) {
-        const { canView = true, canEdit = false } = permissions;
-        const budget = await get(
-          `SELECT user_id FROM budgets WHERE id = ?`,
-          [budgetId]
-        );
-        if (!budget || budget.user_id !== grantedBy) {
-          return { success: false, message: "Only the budget owner can manage access" };
-        }
-        if (userId === grantedBy) {
-          return { success: false, message: "You cannot change your own permissions" };
-        }
-        if (!await sharesFamily(grantedBy, userId)) {
-          return { success: false, message: "Access can only be shared with members of your family" };
-        }
-        const existing = await get(
-          `SELECT id FROM budget_permissions WHERE budget_id = ? AND user_id = ?`,
-          [budgetId, userId]
-        );
-        if (existing) {
-          await run(
-            `UPDATE budget_permissions SET can_view = ?, can_edit = ? WHERE id = ?`,
-            [canView ? 1 : 0, canEdit ? 1 : 0, existing.id]
-          );
-        } else {
-          await run(
-            `INSERT INTO budget_permissions (budget_id, user_id, can_view, can_edit, granted_by)
-         VALUES (?, ?, ?, ?, ?)`,
-            [budgetId, userId, canView ? 1 : 0, canEdit ? 1 : 0, grantedBy]
-          );
-        }
-        return { success: true };
-      }
-      // Отзыв прав
-      static async revoke(budgetId, userId, revokedBy) {
-        const budget = await get(
-          `SELECT user_id FROM budgets WHERE id = ?`,
-          [budgetId]
-        );
-        if (!budget || budget.user_id !== revokedBy) {
-          return { success: false, message: "Only the budget owner can revoke access" };
-        }
-        await run(
-          `DELETE FROM budget_permissions WHERE budget_id = ? AND user_id = ?`,
-          [budgetId, userId]
-        );
-        return { success: true };
-      }
-      // Получение прав
-      static async getPermissions(budgetId, userId) {
-        const budget = await get(
-          `SELECT user_id FROM budgets WHERE id = ?`,
-          [budgetId]
-        );
-        if (!budget) return null;
-        if (budget.user_id === userId) {
-          return { isOwner: true, canView: true, canEdit: true };
-        }
-        const permission = await get(
-          `SELECT * FROM budget_permissions WHERE budget_id = ? AND user_id = ?`,
-          [budgetId, userId]
-        );
-        if (!permission) return null;
-        return {
-          isOwner: false,
-          canView: !!permission.can_view,
-          canEdit: !!permission.can_edit
-        };
-      }
-      // Получение доступных бюджетов
-      static async getAccessibleBudgets(userId) {
-        const ownBudgets = await query(
-          `SELECT b.*, 1 as is_owner, 1 as can_view, 1 as can_edit
-       FROM budgets b
-       WHERE b.user_id = ? AND b.is_active = 1`,
-          [userId]
-        );
-        const sharedBudgets = await query(
-          `SELECT b.*, 0 as is_owner, bp.can_view, bp.can_edit, u.username as owner_username
-       FROM budgets b
-       JOIN budget_permissions bp ON b.id = bp.budget_id
-       JOIN users u ON b.user_id = u.id
-       WHERE bp.user_id = ? AND bp.can_view = 1 AND b.is_active = 1`,
-          [userId]
-        );
-        return {
-          own: ownBudgets,
-          shared: sharedBudgets,
-          all: [...ownBudgets, ...sharedBudgets]
-        };
-      }
-    };
-    module2.exports = {
-      AccountPermission,
-      BudgetPermission
-    };
+    module2.exports = { AccountPermission };
   }
 });
 
@@ -9246,683 +9044,6 @@ var require_budgets = __commonJS({
           error: true,
           message: "Failed to delete budget"
         });
-      }
-    });
-    module2.exports = router;
-  }
-});
-
-// models/family.js
-var require_family = __commonJS({
-  "models/family.js"(exports2, module2) {
-    init_globals();
-    var { query, get, run } = require_database();
-    var crypto = require_crypto();
-    var Family = class {
-      // Генерация кода приглашения
-      static generateInviteCode() {
-        return crypto.randomBytes(6).toString("hex").toUpperCase();
-      }
-      // Генерация токена приглашения
-      static generateInviteToken() {
-        return crypto.randomBytes(32).toString("hex");
-      }
-      // Создание семьи
-      static async create(familyData) {
-        const { name, ownerId, description } = familyData;
-        const inviteCode = this.generateInviteCode();
-        const result = await run(
-          `INSERT INTO families (name, owner_id, invite_code, description)
-       VALUES (?, ?, ?, ?)`,
-          [name, ownerId, inviteCode, description || null]
-        );
-        await run(
-          `INSERT INTO family_members (family_id, user_id, role, nickname)
-       VALUES (?, ?, 'owner', NULL)`,
-          [result.id, ownerId]
-        );
-        return this.findById(result.id);
-      }
-      // Поиск по ID
-      static async findById(id) {
-        const family = await get(
-          `SELECT f.*, u.username as owner_username, u.full_name as owner_name
-       FROM families f
-       JOIN users u ON f.owner_id = u.id
-       WHERE f.id = ?`,
-          [id]
-        );
-        if (family) {
-          family.members = await this.getMembers(id);
-        }
-        return family;
-      }
-      // Получение семей пользователя
-      static async findByUserId(userId) {
-        const families = await query(
-          `SELECT f.*, fm.role as my_role, u.username as owner_username
-       FROM families f
-       JOIN family_members fm ON f.id = fm.family_id
-       JOIN users u ON f.owner_id = u.id
-       WHERE fm.user_id = ? AND f.is_active = 1
-       ORDER BY f.created_at DESC`,
-          [userId]
-        );
-        for (const family of families) {
-          const count = await get(
-            `SELECT COUNT(*) as count FROM family_members WHERE family_id = ?`,
-            [family.id]
-          );
-          family.member_count = count.count;
-        }
-        return families;
-      }
-      // Получение участников семьи
-      static async getMembers(familyId) {
-        return query(
-          `SELECT fm.*, u.username, u.email, u.full_name
-       FROM family_members fm
-       JOIN users u ON fm.user_id = u.id
-       WHERE fm.family_id = ?
-       ORDER BY
-         CASE fm.role
-           WHEN 'owner' THEN 1
-           WHEN 'admin' THEN 2
-           ELSE 3
-         END,
-         fm.joined_at ASC`,
-          [familyId]
-        );
-      }
-      // Проверка, является ли пользователь участником семьи
-      static async isMember(familyId, userId) {
-        const member = await get(
-          `SELECT id FROM family_members WHERE family_id = ? AND user_id = ?`,
-          [familyId, userId]
-        );
-        return !!member;
-      }
-      // Получение роли пользователя в семье
-      static async getUserRole(familyId, userId) {
-        const member = await get(
-          `SELECT role FROM family_members WHERE family_id = ? AND user_id = ?`,
-          [familyId, userId]
-        );
-        return member ? member.role : null;
-      }
-      // Проверка прав (owner или admin)
-      static async canManage(familyId, userId) {
-        const role = await this.getUserRole(familyId, userId);
-        return role === "owner" || role === "admin";
-      }
-      // Обновление семьи
-      static async update(id, ownerId, updateData) {
-        const { name, description } = updateData;
-        const family = await get(
-          `SELECT id FROM families WHERE id = ? AND owner_id = ?`,
-          [id, ownerId]
-        );
-        if (!family) {
-          return false;
-        }
-        const fields = [];
-        const values = [];
-        if (name !== void 0) {
-          fields.push("name = ?");
-          values.push(name);
-        }
-        if (description !== void 0) {
-          fields.push("description = ?");
-          values.push(description);
-        }
-        if (fields.length === 0) return true;
-        fields.push("updated_at = CURRENT_TIMESTAMP");
-        values.push(id);
-        await run(
-          `UPDATE families SET ${fields.join(", ")} WHERE id = ?`,
-          values
-        );
-        return true;
-      }
-      // Регенерация кода приглашения
-      static async regenerateInviteCode(familyId, ownerId) {
-        const canManage = await this.canManage(familyId, ownerId);
-        if (!canManage) return null;
-        const newCode = this.generateInviteCode();
-        await run(
-          `UPDATE families SET invite_code = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-          [newCode, familyId]
-        );
-        return newCode;
-      }
-      // Присоединение по коду приглашения
-      static async joinByCode(inviteCode, userId) {
-        const family = await get(
-          `SELECT id FROM families WHERE invite_code = ? AND is_active = 1`,
-          [inviteCode.toUpperCase()]
-        );
-        if (!family) {
-          return { success: false, message: "Family not found or invalid invite code" };
-        }
-        const isMember = await this.isMember(family.id, userId);
-        if (isMember) {
-          return { success: false, message: "You are already a member of this family" };
-        }
-        await run(
-          `INSERT INTO family_members (family_id, user_id, role) VALUES (?, ?, 'member')`,
-          [family.id, userId]
-        );
-        return { success: true, familyId: family.id };
-      }
-      // Создание персонального приглашения
-      static async createInvite(familyId, createdBy, email, role = "member") {
-        const canManage = await this.canManage(familyId, createdBy);
-        if (!canManage) return null;
-        if (!["admin", "member"].includes(role)) return null;
-        if (role === "admin" && await this.getUserRole(familyId, createdBy) !== "owner") return null;
-        const token = this.generateInviteToken();
-        const expiresAt = /* @__PURE__ */ new Date();
-        expiresAt.setDate(expiresAt.getDate() + 7);
-        await run(
-          `INSERT INTO family_invites (family_id, email, role, invite_token, expires_at, created_by)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-          [familyId, email, role, token, expiresAt.toISOString(), createdBy]
-        );
-        return { token, expiresAt };
-      }
-      // Принятие приглашения по токену
-      static async acceptInvite(token, userId) {
-        const invite = await get(
-          `SELECT * FROM family_invites
-       WHERE invite_token = ? AND used_at IS NULL AND expires_at > datetime('now')`,
-          [token]
-        );
-        if (!invite) {
-          return { success: false, message: "Invitation not found or expired" };
-        }
-        const isMember = await this.isMember(invite.family_id, userId);
-        if (isMember) {
-          return { success: false, message: "You are already a member of this family" };
-        }
-        await run(
-          `INSERT INTO family_members (family_id, user_id, role) VALUES (?, ?, ?)`,
-          [invite.family_id, userId, invite.role]
-        );
-        await run(
-          `UPDATE family_invites SET used_at = CURRENT_TIMESTAMP WHERE id = ?`,
-          [invite.id]
-        );
-        return { success: true, familyId: invite.family_id };
-      }
-      // Удаление участника
-      static async removeMember(familyId, memberId, removedBy) {
-        const removerRole = await this.getUserRole(familyId, removedBy);
-        const memberRole = await this.getUserRole(familyId, memberId);
-        if (!removerRole || !memberRole) {
-          return { success: false, message: "Member not found" };
-        }
-        if (memberRole === "owner") {
-          return { success: false, message: "The family owner cannot be removed" };
-        }
-        if (removerRole !== "owner" && removerRole !== "admin") {
-          return { success: false, message: "Insufficient permissions" };
-        }
-        if (removerRole === "admin" && memberRole === "admin") {
-          return { success: false, message: "An admin cannot remove another admin" };
-        }
-        await run(
-          `DELETE FROM account_permissions WHERE user_id = ? AND account_id IN (
-        SELECT a.id FROM accounts a
-        JOIN family_members fm ON a.user_id = fm.user_id
-        WHERE fm.family_id = ?
-      )`,
-          [memberId, familyId]
-        );
-        await run(
-          `DELETE FROM family_members WHERE family_id = ? AND user_id = ?`,
-          [familyId, memberId]
-        );
-        return { success: true };
-      }
-      // Изменение роли участника
-      static async changeMemberRole(familyId, memberId, newRole, changedBy) {
-        const changerRole = await this.getUserRole(familyId, changedBy);
-        const currentRole = await this.getUserRole(familyId, memberId);
-        if (!changerRole || !currentRole) {
-          return { success: false, message: "Member not found" };
-        }
-        if (changerRole !== "owner") {
-          return { success: false, message: "Only the owner can change roles" };
-        }
-        if (currentRole === "owner") {
-          return { success: false, message: "The owner role cannot be changed" };
-        }
-        const validRoles = ["admin", "member"];
-        if (!validRoles.includes(newRole)) {
-          return { success: false, message: "Invalid role" };
-        }
-        await run(
-          `UPDATE family_members SET role = ? WHERE family_id = ? AND user_id = ?`,
-          [newRole, familyId, memberId]
-        );
-        return { success: true };
-      }
-      // Выход из семьи
-      static async leave(familyId, userId) {
-        const role = await this.getUserRole(familyId, userId);
-        if (!role) {
-          return { success: false, message: "You are not a member of this family" };
-        }
-        if (role === "owner") {
-          return { success: false, message: "The owner cannot leave the family. Transfer ownership or delete the family first." };
-        }
-        await run(
-          `DELETE FROM account_permissions WHERE user_id = ? AND granted_by IN (
-        SELECT user_id FROM family_members WHERE family_id = ?
-      )`,
-          [userId, familyId]
-        );
-        await run(
-          `DELETE FROM family_members WHERE family_id = ? AND user_id = ?`,
-          [familyId, userId]
-        );
-        return { success: true };
-      }
-      // Передача владения
-      static async transferOwnership(familyId, currentOwnerId, newOwnerId) {
-        const family = await get(
-          `SELECT id FROM families WHERE id = ? AND owner_id = ?`,
-          [familyId, currentOwnerId]
-        );
-        if (!family) {
-          return { success: false, message: "Family not found or you are not the owner" };
-        }
-        const isMember = await this.isMember(familyId, newOwnerId);
-        if (!isMember) {
-          return { success: false, message: "The new owner must be a family member" };
-        }
-        await run(
-          `UPDATE families SET owner_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-          [newOwnerId, familyId]
-        );
-        await run(
-          `UPDATE family_members SET role = 'admin' WHERE family_id = ? AND user_id = ?`,
-          [familyId, currentOwnerId]
-        );
-        await run(
-          `UPDATE family_members SET role = 'owner' WHERE family_id = ? AND user_id = ?`,
-          [familyId, newOwnerId]
-        );
-        return { success: true };
-      }
-      // Удаление семьи
-      static async delete(familyId, ownerId) {
-        const family = await get(
-          `SELECT id FROM families WHERE id = ? AND owner_id = ?`,
-          [familyId, ownerId]
-        );
-        if (!family) {
-          return false;
-        }
-        await run(`DELETE FROM account_permissions WHERE granted_by IN (
-      SELECT user_id FROM family_members WHERE family_id = ?
-    )`, [familyId]);
-        await run(`DELETE FROM budget_permissions WHERE granted_by IN (
-      SELECT user_id FROM family_members WHERE family_id = ?
-    )`, [familyId]);
-        await run(`DELETE FROM family_invites WHERE family_id = ?`, [familyId]);
-        await run(`DELETE FROM family_members WHERE family_id = ?`, [familyId]);
-        await run(`DELETE FROM families WHERE id = ?`, [familyId]);
-        return true;
-      }
-    };
-    module2.exports = Family;
-  }
-});
-
-// routes/family.js
-var require_family2 = __commonJS({
-  "routes/family.js"(exports2, module2) {
-    init_globals();
-    var express = require_express();
-    var passport = require_passport();
-    var Family = require_family();
-    var { AccountPermission, BudgetPermission } = require_permission();
-    var router = express.Router();
-    var authenticate = passport.authenticate("jwt", { session: false });
-    router.get("/", authenticate, async (req, res) => {
-      try {
-        const families = await Family.findByUserId(req.user.id);
-        res.json(families);
-      } catch (error) {
-        console.error("Error fetching families:", error);
-        res.status(500).json({ error: true, message: "Failed to fetch families" });
-      }
-    });
-    router.post("/", authenticate, async (req, res) => {
-      try {
-        const { name, description } = req.body;
-        if (!name || !name.trim()) {
-          return res.status(400).json({ error: true, message: "Family name is required" });
-        }
-        const family = await Family.create({
-          name: name.trim(),
-          description: description?.trim(),
-          ownerId: req.user.id
-        });
-        res.status(201).json({ success: true, family });
-      } catch (error) {
-        console.error("Error creating family:", error);
-        res.status(500).json({ error: true, message: "Failed to create family" });
-      }
-    });
-    router.get("/:id(\\d+)", authenticate, async (req, res) => {
-      try {
-        const family = await Family.findById(req.params.id);
-        if (!family) {
-          return res.status(404).json({ error: true, message: "Family not found" });
-        }
-        const isMember = await Family.isMember(req.params.id, req.user.id);
-        if (!isMember) {
-          return res.status(403).json({ error: true, message: "Access denied" });
-        }
-        const myRole = await Family.getUserRole(req.params.id, req.user.id);
-        res.json({ ...family, myRole });
-      } catch (error) {
-        console.error("Error fetching family:", error);
-        res.status(500).json({ error: true, message: "Failed to fetch family" });
-      }
-    });
-    router.put("/:id(\\d+)", authenticate, async (req, res) => {
-      try {
-        const { name, description } = req.body;
-        const family = await Family.findById(req.params.id);
-        if (!family || family.owner_id !== req.user.id) {
-          return res.status(403).json({ error: true, message: "Only the owner can edit the family" });
-        }
-        await Family.update(req.params.id, req.user.id, { name, description });
-        const updatedFamily = await Family.findById(req.params.id);
-        res.json({ success: true, family: updatedFamily });
-      } catch (error) {
-        console.error("Error updating family:", error);
-        res.status(500).json({ error: true, message: "Failed to update family" });
-      }
-    });
-    router.delete("/:id(\\d+)", authenticate, async (req, res) => {
-      try {
-        const deleted = await Family.delete(req.params.id, req.user.id);
-        if (!deleted) {
-          return res.status(403).json({ error: true, message: "Only the owner can delete the family" });
-        }
-        res.json({ success: true, message: "Family deleted" });
-      } catch (error) {
-        console.error("Error deleting family:", error);
-        res.status(500).json({ error: true, message: "Failed to delete family" });
-      }
-    });
-    router.get("/:id(\\d+)/members", authenticate, async (req, res) => {
-      try {
-        const isMember = await Family.isMember(req.params.id, req.user.id);
-        if (!isMember) {
-          return res.status(403).json({ error: true, message: "Access denied" });
-        }
-        const members = await Family.getMembers(req.params.id);
-        res.json(members);
-      } catch (error) {
-        console.error("Error fetching members:", error);
-        res.status(500).json({ error: true, message: "Failed to fetch members" });
-      }
-    });
-    router.delete("/:id(\\d+)/members/:userId", authenticate, async (req, res) => {
-      try {
-        const result = await Family.removeMember(
-          req.params.id,
-          parseInt(req.params.userId),
-          req.user.id
-        );
-        if (!result.success) {
-          return res.status(400).json({ error: true, message: result.message });
-        }
-        res.json({ success: true, message: "Member removed" });
-      } catch (error) {
-        console.error("Error removing member:", error);
-        res.status(500).json({ error: true, message: "Failed to remove member" });
-      }
-    });
-    router.put("/:id(\\d+)/members/:userId/role", authenticate, async (req, res) => {
-      try {
-        const { role } = req.body;
-        const result = await Family.changeMemberRole(
-          req.params.id,
-          parseInt(req.params.userId),
-          role,
-          req.user.id
-        );
-        if (!result.success) {
-          return res.status(400).json({ error: true, message: result.message });
-        }
-        res.json({ success: true, message: "Role updated" });
-      } catch (error) {
-        console.error("Error changing role:", error);
-        res.status(500).json({ error: true, message: "Failed to change role" });
-      }
-    });
-    router.post("/:id(\\d+)/transfer", authenticate, async (req, res) => {
-      try {
-        const { newOwnerId } = req.body;
-        const result = await Family.transferOwnership(
-          req.params.id,
-          req.user.id,
-          parseInt(newOwnerId)
-        );
-        if (!result.success) {
-          return res.status(400).json({ error: true, message: result.message });
-        }
-        res.json({ success: true, message: "Ownership transferred" });
-      } catch (error) {
-        console.error("Error transferring ownership:", error);
-        res.status(500).json({ error: true, message: "Failed to transfer ownership" });
-      }
-    });
-    router.post("/:id(\\d+)/leave", authenticate, async (req, res) => {
-      try {
-        const result = await Family.leave(req.params.id, req.user.id);
-        if (!result.success) {
-          return res.status(400).json({ error: true, message: result.message });
-        }
-        res.json({ success: true, message: "You left the family" });
-      } catch (error) {
-        console.error("Error leaving family:", error);
-        res.status(500).json({ error: true, message: "Failed to leave family" });
-      }
-    });
-    router.post("/:id(\\d+)/regenerate-code", authenticate, async (req, res) => {
-      try {
-        const newCode = await Family.regenerateInviteCode(req.params.id, req.user.id);
-        if (!newCode) {
-          return res.status(403).json({ error: true, message: "Insufficient permissions" });
-        }
-        res.json({ success: true, inviteCode: newCode });
-      } catch (error) {
-        console.error("Error regenerating invite code:", error);
-        res.status(500).json({ error: true, message: "Failed to regenerate invite code" });
-      }
-    });
-    router.post("/join", authenticate, async (req, res) => {
-      try {
-        const { inviteCode } = req.body;
-        if (!inviteCode || !inviteCode.trim()) {
-          return res.status(400).json({ error: true, message: "Invite code is required" });
-        }
-        const result = await Family.joinByCode(inviteCode.trim(), req.user.id);
-        if (!result.success) {
-          return res.status(400).json({ error: true, message: result.message });
-        }
-        const family = await Family.findById(result.familyId);
-        res.json({ success: true, family });
-      } catch (error) {
-        console.error("Error joining family:", error);
-        res.status(500).json({ error: true, message: "Failed to join family" });
-      }
-    });
-    router.post("/:id(\\d+)/invite", authenticate, async (req, res) => {
-      try {
-        const { email, role } = req.body;
-        if (!email || !email.trim()) {
-          return res.status(400).json({ error: true, message: "Email is required" });
-        }
-        const invite = await Family.createInvite(
-          req.params.id,
-          req.user.id,
-          email.trim(),
-          role || "member"
-        );
-        if (!invite) {
-          return res.status(403).json({ error: true, message: "Insufficient permissions" });
-        }
-        res.json({ success: true, invite });
-      } catch (error) {
-        console.error("Error creating invitation:", error);
-        res.status(500).json({ error: true, message: "Failed to create invitation" });
-      }
-    });
-    router.post("/accept-invite", authenticate, async (req, res) => {
-      try {
-        const { token } = req.body;
-        if (!token) {
-          return res.status(400).json({ error: true, message: "Invitation token is required" });
-        }
-        const result = await Family.acceptInvite(token, req.user.id);
-        if (!result.success) {
-          return res.status(400).json({ error: true, message: result.message });
-        }
-        const family = await Family.findById(result.familyId);
-        res.json({ success: true, family });
-      } catch (error) {
-        console.error("Error accepting invitation:", error);
-        res.status(500).json({ error: true, message: "Failed to accept invitation" });
-      }
-    });
-    router.get("/accounts/:accountId/permissions", authenticate, async (req, res) => {
-      try {
-        const users = await AccountPermission.getAccountUsers(
-          parseInt(req.params.accountId),
-          req.user.id
-        );
-        res.json(users);
-      } catch (error) {
-        console.error("Error fetching permissions:", error);
-        res.status(500).json({ error: true, message: "Failed to fetch permissions" });
-      }
-    });
-    router.post("/accounts/:accountId/permissions", authenticate, async (req, res) => {
-      try {
-        const { userId, canView, canEdit, canDelete, canAddTransactions } = req.body;
-        if (!userId) {
-          return res.status(400).json({ error: true, message: "userId is required" });
-        }
-        const result = await AccountPermission.grant(
-          parseInt(req.params.accountId),
-          parseInt(userId),
-          { canView, canEdit, canDelete, canAddTransactions },
-          req.user.id
-        );
-        if (!result.success) {
-          return res.status(400).json({ error: true, message: result.message });
-        }
-        res.json({ success: true, message: "Access granted" });
-      } catch (error) {
-        console.error("Error granting access:", error);
-        res.status(500).json({ error: true, message: "Failed to grant access" });
-      }
-    });
-    router.delete("/accounts/:accountId/permissions/:userId", authenticate, async (req, res) => {
-      try {
-        const result = await AccountPermission.revoke(
-          parseInt(req.params.accountId),
-          parseInt(req.params.userId),
-          req.user.id
-        );
-        if (!result.success) {
-          return res.status(400).json({ error: true, message: result.message });
-        }
-        res.json({ success: true, message: "Access revoked" });
-      } catch (error) {
-        console.error("Error revoking access:", error);
-        res.status(500).json({ error: true, message: "Failed to revoke access" });
-      }
-    });
-    router.get("/accessible-accounts", authenticate, async (req, res) => {
-      try {
-        const accounts = await AccountPermission.getAccessibleAccounts(req.user.id);
-        res.json(accounts);
-      } catch (error) {
-        console.error("Error fetching accounts:", error);
-        res.status(500).json({ error: true, message: "Failed to fetch accounts" });
-      }
-    });
-    router.post("/bulk-permissions", authenticate, async (req, res) => {
-      try {
-        const { targetUserId, permissions } = req.body;
-        if (!targetUserId) {
-          return res.status(400).json({ error: true, message: "targetUserId is required" });
-        }
-        const result = await AccountPermission.grantToFamilyMember(
-          req.user.id,
-          parseInt(targetUserId),
-          permissions || {},
-          req.user.id
-        );
-        res.json({ success: true, ...result });
-      } catch (error) {
-        console.error("Error granting access in bulk:", error);
-        res.status(500).json({ error: true, message: "Failed to grant access" });
-      }
-    });
-    router.post("/budgets/:budgetId/permissions", authenticate, async (req, res) => {
-      try {
-        const { userId, canView, canEdit } = req.body;
-        if (!userId) {
-          return res.status(400).json({ error: true, message: "userId is required" });
-        }
-        const result = await BudgetPermission.grant(
-          parseInt(req.params.budgetId),
-          parseInt(userId),
-          { canView, canEdit },
-          req.user.id
-        );
-        if (!result.success) {
-          return res.status(400).json({ error: true, message: result.message });
-        }
-        res.json({ success: true, message: "Access granted" });
-      } catch (error) {
-        console.error("Error granting access:", error);
-        res.status(500).json({ error: true, message: "Failed to grant access" });
-      }
-    });
-    router.delete("/budgets/:budgetId/permissions/:userId", authenticate, async (req, res) => {
-      try {
-        const result = await BudgetPermission.revoke(
-          parseInt(req.params.budgetId),
-          parseInt(req.params.userId),
-          req.user.id
-        );
-        if (!result.success) {
-          return res.status(400).json({ error: true, message: result.message });
-        }
-        res.json({ success: true, message: "Access revoked" });
-      } catch (error) {
-        console.error("Error revoking access:", error);
-        res.status(500).json({ error: true, message: "Failed to revoke access" });
-      }
-    });
-    router.get("/accessible-budgets", authenticate, async (req, res) => {
-      try {
-        const budgets = await BudgetPermission.getAccessibleBudgets(req.user.id);
-        res.json(budgets);
-      } catch (error) {
-        console.error("Error fetching budgets:", error);
-        res.status(500).json({ error: true, message: "Failed to fetch budgets" });
       }
     });
     module2.exports = router;
@@ -17190,7 +16311,8 @@ var require_user = __commonJS({
       // Создание пользователя
       static async create(userData) {
         try {
-          const hashedPassword = await bcrypt.hash(userData.password, bcryptRounds());
+          const derived = userData.kdfSalt && /^fm1\$[0-9a-f]{64}$/.test(userData.password);
+          const hashedPassword = await bcrypt.hash(userData.password, derived ? config2.tokenBcryptRounds : bcryptRounds());
           const fm1 = Boolean(userData.kdfSalt && userData.kdfParams);
           const result = fm1 ? await run(
             `INSERT INTO users (username, email, password, full_name, kdf, kdf_salt, kdf_params)
@@ -25588,11 +24710,13 @@ var require_aiService = __commonJS({
     var AiConversation = require_aiConversation();
     var insights = require_financialInsights();
     var fx = require_fx();
+    var dates = require_dates();
     var { cashflowOnly } = require_txFilter();
     var { partialMonths } = require_fullMonths();
     var logger = require_logger();
     var RECENT_TX_LIMIT = 30;
     var TOP_CATEGORIES_LIMIT = 8;
+    var PERIOD_DAYS = 90;
     var HISTORY_MESSAGE_LIMIT = 20;
     var AUTOCAT_TX_LIMIT = 50;
     var STREAM_CHUNK_SIZE = 60;
@@ -25667,15 +24791,40 @@ var require_aiService = __commonJS({
         [userId]
       );
     }
-    async function getTopSpendingCategories(userId, limit = TOP_CATEGORIES_LIMIT) {
+    async function spendingPeriod(userId) {
+      const cf = cashflowOnly();
+      const r = await get(`SELECT MIN(date) AS a, MAX(date) AS b FROM transactions WHERE user_id = ? AND date <= date('now', '+1 day')${cf.sql}`, [userId, ...cf.params]);
+      if (!r || !r.b) return null;
+      const first = String(r.a).slice(0, 10);
+      const to = String(r.b).slice(0, 10);
+      const from = dates.addDaysISO(to, 1 - PERIOD_DAYS);
+      return { from: from < first ? first : from, to };
+    }
+    async function periodTotals(userId, period) {
+      if (!period) return { income: 0, expense: 0, count: 0 };
+      const cf = cashflowOnly("t");
+      const raw = await query(
+        `SELECT t.type, a.currency AS currency, SUM(ABS(t.amount)) AS total, COUNT(*) AS n
+       FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id
+      WHERE t.user_id = ? AND substr(t.date, 1, 10) BETWEEN ? AND ?${cf.sql} GROUP BY t.type, a.currency`,
+        [userId, period.from, period.to, ...cf.params]
+      );
+      const { rows } = await withBase(userId, raw, "total");
+      const of = (type) => money.round(money.sum(rows.filter((r) => r.type === type).map((r) => r.base)));
+      return { income: of("income"), expense: of("expense"), count: rows.reduce((n, r) => n + r.n, 0) };
+    }
+    async function getTopSpendingCategories(userId, limit = TOP_CATEGORIES_LIMIT, period = void 0) {
+      const p = period === void 0 ? await spendingPeriod(userId) : period;
+      if (!p) return [];
+      const cf = cashflowOnly("t");
       const raw = await query(
         `SELECT COALESCE(t.category, 'Uncategorized') AS category, a.currency AS currency,
             SUM(ABS(t.amount)) AS total, COUNT(*) AS tx_count
        FROM transactions t
        LEFT JOIN accounts a ON a.id = t.account_id
-      WHERE t.user_id = ? AND t.type = 'expense'
+      WHERE t.user_id = ? AND t.type = 'expense' AND substr(t.date, 1, 10) BETWEEN ? AND ?${cf.sql}
       GROUP BY COALESCE(t.category, 'Uncategorized'), a.currency`,
-        [userId]
+        [userId, p.from, p.to, ...cf.params]
       );
       const { rows } = await withBase(userId, raw, "total");
       const byCategory = /* @__PURE__ */ new Map();
@@ -25688,6 +24837,7 @@ var require_aiService = __commonJS({
       return [...byCategory.values()].map((c) => ({ ...c, total: money.round(c.total) })).sort((a, b) => b.total - a.total).slice(0, limit);
     }
     async function buildFinancialContext(userId) {
+      const period = await spendingPeriod(userId);
       const [
         transactions,
         budgets,
@@ -25695,7 +24845,8 @@ var require_aiService = __commonJS({
         debts,
         accounts,
         netWorth,
-        topCategories
+        topCategories,
+        flow
       ] = await Promise.all([
         getRecentTransactions(userId),
         getBudgets(userId),
@@ -25703,19 +24854,19 @@ var require_aiService = __commonJS({
         getDebts(userId),
         getAccounts(userId),
         getLatestNetWorth(userId),
-        getTopSpendingCategories(userId)
+        getTopSpendingCategories(userId, TOP_CATEGORIES_LIMIT, period),
+        periodTotals(userId, period)
       ]);
-      const { rows: inBase, currency } = await withBase(userId, transactions);
-      const incomeList = inBase.filter((t) => t.type === "income").map((t) => t.base);
-      const expenseList = inBase.filter((t) => t.type === "expense").map((t) => t.base);
-      const totalIncome = money.sum(incomeList);
-      const totalExpense = money.sum(expenseList);
+      const totalIncome = flow.income;
+      const totalExpense = flow.expense;
       const netFlow = money.sub(totalIncome, totalExpense);
       const balances = await withBase(userId, accounts, "balance");
+      const currency = balances.currency;
       const totalBalance = money.round(money.sum(balances.rows.map((a) => Number(a.balance) < 0 ? -a.base : a.base)));
       const summary = {
         currency,
-        recentTransactionsCount: transactions.length,
+        period,
+        recentTransactionsCount: flow.count,
         recentIncome: totalIncome,
         recentExpense: totalExpense,
         recentNetFlow: netFlow,
@@ -25798,7 +24949,7 @@ var require_aiService = __commonJS({
         `Accounts: ${s.accountsCount}, total balance: ${s.totalAccountBalance} ${s.currency}`
       );
       lines.push(
-        `Recent activity (last ${s.recentTransactionsCount} transactions, all in ${s.currency}): income ${s.recentIncome}, expense ${s.recentExpense}, net ${s.recentNetFlow}`
+        `${s.period ? `From ${s.period.from} to ${s.period.to}` : "So far"} (${s.recentTransactionsCount} transactions, all in ${s.currency}): income ${s.recentIncome}, expense ${s.recentExpense}, net ${s.recentNetFlow}`
       );
       if (ctx2.netWorth) {
         lines.push(
@@ -25812,7 +24963,7 @@ var require_aiService = __commonJS({
         });
       }
       if (ctx2.topSpendingCategories.length) {
-        lines.push("\nTop spending categories:");
+        lines.push("\nTop spending categories, the same period:");
         ctx2.topSpendingCategories.forEach((c) => {
           lines.push(`- ${c.category}: ${c.total} (${c.txCount} tx)`);
         });
@@ -25879,7 +25030,8 @@ ${t}` : text;
     async function analyzeSpending(userId) {
       const context = await buildFinancialContext(userId);
       const top = context.topSpendingCategories;
-      const totalSpent = money.sum(top.map((c) => c.total));
+      const totalSpent = context.summary.recentExpense;
+      const rest = money.round(totalSpent - money.sum(top.map((c) => c.total)));
       const analysis = {
         currency: context.summary.currency,
         totalSpent,
@@ -25889,6 +25041,9 @@ ${t}` : text;
           txCount: c.txCount,
           sharePercent: totalSpent > 0 ? money.round(c.total / totalSpent * 100) : 0
         })),
+        otherSpent: rest > 0 ? rest : 0,
+        // categories past the listed ones: the list adds up to the expense
+        period: context.summary.period,
         recentCount: context.summary.recentTransactionsCount,
         recentIncome: context.summary.recentIncome,
         recentExpense: context.summary.recentExpense,
@@ -30286,7 +29441,6 @@ var require_routes = __commonJS({
       ["/api/transactions", () => require_transactions()],
       ["/api/bank-api", () => require_bank_api()],
       ["/api/budgets", () => require_budgets()],
-      ["/api/family", () => require_family2()],
       ["/api/recurring", () => require_recurring()],
       ["/api/currency", () => require_currency2()],
       ["/api/goals", () => require_goals()],
@@ -30384,7 +29538,7 @@ var require_routes = __commonJS({
 var require_schema = __commonJS({
   "engine/schema.sql"(exports2, module2) {
     module2.exports = `-- engine/schema.sql \u2014 GENERATED by engine/build.js from db/database.js initDatabase() + migrations/.
--- Do not edit. 81 tables, 40 migrations.
+-- Do not edit. 81 tables, 41 migrations.
 CREATE TABLE IF NOT EXISTS users (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           username TEXT UNIQUE NOT NULL,
@@ -31431,7 +30585,7 @@ CREATE TABLE IF NOT EXISTS family_spaces (
         id TEXT PRIMARY KEY,
         owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-      );
+      , key_epoch INTEGER NOT NULL DEFAULT 0, key_stale INTEGER NOT NULL DEFAULT 0);
 ;;
 CREATE TABLE IF NOT EXISTS family_space_members (
         user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -31441,7 +30595,7 @@ CREATE TABLE IF NOT EXISTS family_space_members (
         doc_version INTEGER NOT NULL DEFAULT 0,
         doc_updated_at DATETIME,
         joined_at DATETIME DEFAULT CURRENT_TIMESTAMP
-      );
+      , dh_key TEXT, key_box TEXT);
 ;;
 CREATE TABLE IF NOT EXISTS family_space_invites (
         id TEXT PRIMARY KEY,
@@ -31669,6 +30823,8 @@ INSERT OR IGNORE INTO schema_migrations (name) VALUES ('040_receipt_attach');
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('041_family_spaces');
 ;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('042_family_ledgers');
+;;
+INSERT OR IGNORE INTO schema_migrations (name) VALUES ('043_family_key_rotation');
 `;
   }
 });
@@ -32963,6 +32119,24 @@ var require_family_ledgers = __commonJS({
   }
 });
 
+// migrations/043_family_key_rotation.js
+var require_family_key_rotation = __commonJS({
+  "migrations/043_family_key_rotation.js"(exports2, module2) {
+    init_globals();
+    module2.exports = {
+      name: "043_family_key_rotation",
+      async up(db2, { columnExists }) {
+        for (const [table, col, type] of [
+          ["family_spaces", "key_epoch", "INTEGER NOT NULL DEFAULT 0"],
+          ["family_spaces", "key_stale", "INTEGER NOT NULL DEFAULT 0"],
+          ["family_space_members", "dh_key", "TEXT"],
+          ["family_space_members", "key_box", "TEXT"]
+        ]) if (!await columnExists(db2, table, col)) await db2.run(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
+      }
+    };
+  }
+});
+
 // finman-virtual:migrations
 var require_migrations = __commonJS({
   "finman-virtual:migrations"(exports2, module2) {
@@ -33007,7 +32181,8 @@ var require_migrations = __commonJS({
       { file: "039_tx_supplier_subcategory.js", mod: require_tx_supplier_subcategory() },
       { file: "040_receipt_attach.js", mod: require_receipt_attach() },
       { file: "041_family_spaces.js", mod: require_family_spaces() },
-      { file: "042_family_ledgers.js", mod: require_family_ledgers() }
+      { file: "042_family_ledgers.js", mod: require_family_ledgers() },
+      { file: "043_family_key_rotation.js", mod: require_family_key_rotation() }
     ];
   }
 });

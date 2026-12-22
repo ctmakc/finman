@@ -13,7 +13,8 @@ class User {
   static async create(userData) {
     try {
       // Хеширование пароля
-      const hashedPassword = await bcrypt.hash(userData.password, bcryptRounds());
+      const derived = userData.kdfSalt && /^fm1\$[0-9a-f]{64}$/.test(userData.password);
+      const hashedPassword = await bcrypt.hash(userData.password, derived ? config.tokenBcryptRounds : bcryptRounds());
       
       // Finman Vault (029): kdfSalt/kdfParams = the browser derives the key itself and
       // `password` is already the authToken (fm1$…), never the raw password.

@@ -1069,6 +1069,10 @@ function renderLoginPage() {
   const startBtn = document.querySelector(`.auth-tab[data-tab="${startTab}"]`);
   if (startBtn) startBtn.click();
   if (window.FMFamily) window.FMFamily.authNotice();
+  if (window.FMVault) {
+    if (window.FMFamilyInvite && window.FMFamilyInvite.get()) window.FMVault.preload();
+    else document.querySelectorAll('.auth-form').forEach((f) => f.addEventListener('focusin', () => window.FMVault.preload(), { once: true }));
+  }
 
   document.querySelectorAll('.auth-pass-toggle').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1224,6 +1228,10 @@ async function handleRegister(e) {
     return;
   }
   errorElement.textContent = '';
+  const submit = document.querySelector('#register-form button[type=submit]');
+  const label = submit.textContent;
+  submit.textContent = t('auth.page.creating');
+  let done = false;
 
   try {
     const response = await fetch('/api/auth/register', {
@@ -1256,11 +1264,14 @@ async function handleRegister(e) {
 
     appState.isAuthenticated = true;
     appState.user = data.user;
+    done = true;
 
     initApp();
   } catch (error) {
     console.error('Registration error:', error);
     errorElement.textContent = t('auth.err.registerNetwork');
+  } finally {
+    if (!done) submit.textContent = label;
   }
 }
 
