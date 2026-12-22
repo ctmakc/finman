@@ -365,16 +365,24 @@
     paint();
   });
 
+  const peopleHtml = (on) => S.members.map((m) => `<label class="fam-check"><input type="checkbox" name="who" value="${m.user_id}"${on.includes(m.user_id) ? ' checked' : ''}><span>${esc(nameOf(m.user_id))}</span></label>`).join('');
   function showExpense() {
     modal('fam-expense', t('family.addCost'), `<form data-submit="family:expense-save"><p>${t('family.costWhy')}</p>
       ${field('fam-e-what', t('family.what'), '<input class="form-control" id="fam-e-what" name="description" maxlength="80" required>')}
       <div class="form-row">${field('fam-e-sum', t('family.sum'), '<input class="form-control" id="fam-e-sum" name="sum" inputmode="decimal" autocomplete="off" required>')}${field('fam-e-cur', t('family.currency'), `<select class="form-control" id="fam-e-cur" name="currency">${currencies()}</select>`)}</div>
       ${field('fam-e-date', t('family.date'), `<input type="date" class="form-control" id="fam-e-date" name="date" value="${UI.todayYMD()}" required>`)}
-      <fieldset class="fam-checks"><legend class="form-label">${t('family.between')}</legend>${S.members.map((m) => `<label class="fam-check"><input type="checkbox" name="who" value="${m.user_id}" checked><span>${esc(nameOf(m.user_id))}</span></label>`).join('')}</fieldset>${foot(t('family.save'))}</form>`);
+      <fieldset class="fam-checks"><legend class="form-label">${t('family.between')}</legend>${peopleHtml(S.members.map((m) => m.user_id))}</fieldset>${foot(t('family.save'))}</form>`);
   }
   const saveExpense = saver('fam-expense', async (v, form) => {
     const split = [...form.querySelectorAll('input[name=who]:checked')].map((i) => Number(i.value));
     if (!split.length) throw new Error(t('family.pickPeople'));
+    // Somebody may have left while the form was open: show who is here now instead of a silent split.
+    await load();
+    if (split.some((id) => !isMember(id))) {
+      form.querySelectorAll('.fam-check').forEach((el) => el.remove());
+      form.querySelector('.fam-checks').insertAdjacentHTML('beforeend', peopleHtml(split));
+      throw new Error(t('family.peopleChanged'));
+    }
     const e = { id: newId(), date: v.date, description: String(v.description).trim(), currency: v.currency, cents: sumOf(v.sum), split };
     await change((doc) => { doc.expenses.push(e); });
     track('family_cost_added');

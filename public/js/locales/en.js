@@ -605,6 +605,7 @@
     'family.sum': "Amount",
     'family.date': "Date",
     'family.between': "Split between",
+    'family.peopleChanged': "Somebody has left the family. Check who shares this cost and save again.",
     'family.pickPeople': "Tick at least one person",
     'family.confirmDelete': "Delete this for the whole family?",
     'family.confirmRemove': "Remove {name} from the family? They will stop seeing the shared accounts, and their own accounts and budgets leave with them. Shared costs stay, so the sums do not change.",
