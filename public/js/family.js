@@ -32,15 +32,13 @@
   const track = (event) => { try { window.FMTrack.act(event); } catch (_) { /* journal only */ } };
   const newId = () => C().hex(C().randomBytes(8));
   const encrypted = () => { try { return window.FMVault.status().mode === 'vault'; } catch (_) { return false; } };
-  const flag = (on) => { try { if (on) localStorage.setItem('fm_family', '1'); else localStorage.removeItem('fm_family'); } catch (_) { /* ignore */ } };
 
   // ---------------------------------------------------------------- data
   async function load() {
     const s = await api('');
-    if (!s.space) { Object.assign(S, { key: null, space: null, members: [], invites: [], docs: [], former: [] }); flag(false); return false; }
+    if (!s.space) { Object.assign(S, { key: null, space: null, members: [], invites: [], docs: [], former: [] }); return false; }
     S.key = await window.FMVault.unwrapFamilyKey(s.wrapped_key);
     Object.assign(S, { space: s.space, me: s.me, members: s.members, invites: s.invites });
-    flag(true);
     await loadDocs();
     return true;
   }
@@ -353,10 +351,11 @@
   };
   const dropFrom = (list) => act('family.confirmDelete', async (el) => { await change((doc) => { doc[list] = doc[list].filter((x) => x.id !== el.dataset.id); }); paint(); });
 
-  // Called once after the app opens: keeps what I share fresh without opening this page.
+  // After the app opens and after an import: keeps what I share fresh without opening this page.
+  // One small request on any device, also one where the Family page was never opened.
   async function background() {
     try {
-      if (localStorage.getItem('fm_family') !== '1' || !encrypted()) return;
+      if (!encrypted()) return;
       if (await load()) await refreshMine();
     } catch (e) { console.warn('family: background', e && e.message); }
   }

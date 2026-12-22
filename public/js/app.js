@@ -1200,7 +1200,7 @@ async function handleLogin(e) {
     initApp();
   } catch (error) {
     console.error('Sign-in error:', error);
-    errorElement.textContent = t('auth.err.loginNetwork');
+    errorElement.textContent = error && error.status ? authErrorText(null, error.status, 'login') : t('auth.err.loginNetwork');
   }
 }
 
@@ -1359,12 +1359,16 @@ async function renderDashboard() {
   const monthName = now.toLocaleDateString('en-CA', { month: 'long', year: 'numeric' });
   const outShare = monthIn > 0 ? Math.min(100, Math.round(monthOut / monthIn * 100)) : (monthOut > 0 ? 100 : 0);
   const todayShare = Math.round(now.getDate() / daysInMonth * 100);
+  // The charts add up one currency: say which, when the person has accounts in two.
+  const chartNote = statsData.mixedCurrencies || Object.keys(statsData.balanceByCurrency || {}).length > 1 ? ` (${escapeHtmlShell(flowCurrency)} accounts only)` : '';
   const leftText = statsData.mixedCurrencies ? netText : fmFormatCurrency(netFlow, flowCurrency);
   const flowSymbol = currencySymbol(flowCurrency);
   const legend = noActivity
     ? 'Nothing recorded this month yet. Add one entry and this line starts filling.'
-    : (monthIn > 0
-      ? `${outShare}% of what came in has gone out · day ${now.getDate()} of ${daysInMonth}`
+    : (monthIn > 0 && monthOut > monthIn
+      ? `${statsData.mixedCurrencies ? flowCurrency + ' only: ' : ''}More went out than came in · day ${now.getDate()} of ${daysInMonth}`
+      : monthIn > 0
+      ? `${statsData.mixedCurrencies ? flowCurrency + ' only: ' : ''}${outShare}% of what came in has gone out · day ${now.getDate()} of ${daysInMonth}`
       : `Money went out with nothing recorded coming in · day ${now.getDate()} of ${daysInMonth}`);
 
   const rowsTx = recentTransactions.length > 0
@@ -1429,11 +1433,11 @@ async function renderDashboard() {
         </section>
         <div class="dashboard-charts">
           <div class="chart-container">
-            <h2>Income and expenses</h2>
+            <h2>Income and expenses${chartNote}</h2>
             <div class="fm-chart-canvas"><canvas id="income-expense-chart"></canvas></div>
           </div>
           <div class="chart-container">
-            <h2>Where it went</h2>
+            <h2>Where it went${chartNote}</h2>
             <div class="fm-chart-canvas"><canvas id="expense-categories-chart"></canvas></div>
           </div>
         </div>
@@ -1630,6 +1634,10 @@ async function renderTransactionsPage() {
     }
     filterTotal = [...byCur.entries()].map(([cur, v]) => fmFormatCurrency(Math.round(v * 100) / 100, cur)).join(' · ');
   }
+  // 50 rows is a page, not the number of transactions the person has.
+  const pageNo = Number(f.page) || 1;
+  const more = transactions.length >= 50;
+  const shown = (more || pageNo > 1) && transactions.length ? `${(pageNo - 1) * 50 + 1}–${(pageNo - 1) * 50 + transactions.length}` : String(transactions.length);
   // Opened from an account (a tap on its row or «Details»): say which one, one tap back to all.
   const onlyAccount = f.accountId ? (appState.accounts || []).find((a) => String(a.id) === String(f.accountId)) : null;
 
@@ -1727,7 +1735,7 @@ async function renderTransactionsPage() {
     <div class="transactions-container card">
       <div class="transactions-header">
         <div class="transactions-summary">
-          <span>Transactions found: <strong id="transactions-count">${transactions.length}</strong></span>
+          <span>${more || pageNo > 1 ? 'Transactions shown' : 'Transactions found'}: <strong id="transactions-count">${shown}</strong></span>
           ${filterTotal ? `<span class="tx-filter-total">${escapeHtmlShell(f.tag ? '#' + f.tag : f.supplier)} · total <strong id="transactions-filter-total">${escapeHtmlShell(filterTotal)}</strong></span>` : ''}
         </div>
         <div class="transactions-actions">

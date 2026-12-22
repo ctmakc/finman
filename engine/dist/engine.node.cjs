@@ -2702,20 +2702,13 @@ var require_currency = __commonJS({
         const to = toCurrency.toUpperCase();
         if (from === to) return 1;
         const rateDate = date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-        let rate = await get(
-          `SELECT rate FROM currency_rates
-       WHERE from_currency = ? AND to_currency = ? AND date <= ?
-       ORDER BY date DESC LIMIT 1`,
-          [from, to, rateDate]
+        const row = await get(
+          `SELECT rate, from_currency AS f FROM currency_rates
+       WHERE ((from_currency = ? AND to_currency = ?) OR (from_currency = ? AND to_currency = ?)) AND date <= ?
+       ORDER BY date DESC, CASE WHEN from_currency = ? THEN 0 ELSE 1 END LIMIT 1`,
+          [from, to, to, from, rateDate, from]
         );
-        if (rate) return rate.rate;
-        rate = await get(
-          `SELECT rate FROM currency_rates
-       WHERE from_currency = ? AND to_currency = ? AND date <= ?
-       ORDER BY date DESC LIMIT 1`,
-          [to, from, rateDate]
-        );
-        if (rate) return 1 / rate.rate;
+        if (row && row.rate) return row.f === from ? row.rate : 1 / row.rate;
         if (from !== "USD" && to !== "USD") {
           const rateToUsd = await this.getRate(from, "USD", rateDate);
           const rateFromUsd = await this.getRate("USD", to, rateDate);
@@ -2757,7 +2750,7 @@ var require_currency = __commonJS({
         try {
           const https = require_https();
           const response = await new Promise((resolve, reject) => {
-            https.get("https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json", (res) => {
+            const rq = https.get("https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json", (res) => {
               let data = "";
               res.on("data", (chunk) => data += chunk);
               res.on("end", () => {
@@ -2769,22 +2762,30 @@ var require_currency = __commonJS({
               });
               res.on("error", reject);
             }).on("error", reject);
+            if (rq && typeof rq.setTimeout === "function") rq.setTimeout(8e3, () => rq.destroy(new Error("NBU timeout")));
           });
-          const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-          let saved = 0;
-          for (const item of response) {
-            const currencyCode = item.cc;
-            const rate = item.rate;
-            if (SUPPORTED_CURRENCIES.some((c) => c.code === currencyCode)) {
-              await this.saveRate(currencyCode, "UAH", rate, "nbu", today);
-              saved++;
-            }
-          }
+          const saved = await this.saveNbuTable(response);
           return { success: true, saved, source: "NBU" };
         } catch (error) {
           console.error("Error fetching NBU rates:", error);
           return { success: false, error: error.message };
         }
+      }
+      // One table, one day: every currency to UAH as printed, and to USD computed from the same
+      // table, so a cross rate never mixes the bank's figure with another source.
+      static async saveNbuTable(list, date = (/* @__PURE__ */ new Date()).toISOString().split("T")[0]) {
+        const rates = /* @__PURE__ */ new Map();
+        for (const item of Array.isArray(list) ? list : []) {
+          const code = String(item && item.cc || "").toUpperCase();
+          const rate = Number(item && item.rate);
+          if (rate > 0 && Number.isFinite(rate) && code !== "UAH" && SUPPORTED_CURRENCIES.some((c) => c.code === code)) rates.set(code, rate);
+        }
+        const usd = rates.get("USD");
+        for (const [code, rate] of rates) {
+          await this.saveRate(code, "UAH", rate, "nbu", date);
+          if (usd && code !== "USD") await this.saveRate(code, "USD", rate / usd, "nbu", date);
+        }
+        return rates.size;
       }
       // Обновить курсы с exchangerate.host (бесплатный API)
       static async fetchRatesFromExchangeRate(baseCurrency = "USD") {
@@ -3079,6 +3080,7 @@ var require_currencyService = __commonJS({
     init_globals();
     var axios = require_axios();
     var Currency = require_currency();
+    var { get } = require_database();
     var money = require_money();
     var logger = require_logger();
     var { AppError } = require_error();
@@ -3139,7 +3141,34 @@ var require_currencyService = __commonJS({
         return null;
       }
     }
+    var REFRESH_RETRY_MS = 10 * 60 * 1e3;
+    var refreshing = null;
+    var lastTry = 0;
     var currencyService = {
+      // Resolves when today's table is in place, or after waitMs with what there is.
+      async refreshDaily({ live = liveAllowed(), waitMs = 4e3, now = Date.now() } = {}) {
+        if (!live) return false;
+        const today = new Date(now).toISOString().split("T")[0];
+        const last = await get("SELECT MAX(date) AS d FROM currency_rates WHERE source = 'nbu' AND to_currency = 'USD'");
+        if (last && last.d >= today) return false;
+        if (!refreshing) {
+          if (now - lastTry < REFRESH_RETRY_MS) return false;
+          lastTry = now;
+          refreshing = Currency.fetchRatesFromNBU().catch((e) => ({ success: false, error: e.message })).finally(() => {
+            refreshing = null;
+          });
+        }
+        let timer;
+        const done = await Promise.race([refreshing, new Promise((ok) => {
+          timer = setTimeout(() => ok(null), waitMs);
+        })]);
+        clearTimeout(timer);
+        return !!(done && done.success);
+      },
+      _resetRefresh() {
+        refreshing = null;
+        lastTry = 0;
+      },
       CORE_CURRENCIES,
       FALLBACK_TO_USD,
       FALLBACK_DATE,
@@ -10509,6 +10538,7 @@ var require_currency2 = __commonJS({
       try {
         const { base } = req.query;
         const baseCurrency = base || (await Currency.getUserSettings(req.user.id)).base_currency;
+        await currencyService.refreshDaily();
         const rates = await Currency.getRatesForCurrency(baseCurrency);
         res.json({ base: baseCurrency, rates });
       } catch (error) {
@@ -25309,6 +25339,25 @@ Week data: ${JSON.stringify(weekData)}`
   }
 });
 
+// lib/fullMonths.js
+var require_fullMonths = __commonJS({
+  "lib/fullMonths.js"(exports2, module2) {
+    init_globals();
+    var { query } = require_database();
+    var { cashflowOnly } = require_txFilter();
+    var LATEST_FIRST_DAY = 5;
+    async function partialMonths(userId) {
+      const cf = cashflowOnly();
+      const rows = await query(
+        `SELECT MIN(date) AS d FROM transactions WHERE user_id = ?${cf.sql} GROUP BY account_id`,
+        [userId, ...cf.params]
+      );
+      return new Set(rows.map((r) => String(r.d || "")).filter((d) => Number(d.slice(8, 10)) > LATEST_FIRST_DAY).map((d) => d.slice(0, 7)));
+    }
+    module2.exports = { partialMonths };
+  }
+});
+
 // services/cfoTips.js
 var require_cfoTips = __commonJS({
   "services/cfoTips.js"(exports2, module2) {
@@ -25319,10 +25368,11 @@ var require_cfoTips = __commonJS({
     var dates = require_dates();
     var fx = require_fx();
     var { isCashflow } = require_txFilter();
+    var { partialMonths } = require_fullMonths();
     var { detectRecurring } = require_subscriptionDetector();
     var TZ = "America/Toronto";
     var FIXED_CATS = /^(housing|rent|mortgage|utilities|insurance|transfer|investments?|savings|taxes|salary|income|loans?|debt|childcare|education|tuition)$/i;
-    var FEES = /\b(fee|fees|interest charge|purchase interest|nsf|overdraft|service charge|monthly plan|annual fee|atm)\b/i;
+    var FEES = /\b(fee|fees|interest charge|purchase interest|nsf|overdraft|service charge|monthly plan|annual fee)\b/i;
     function fmt(n, cur) {
       const v = Math.round(Number(n) || 0);
       try {
@@ -25367,7 +25417,8 @@ var require_cfoTips = __commonJS({
         if (FEES.test(String(r.description || "")) || /^(bank )?fees?/i.test(String(r.category || ""))) fees.push(amt);
       }
       const thisKey = monthStart.slice(0, 7);
-      const pastKeys = Object.keys(byMonth).filter((k) => k < thisKey).sort().slice(-3);
+      const partial = await partialMonths(userId);
+      const pastKeys = Object.keys(byMonth).filter((k) => k < thisKey && !partial.has(k)).sort().slice(-3);
       const dayOfMonth = Number(today.slice(8));
       const daysInMonth = Number(dates.endOfMonthISO(today).slice(8));
       const share = dayOfMonth / daysInMonth;
@@ -25536,12 +25587,28 @@ var require_aiService = __commonJS({
     var { AppError } = require_error();
     var AiConversation = require_aiConversation();
     var insights = require_financialInsights();
+    var fx = require_fx();
+    var { cashflowOnly } = require_txFilter();
+    var { partialMonths } = require_fullMonths();
     var logger = require_logger();
     var RECENT_TX_LIMIT = 30;
     var TOP_CATEGORIES_LIMIT = 8;
     var HISTORY_MESSAGE_LIMIT = 20;
     var AUTOCAT_TX_LIMIT = 50;
     var STREAM_CHUNK_SIZE = 60;
+    async function withBase(userId, rows, field = "amount") {
+      const conv = await fx.converterForUser(userId);
+      const out = [];
+      for (const r of rows) out.push({ ...r, base: await conv.convert(Math.abs(Number(r[field]) || 0), r.currency) });
+      return { rows: out, currency: conv.baseCurrency };
+    }
+    async function ratesToBase(conv, rows) {
+      const map = /* @__PURE__ */ new Map();
+      for (const r of rows) {
+        if (!map.has(r.currency)) map.set(r.currency, await conv.convert(1e6, r.currency) / 1e6);
+      }
+      return (currency) => map.has(currency) ? map.get(currency) : 1;
+    }
     async function getRecentTransactions(userId, limit = RECENT_TX_LIMIT) {
       return query(
         `SELECT t.id, t.date, t.description, t.category, t.amount, t.type,
@@ -25601,22 +25668,24 @@ var require_aiService = __commonJS({
       );
     }
     async function getTopSpendingCategories(userId, limit = TOP_CATEGORIES_LIMIT) {
-      const rows = await query(
-        `SELECT COALESCE(category, 'Uncategorized') AS category,
-            SUM(ABS(amount)) AS total,
-            COUNT(*) AS tx_count
-       FROM transactions
-      WHERE user_id = ? AND type = 'expense'
-      GROUP BY COALESCE(category, 'Uncategorized')
-      ORDER BY total DESC
-      LIMIT ?`,
-        [userId, limit]
+      const raw = await query(
+        `SELECT COALESCE(t.category, 'Uncategorized') AS category, a.currency AS currency,
+            SUM(ABS(t.amount)) AS total, COUNT(*) AS tx_count
+       FROM transactions t
+       LEFT JOIN accounts a ON a.id = t.account_id
+      WHERE t.user_id = ? AND t.type = 'expense'
+      GROUP BY COALESCE(t.category, 'Uncategorized'), a.currency`,
+        [userId]
       );
-      return rows.map((r) => ({
-        category: r.category,
-        total: money.round(r.total),
-        txCount: r.tx_count
-      }));
+      const { rows } = await withBase(userId, raw, "total");
+      const byCategory = /* @__PURE__ */ new Map();
+      for (const r of rows) {
+        const c = byCategory.get(r.category) || { category: r.category, total: 0, txCount: 0 };
+        c.total = money.add(c.total, r.base);
+        c.txCount += r.tx_count;
+        byCategory.set(r.category, c);
+      }
+      return [...byCategory.values()].map((c) => ({ ...c, total: money.round(c.total) })).sort((a, b) => b.total - a.total).slice(0, limit);
     }
     async function buildFinancialContext(userId) {
       const [
@@ -25636,13 +25705,16 @@ var require_aiService = __commonJS({
         getLatestNetWorth(userId),
         getTopSpendingCategories(userId)
       ]);
-      const incomeList = transactions.filter((t) => t.type === "income").map((t) => Math.abs(Number(t.amount) || 0));
-      const expenseList = transactions.filter((t) => t.type === "expense").map((t) => Math.abs(Number(t.amount) || 0));
+      const { rows: inBase, currency } = await withBase(userId, transactions);
+      const incomeList = inBase.filter((t) => t.type === "income").map((t) => t.base);
+      const expenseList = inBase.filter((t) => t.type === "expense").map((t) => t.base);
       const totalIncome = money.sum(incomeList);
       const totalExpense = money.sum(expenseList);
       const netFlow = money.sub(totalIncome, totalExpense);
-      const totalBalance = money.sum(accounts.map((a) => Number(a.balance) || 0));
+      const balances = await withBase(userId, accounts, "balance");
+      const totalBalance = money.round(money.sum(balances.rows.map((a) => Number(a.balance) < 0 ? -a.base : a.base)));
       const summary = {
+        currency,
         recentTransactionsCount: transactions.length,
         recentIncome: totalIncome,
         recentExpense: totalExpense,
@@ -25723,10 +25795,10 @@ var require_aiService = __commonJS({
       const s = ctx2.summary;
       lines.push("=== USER FINANCIAL SNAPSHOT (real data) ===");
       lines.push(
-        `Accounts: ${s.accountsCount}, total balance: ${s.totalAccountBalance}`
+        `Accounts: ${s.accountsCount}, total balance: ${s.totalAccountBalance} ${s.currency}`
       );
       lines.push(
-        `Recent activity (last ${s.recentTransactionsCount} transactions): income ${s.recentIncome}, expense ${s.recentExpense}, net ${s.recentNetFlow}`
+        `Recent activity (last ${s.recentTransactionsCount} transactions, all in ${s.currency}): income ${s.recentIncome}, expense ${s.recentExpense}, net ${s.recentNetFlow}`
       );
       if (ctx2.netWorth) {
         lines.push(
@@ -25809,6 +25881,7 @@ ${t}` : text;
       const top = context.topSpendingCategories;
       const totalSpent = money.sum(top.map((c) => c.total));
       const analysis = {
+        currency: context.summary.currency,
         totalSpent,
         topCategories: top.map((c) => ({
           category: c.category,
@@ -25816,6 +25889,7 @@ ${t}` : text;
           txCount: c.txCount,
           sharePercent: totalSpent > 0 ? money.round(c.total / totalSpent * 100) : 0
         })),
+        recentCount: context.summary.recentTransactionsCount,
         recentIncome: context.summary.recentIncome,
         recentExpense: context.summary.recentExpense,
         recentNetFlow: context.summary.recentNetFlow,
@@ -26099,18 +26173,19 @@ ${t}` : text;
     }
     async function getMonthTransactions(userId, month) {
       return query(
-        `SELECT id, date, description, category, amount, type
-       FROM transactions
-      WHERE user_id = ?
-        AND substr(date, 1, 7) = ?
-      ORDER BY date ASC, id ASC`,
+        `SELECT t.id, t.date, t.description, t.category, t.amount, t.type, a.currency AS currency
+       FROM transactions t
+       LEFT JOIN accounts a ON a.id = t.account_id
+      WHERE t.user_id = ?
+        AND substr(t.date, 1, 7) = ?
+      ORDER BY t.date ASC, t.id ASC`,
         [userId, month]
       );
     }
     async function buildMonthStats(userId, month) {
-      const txs = await getMonthTransactions(userId, month);
-      const incomeList = txs.filter((t) => t.type === "income").map((t) => Math.abs(Number(t.amount) || 0));
-      const expenseList = txs.filter((t) => t.type === "expense").map((t) => Math.abs(Number(t.amount) || 0));
+      const { rows: txs, currency } = await withBase(userId, await getMonthTransactions(userId, month));
+      const incomeList = txs.filter((t) => t.type === "income").map((t) => t.base);
+      const expenseList = txs.filter((t) => t.type === "expense").map((t) => t.base);
       const totalIncome = money.sum(incomeList);
       const totalExpense = money.sum(expenseList);
       const netFlow = money.sub(totalIncome, totalExpense);
@@ -26120,7 +26195,7 @@ ${t}` : text;
         const cat = t.category && String(t.category).trim() || "Uncategorized";
         const prev = catMap.get(cat) || { total: 0, count: 0 };
         catMap.set(cat, {
-          total: money.add(prev.total, Math.abs(Number(t.amount) || 0)),
+          total: money.add(prev.total, t.base),
           count: prev.count + 1
         });
       }
@@ -26128,7 +26203,7 @@ ${t}` : text;
       let largestExpense = null;
       for (const t of txs) {
         if (t.type !== "expense") continue;
-        const amt = Math.abs(Number(t.amount) || 0);
+        const amt = t.base;
         if (!largestExpense || amt > largestExpense.amount) {
           largestExpense = {
             amount: money.round(amt),
@@ -26140,6 +26215,7 @@ ${t}` : text;
       }
       const savingsRate = totalIncome > 0 ? money.round(netFlow / totalIncome * 100) : 0;
       return {
+        currency,
         transactionsCount: txs.length,
         totalIncome,
         totalExpense,
@@ -26153,17 +26229,18 @@ ${t}` : text;
       if (!stats.transactionsCount) {
         return `No transactions recorded for ${month}. Add some activity to get a money story.`;
       }
+      const cash = (v) => `${Number(v).toLocaleString("en-CA", { maximumFractionDigits: 2 })} ${stats.currency}`;
       const parts = [];
       parts.push(
-        `In ${month} you earned ${stats.totalIncome} and spent ${stats.totalExpense}, for a net ${stats.netFlow >= 0 ? "surplus" : "shortfall"} of ${Math.abs(stats.netFlow)} (savings rate ${stats.savingsRate}%).`
+        `In ${month} you earned ${cash(stats.totalIncome)} and spent ${cash(stats.totalExpense)}, for a net ${stats.netFlow >= 0 ? "surplus" : "shortfall"} of ${cash(Math.abs(stats.netFlow))} (savings rate ${stats.savingsRate}%).`
       );
       if (stats.topCategories.length) {
         const top = stats.topCategories[0];
-        parts.push(`Your biggest spending category was ${top.category} at ${top.total}.`);
+        parts.push(`Your biggest spending category was ${top.category} at ${cash(top.total)}.`);
       }
       if (stats.largestExpense) {
         parts.push(
-          `The single largest expense was ${stats.largestExpense.amount} on "${stats.largestExpense.description || stats.largestExpense.category}".`
+          `The single largest expense was ${cash(stats.largestExpense.amount)} on "${stats.largestExpense.description || stats.largestExpense.category}".`
         );
       }
       return parts.join(" ");
@@ -26176,6 +26253,7 @@ ${t}` : text;
       if (stats.transactionsCount && provider.isConfigured()) {
         const factLines = [
           `Month: ${normMonth}`,
+          `All amounts are in ${stats.currency}`,
           `Income: ${stats.totalIncome}`,
           `Expense: ${stats.totalExpense}`,
           `Net: ${stats.netFlow}`,
@@ -26223,22 +26301,79 @@ ${t}` : text;
       if (isNaN(a.getTime()) || isNaN(b.getTime())) return null;
       return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
     }
+    async function usualMonth(userId, reference = /* @__PURE__ */ new Date()) {
+      const cf = cashflowOnly("t");
+      const raw = await query(
+        `SELECT substr(t.date, 1, 7) AS month, t.type AS type, COALESCE(t.category, 'Uncategorized') AS category,
+            a.currency AS currency, SUM(ABS(t.amount)) AS total, COUNT(*) AS tx_count, MIN(t.date) AS first
+       FROM transactions t
+       LEFT JOIN accounts a ON a.id = t.account_id
+      WHERE t.user_id = ?${cf.sql}
+      GROUP BY substr(t.date, 1, 7), t.type, COALESCE(t.category, 'Uncategorized'), a.currency`,
+        [userId, ...cf.params]
+      );
+      const { rows, currency } = await withBase(userId, raw, "total");
+      const thisMonth = `${reference.getFullYear()}-${String(reference.getMonth() + 1).padStart(2, "0")}`;
+      const index = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1;
+      const past = rows.filter((r) => r.month <= thisMonth);
+      const first = past.map((r) => String(r.first)).sort()[0] || "";
+      const partial = await partialMonths(userId);
+      const full = [...new Set(past.map((r) => r.month))].sort().filter((m) => m < thisMonth && !partial.has(m));
+      let from;
+      let to;
+      if (full.length) {
+        to = full[full.length - 1];
+        from = full.find((m) => index(m) > index(to) - 3);
+      } else {
+        from = to = past.some((r) => r.month === thisMonth) ? thisMonth : first.slice(0, 7) || thisMonth;
+      }
+      const months = index(to) - index(from) + 1;
+      let income = 0;
+      let expense = 0;
+      const cats = /* @__PURE__ */ new Map();
+      for (const r of past) {
+        if (r.month < from || r.month > to) continue;
+        if (r.type === "income") {
+          income = money.add(income, r.base);
+          continue;
+        }
+        expense = money.add(expense, r.base);
+        const c = cats.get(r.category) || { category: r.category, total: 0, txCount: 0 };
+        c.total = money.add(c.total, r.base);
+        c.txCount += r.tx_count;
+        cats.set(r.category, c);
+      }
+      income = money.round(income / months);
+      expense = money.round(expense / months);
+      return {
+        currency,
+        income,
+        expense,
+        net: money.sub(income, expense),
+        categories: [...cats.values()].map((c) => ({ ...c, total: money.round(c.total / months) })).sort((a, b) => b.total - a.total),
+        basis: { from, to, months, soFar: to === thisMonth }
+      };
+    }
+    function monthFacts(m) {
+      const span = m.basis.soFar ? `${m.basis.to} so far` : `average of ${m.basis.from} to ${m.basis.to}`;
+      return `My usual month (${span}, ${m.currency}): income ${m.income}, expense ${m.expense}, net ${m.net}. By category: ${m.categories.slice(0, TOP_CATEGORIES_LIMIT).map((c) => `${c.category} ${c.total}`).join(", ") || "none"}.`;
+    }
     async function buildFinancialPlan(userId, { now } = {}) {
       const reference = now ? now instanceof Date ? now : new Date(now) : /* @__PURE__ */ new Date();
       const context = await buildFinancialContext(userId);
-      const [goals, debts, , topCategories] = await Promise.all([
+      const [goals, debts, month] = await Promise.all([
         getGoals(userId),
         getDebts(userId),
-        getBudgets(userId),
-        getTopSpendingCategories(userId)
+        usualMonth(userId, reference)
       ]);
-      const income = context.summary.recentIncome || 0;
-      const expense = context.summary.recentExpense || 0;
-      const net = context.summary.recentNetFlow || 0;
+      const { income, expense, net, basis } = month;
+      const topCategories = month.categories.slice(0, TOP_CATEGORIES_LIMIT);
       const currentSavingsRate = income > 0 ? money.round(net / income * 100) : 0;
       const targetSavingsRate = Math.max(currentSavingsRate, 20);
-      const targetMonthlySavings = money.round(income * targetSavingsRate / 100);
+      const targetMonthlySavings = currentSavingsRate >= 20 ? net : money.round(income * targetSavingsRate / 100);
       const savingsGap = money.round(targetMonthlySavings - net);
+      const conv = await fx.converterForUser(userId);
+      const rate = await ratesToBase(conv, [...goals, ...debts]);
       const goalPlans = goals.filter((g) => !g.is_completed).map((g) => {
         const remaining = money.sub(g.target_amount, g.current_amount || 0);
         const months = g.target_date ? monthsBetween(reference, g.target_date) : null;
@@ -26250,7 +26385,7 @@ ${t}` : text;
           targetDate: g.target_date || null,
           monthsLeft: months,
           monthlyNeeded,
-          onTrackHint: monthlyNeeded === null ? "no-date" : monthlyNeeded <= net ? "affordable" : "stretch"
+          onTrackHint: monthlyNeeded === null ? "no-date" : monthlyNeeded * rate(g.currency) <= net ? "affordable" : "stretch"
         };
       });
       const debtPlans = debts.filter((d) => !d.is_paid).map((d) => ({
@@ -26259,8 +26394,10 @@ ${t}` : text;
         currency: d.currency,
         remaining: money.round(money.sub(d.amount, d.paid_amount || 0)),
         dueDate: d.due_date || null
-      })).sort((a, b) => b.remaining - a.remaining);
+      })).sort((a, b) => b.remaining * rate(b.currency) - a.remaining * rate(a.currency));
       const plan = {
+        currency: conv.baseCurrency,
+        basis,
         monthlyIncome: income,
         monthlyExpense: expense,
         monthlyNet: net,
@@ -26270,7 +26407,7 @@ ${t}` : text;
         savingsGap,
         goals: goalPlans,
         debts: debtPlans,
-        totalDebt: money.sum(debtPlans.map((d) => d.remaining)),
+        totalDebt: money.round(money.sum(debtPlans.map((d) => d.remaining * rate(d.currency)))),
         topCategories
       };
       let planText = null;
@@ -26278,6 +26415,7 @@ ${t}` : text;
         const system = buildSystemPrompt(context.text);
         const userMsg = [
           "Build me a concrete, prioritized MONTHLY FINANCIAL PLAN based STRICTLY on my data above.",
+          monthFacts(month),
           "Structure it as short sections with bullet points:",
           "1) Savings target \u2014 recommend a monthly savings amount and rate, and whether I am on track.",
           "2) Where to cut \u2014 2-3 SPECIFIC spending categories to trim, each with a concrete amount and a realistic new target.",
@@ -26298,13 +26436,9 @@ ${t}` : text;
     async function simulateScenario(userId, scenario = {}, { now } = {}) {
       const reference = now ? now instanceof Date ? now : new Date(now) : /* @__PURE__ */ new Date();
       const context = await buildFinancialContext(userId);
-      const [goals, topCategories] = await Promise.all([
-        getGoals(userId),
-        getTopSpendingCategories(userId)
-      ]);
-      const income = context.summary.recentIncome || 0;
-      const expense = context.summary.recentExpense || 0;
-      const net = context.summary.recentNetFlow || 0;
+      const [goals, month] = await Promise.all([getGoals(userId), usualMonth(userId, reference)]);
+      const { income, expense, net, basis } = month;
+      const topCategories = month.categories;
       const catSpend = {};
       topCategories.forEach((c) => {
         catSpend[c.category] = c.total;
@@ -26325,10 +26459,13 @@ ${t}` : text;
       const newNet = money.round(net + monthlyFreed);
       const baselineRate = income > 0 ? money.round(net / income * 100) : 0;
       const newRate = income > 0 ? money.round(newNet / income * 100) : 0;
+      const conv = await fx.converterForUser(userId);
+      const rate = await ratesToBase(conv, goals);
       const goalImpact = goals.filter((g) => !g.is_completed).map((g) => {
         const remaining = money.sub(g.target_amount, g.current_amount || 0);
-        const monthsBaseline = net > 0 ? Math.ceil(remaining / net) : null;
-        const monthsScenario = newNet > 0 ? Math.ceil(remaining / newNet) : null;
+        const inBase = remaining * rate(g.currency);
+        const monthsBaseline = net > 0 ? Math.ceil(inBase / net) : null;
+        const monthsScenario = newNet > 0 ? Math.ceil(inBase / newNet) : null;
         const monthsToDate = g.target_date ? monthsBetween(reference, g.target_date) : null;
         const requiredByDate = monthsToDate && monthsToDate > 0 ? money.round(remaining / monthsToDate) : null;
         return {
@@ -26339,10 +26476,12 @@ ${t}` : text;
           monthsScenario,
           monthsSaved: monthsBaseline !== null && monthsScenario !== null ? monthsBaseline - monthsScenario : null,
           requiredByDate,
-          feasibleByDate: requiredByDate === null ? null : requiredByDate <= newNet
+          feasibleByDate: requiredByDate === null ? null : requiredByDate * rate(g.currency) <= newNet
         };
       });
       const result = {
+        currency: conv.baseCurrency,
+        basis,
         income,
         baseline: { monthlyExpense: expense, monthlyNet: net, savingsRate: baselineRate },
         scenario: { monthlyExpense: newExpense, monthlyNet: newNet, savingsRate: newRate, monthlyFreed },
@@ -26354,7 +26493,7 @@ ${t}` : text;
       if (provider.isConfigured() && (appliedCuts.length || extraMonthlySaving)) {
         const system = buildSystemPrompt(context.text);
         const changes = appliedCuts.map((c) => `cut ${c.category} by ${c.percent}% (saves ${c.monthlySaved})`).concat(extraMonthlySaving ? [`save an extra ${extraMonthlySaving}/month`] : []).join("; ");
-        const userMsg = `WHAT-IF scenario: if I ${changes}, my monthly savings would change from ${net} to ${newNet} (rate ${baselineRate}% -> ${newRate}%). In 2-3 short sentences, tell me the impact on my goals and whether this is worth it. Use my real numbers, be encouraging and concrete.`;
+        const userMsg = `${monthFacts(month)} WHAT-IF scenario: if I ${changes}, my monthly savings would change from ${net} to ${newNet} (rate ${baselineRate}% -> ${newRate}%). In 2-3 short sentences, tell me the impact on my goals and whether this is worth it. Use my real numbers, be encouraging and concrete.`;
         const r = await provider.chat({
           system,
           messages: [{ role: "user", content: userMsg }],
@@ -27919,6 +28058,7 @@ var require_vault = __commonJS({
       return tables;
     }
     var VACUUM_EVERY_MS = 10 * 60 * 1e3;
+    var VACUUM_RETRY_MS = 60 * 1e3;
     var lastVacuumAt = 0;
     var vacuumTimer = null;
     function scheduleVacuum() {
@@ -27932,7 +28072,9 @@ var require_vault = __commonJS({
           await query("PRAGMA wal_checkpoint(TRUNCATE)");
           logger.info("[vault] vacuum done");
         } catch (e) {
-          logger.warn({ err: e.message }, "[vault] vacuum failed");
+          logger.warn({ err: e.message }, "[vault] vacuum failed, will retry");
+          lastVacuumAt = Date.now() - VACUUM_EVERY_MS + VACUUM_RETRY_MS;
+          scheduleVacuum();
         }
       }, delay);
       if (vacuumTimer.unref) vacuumTimer.unref();

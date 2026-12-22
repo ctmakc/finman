@@ -58,6 +58,8 @@ function resetMock() {
 
 // Создаёт аккаунт и возвращает его id.
 async function seedAccount(db, userId) {
+  // totals come in the person's base currency
+  await dbRun(db, `INSERT INTO user_currency_settings (user_id, base_currency, display_currencies) VALUES (?, 'UAH', '["UAH"]')`, [userId]);
   const acc = await dbRun(
     db,
     `INSERT INTO accounts (user_id, name, currency, balance, account_type, is_active)

@@ -114,6 +114,7 @@ async function legacyExport(userId) {
 
 // ---- VACUUM after a purge: freed plaintext pages must not stay in the file ----------
 const VACUUM_EVERY_MS = 10 * 60 * 1000;
+const VACUUM_RETRY_MS = 60 * 1000;
 let lastVacuumAt = 0;
 let vacuumTimer = null;
 
@@ -129,7 +130,11 @@ function scheduleVacuum() {
       await query('PRAGMA wal_checkpoint(TRUNCATE)');
       logger.info('[vault] vacuum done');
     } catch (e) {
-      logger.warn({ err: e.message }, '[vault] vacuum failed');
+      logger.warn({ err: e.message }, '[vault] vacuum failed, will retry');
+      // The checkpoint fails with «table is locked» while anybody reads. Without a retry the freed
+      // plaintext pages stayed in the file until the next person's purge (22.12).
+      lastVacuumAt = Date.now() - VACUUM_EVERY_MS + VACUUM_RETRY_MS;
+      scheduleVacuum();
     }
   }, delay);
   if (vacuumTimer.unref) vacuumTimer.unref();

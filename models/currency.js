@@ -56,25 +56,15 @@ class Currency {
 
     const rateDate = date || new Date().toISOString().split('T')[0];
 
-    // Сначала ищем прямой курс
-    let rate = await get(
-      `SELECT rate FROM currency_rates
-       WHERE from_currency = ? AND to_currency = ? AND date <= ?
-       ORDER BY date DESC LIMIT 1`,
-      [from, to, rateDate]
+    // Direct or reverse, whichever is newer: a January fallback for UAH→USD used to beat
+    // yesterday's USD→UAH from the bank (22.12).
+    const row = await get(
+      `SELECT rate, from_currency AS f FROM currency_rates
+       WHERE ((from_currency = ? AND to_currency = ?) OR (from_currency = ? AND to_currency = ?)) AND date <= ?
+       ORDER BY date DESC, CASE WHEN from_currency = ? THEN 0 ELSE 1 END LIMIT 1`,
+      [from, to, to, from, rateDate, from]
     );
-
-    if (rate) return rate.rate;
-
-    // Ищем обратный курс
-    rate = await get(
-      `SELECT rate FROM currency_rates
-       WHERE from_currency = ? AND to_currency = ? AND date <= ?
-       ORDER BY date DESC LIMIT 1`,
-      [to, from, rateDate]
-    );
-
-    if (rate) return 1 / rate.rate;
+    if (row && row.rate) return row.f === from ? row.rate : 1 / row.rate;
 
     // Пробуем через USD как промежуточную валюту
     if (from !== 'USD' && to !== 'USD') {
@@ -128,7 +118,7 @@ class Currency {
       const https = require('https');
 
       const response = await new Promise((resolve, reject) => {
-        https.get('https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json', (res) => {
+        const rq = https.get('https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json', (res) => {
           let data = '';
           res.on('data', chunk => data += chunk);
           // A non-JSON reply (HTML maintenance page, empty 5xx body) must reject here:
@@ -136,27 +126,32 @@ class Currency {
           res.on('end', () => { try { resolve(JSON.parse(data)); } catch (e) { reject(e); } });
           res.on('error', reject);
         }).on('error', reject);
+        if (rq && typeof rq.setTimeout === 'function') rq.setTimeout(8000, () => rq.destroy(new Error('NBU timeout')));
       });
 
-      const today = new Date().toISOString().split('T')[0];
-      let saved = 0;
-
-      for (const item of response) {
-        const currencyCode = item.cc;
-        const rate = item.rate;
-
-        // Сохраняем курс к гривне
-        if (SUPPORTED_CURRENCIES.some(c => c.code === currencyCode)) {
-          await this.saveRate(currencyCode, 'UAH', rate, 'nbu', today);
-          saved++;
-        }
-      }
-
+      const saved = await this.saveNbuTable(response);
       return { success: true, saved, source: 'NBU' };
     } catch (error) {
       console.error('Error fetching NBU rates:', error);
       return { success: false, error: error.message };
     }
+  }
+
+  // One table, one day: every currency to UAH as printed, and to USD computed from the same
+  // table, so a cross rate never mixes the bank's figure with another source.
+  static async saveNbuTable(list, date = new Date().toISOString().split('T')[0]) {
+    const rates = new Map();
+    for (const item of Array.isArray(list) ? list : []) {
+      const code = String((item && item.cc) || '').toUpperCase();
+      const rate = Number(item && item.rate);
+      if (rate > 0 && Number.isFinite(rate) && code !== 'UAH' && SUPPORTED_CURRENCIES.some((c) => c.code === code)) rates.set(code, rate);
+    }
+    const usd = rates.get('USD');
+    for (const [code, rate] of rates) {
+      await this.saveRate(code, 'UAH', rate, 'nbu', date);
+      if (usd && code !== 'USD') await this.saveRate(code, 'USD', rate / usd, 'nbu', date);
+    }
+    return rates.size;
   }
 
   // Обновить курсы с exchangerate.host (бесплатный API)

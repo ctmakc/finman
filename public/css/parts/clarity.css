@@ -159,3 +159,12 @@
 .billing-features li { display: flex; gap: 8px; align-items: baseline; }
 .billing-features .fa-check { color: var(--fm-primary); flex: none; }
 .billing-open { color: var(--fm-ink-2); font-size: .9rem; }
+
+/* 22.12: one long bank description pushed the Amount column out of the card on a computer.
+   Long names wrap inside their own column; the amounts stay on screen. */
+@media (min-width: 769px) {
+  .transactions-table .tx-cell-desc > :is(.tx-desc-text, .tx-desc-stack) { display: inline-block; max-width: 20vw; white-space: normal; overflow-wrap: anywhere; }
+  .transactions-table .tx-desc-stack > * { display: block; white-space: normal; overflow-wrap: anywhere; }
+  .transactions-table td.tx-cell-account { white-space: normal; max-width: 16vw; overflow-wrap: anywhere; }
+  .transactions-table td.tx-cell-amount { white-space: nowrap; }
+}

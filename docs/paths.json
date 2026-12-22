@@ -20,7 +20,18 @@
    "accept": [
     "A1"
    ],
-   "passes": false
+   "passes": true,
+   "last": {
+    "result": "pass",
+    "at": "2026-12-22T11:29-05:00",
+    "by": "приёмщик-1 (ae0990cd)",
+    "how": "живой адрес, v39, 390 и 1440: с сайта через регистрацию, CSV и PDF до Home, расходы 1,627.52; чтение PDF записанное; второй снимок P1-390.png",
+    "built_by": "proekt-finman-1222",
+    "where": "https://app.finman.money",
+    "commit": "84c57ffe19628696a06305172b0f453d3792e40c",
+    "shot": "docs/path-shots/P1-20261222-112941.png",
+    "sha256": "8abe440f3c359bb8207ab4dc2287ded465cb4931038745279fb1ea4231f371e9"
+   }
   },
   {
    "id": "P2",
@@ -38,7 +49,18 @@
    "accept": [
     "A2"
    ],
-   "passes": false
+   "passes": true,
+   "last": {
+    "result": "pass",
+    "at": "2026-12-22T11:29-05:00",
+    "by": "приёмщик-1 (ae0990cd)",
+    "how": "живой адрес, v39, 390 и 1440: разрыв -81.11 и строка 28 показаны, 49 строк загружены с пометкой; чтение PDF записанное; второй снимок P2-390.png",
+    "built_by": "proekt-finman-1222",
+    "where": "https://app.finman.money",
+    "commit": "84c57ffe19628696a06305172b0f453d3792e40c",
+    "shot": "docs/path-shots/P2-20261222-112941.png",
+    "sha256": "936cf0ef9a01c70a164769dd15b336ba99ce19026be703a51391a36bf72e49a6"
+   }
   },
   {
    "id": "P3",
@@ -56,7 +78,18 @@
    "accept": [
     "A5"
    ],
-   "passes": false
+   "passes": true,
+   "last": {
+    "result": "pass",
+    "at": "2026-12-22T11:29-05:00",
+    "by": "приёмщик-2 (a3fb4df3)",
+    "how": "живой адрес, v39, 390 и 1440: оба видят счёт и долг 50.00, после отметки у обоих All settled up; второй снимок P3-390.png",
+    "built_by": "proekt-finman-1222",
+    "where": "https://app.finman.money",
+    "commit": "84c57ffe19628696a06305172b0f453d3792e40c",
+    "shot": "docs/path-shots/P3-20261222-112941.png",
+    "sha256": "b79f28508044d956d522d0ecbdd65ffa67777f2bf334672d8b77d72d6f04d82b"
+   }
   },
   {
    "id": "P4",
@@ -74,7 +107,18 @@
    "accept": [
     "A4"
    ],
-   "passes": false
+   "passes": true,
+   "last": {
+    "result": "pass",
+    "at": "2026-12-22T11:29-05:00",
+    "by": "приёмщик-2 (a3fb4df3)",
+    "how": "живой адрес, v39, 390 и 1440: 8 строк стало 14, повтор ничего не добавил, на втором устройстве те же 14 и баланс 3,372.43; второй снимок P4-390.png",
+    "built_by": "proekt-finman-1222",
+    "where": "https://app.finman.money",
+    "commit": "84c57ffe19628696a06305172b0f453d3792e40c",
+    "shot": "docs/path-shots/P4-20261222-112941.png",
+    "sha256": "bb68e8975646ddd923c2cfc4c82354ee3bca2672e8bcc3f9cc921a08c5c6705c"
+   }
   },
   {
    "id": "P5",
@@ -91,7 +135,18 @@
    "accept": [
     "A3"
    ],
-   "passes": false
+   "passes": true,
+   "last": {
+    "result": "pass",
+    "at": "2026-12-22T11:29-05:00",
+    "by": "приёмщик-2 (a3fb4df3)",
+    "how": "живой адрес, v39, 390 и 1440: без ключа ведёт к подключению, сумма за продукты верная; ответ Gemini подменённый, настоящий ключ не проверен; второй снимок P5-390.png",
+    "built_by": "proekt-finman-1222",
+    "where": "https://app.finman.money",
+    "commit": "84c57ffe19628696a06305172b0f453d3792e40c",
+    "shot": "docs/path-shots/P5-20261222-112941.png",
+    "sha256": "5924c724917f12953860055242272c4035807041677316e80345def9c07ad745"
+   }
   },
   {
    "id": "P6",
@@ -108,7 +163,18 @@
    "accept": [
     "A6"
    ],
-   "passes": false
+   "passes": true,
+   "last": {
+    "result": "pass",
+    "at": "2026-12-22T11:29-05:00",
+    "by": "приёмщик-1 (ae0990cd)",
+    "how": "живой адрес, v39, 390 и 1440: неверный токен отклонён, с верным 2 операции, повтор без дублей; банк подменённый; второй снимок P6-390.png",
+    "built_by": "proekt-finman-1222",
+    "where": "https://app.finman.money",
+    "commit": "84c57ffe19628696a06305172b0f453d3792e40c",
+    "shot": "docs/path-shots/P6-20261222-112941.png",
+    "sha256": "6b7596713524bc982ff4308231cc1fac2cdec4662d01464eb2481868f6bc17b5"
+   }
   },
   {
    "id": "P7",
@@ -124,7 +190,26 @@
    "accept": [
     "A7"
    ],
-   "passes": false
+   "passes": true,
+   "last": {
+    "result": "pass",
+    "at": "2026-12-22T11:29-05:00",
+    "by": "приёмщик-1 (ae0990cd)",
+    "how": "живой адрес, v39, 390 и 1440: сейчас всё бесплатно, кнопок оплаты нет; второй снимок P7-390.png",
+    "built_by": "proekt-finman-1222",
+    "where": "https://app.finman.money",
+    "commit": "84c57ffe19628696a06305172b0f453d3792e40c",
+    "shot": "docs/path-shots/P7-20261222-112941.png",
+    "sha256": "a8a290d88628224533019c0fe71bfdac11915213c657c550a1bff3bb833ff507"
+   }
   }
- ]
+ ],
+ "checks": {
+  "cmd": "bash scripts/test-remote.sh",
+  "last": {
+   "exit": 0,
+   "at": "2026-12-22T11:21-05:00",
+   "commit": "d92fd117c81332cc257a4db23d05750783953633"
+  }
+ }
 }

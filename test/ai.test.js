@@ -45,6 +45,8 @@ async function setTier(db, userId, tier) {
 
 // Сеем реальные финансовые данные пользователя.
 async function seedFinance(db, userId) {
+  // totals come in the person's base currency
+  await dbRun(db, `INSERT INTO user_currency_settings (user_id, base_currency, display_currencies) VALUES (?, 'UAH', '["UAH"]')`, [userId]);
   const acc = await dbRun(
     db,
     `INSERT INTO accounts (user_id, name, currency, balance, account_type, is_active)
@@ -131,6 +133,22 @@ describe('AI Financial CFO — context builder', () => {
     // Агрегаты
     expect(context.summary.recentIncome).toBe(40000);
     expect(context.summary.recentExpense).toBe(2850); // 1200+350+800+500
+  });
+
+  test('hryvnia and dollars are not added up as if they were the same money', async () => {
+    ctx = await makeApp();
+    const add = (cur, amount, type) => dbRun(ctx.db, `INSERT INTO accounts (user_id, name, currency, balance, account_type, is_active) VALUES (?, ?, ?, ?, 'checking', 1)`, [ctx.userId, cur, cur, amount])
+      .then((a) => dbRun(ctx.db, `INSERT INTO transactions (account_id, user_id, date, description, category, amount, type) VALUES (?, ?, '2026-05-10', 'Pay', 'Salary', ?, ?)`, [a.id, ctx.userId, amount, type]));
+    await add('CAD', 2650, 'income');
+    await add('UAH', 25000, 'income');
+    const aiService = require('../services/aiService');
+    const conv = await require('../lib/fx').converterForUser(ctx.userId);
+    const want = 2650 + await conv.convert(25000, 'UAH');
+    expect(want).toBeLessThan(5000);
+    const { summary } = await aiService.buildFinancialContext(ctx.userId);
+    expect(summary).toMatchObject({ currency: 'CAD' });
+    expect(summary.recentIncome).toBeCloseTo(want, 2);
+    expect(summary.totalAccountBalance).toBeCloseTo(want, 2);
   });
 });
 

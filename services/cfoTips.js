@@ -12,11 +12,12 @@ const money = require('../lib/money');
 const dates = require('../lib/dates');
 const fx = require('../lib/fx');
 const { isCashflow } = require('../lib/txFilter');
+const { partialMonths } = require('../lib/fullMonths');
 const { detectRecurring } = require('./subscriptionDetector');
 
 const TZ = 'America/Toronto';
 const FIXED_CATS = /^(housing|rent|mortgage|utilities|insurance|transfer|investments?|savings|taxes|salary|income|loans?|debt|childcare|education|tuition)$/i;
-const FEES = /\b(fee|fees|interest charge|purchase interest|nsf|overdraft|service charge|monthly plan|annual fee|atm)\b/i;
+const FEES = /\b(fee|fees|interest charge|purchase interest|nsf|overdraft|service charge|monthly plan|annual fee)\b/i;
 
 function fmt(n, cur) {
   const v = Math.round(Number(n) || 0);
@@ -63,7 +64,8 @@ async function tips(userId, { now = new Date(), limit = 5 } = {}) {
     if (FEES.test(String(r.description || '')) || /^(bank )?fees?/i.test(String(r.category || ''))) fees.push(amt);
   }
   const thisKey = monthStart.slice(0, 7);
-  const pastKeys = Object.keys(byMonth).filter((k) => k < thisKey).sort().slice(-3);
+  const partial = await partialMonths(userId);
+  const pastKeys = Object.keys(byMonth).filter((k) => k < thisKey && !partial.has(k)).sort().slice(-3);
   const dayOfMonth = Number(today.slice(8));
   const daysInMonth = Number(dates.endOfMonthISO(today).slice(8));
   const share = dayOfMonth / daysInMonth;

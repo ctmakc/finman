@@ -207,8 +207,30 @@
     return { bytes, text: 'FM1-' + s.match(/.{1,4}/g).join('-') };
   }
 
+  // How this login derives its password. The raw password may leave the browser only when the server
+  // clearly says «legacy» (an account from before encryption). A failed request used to count as
+  // legacy, so on a 503 the password itself went to /api/auth/login (22.12). Now: two retries, then stop.
+  async function loginScheme(identifier, doFetch, waitMs = 500) {
+    let status = 0;
+    for (let i = 0; i < 3; i += 1) {
+      if (i) await new Promise((ok) => setTimeout(ok, waitMs * i));
+      try {
+        const r = await doFetch('/api/auth/prelogin', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(/@/.test(identifier) ? { email: identifier } : { username: identifier }),
+        });
+        status = r.ok ? 0 : r.status; // a broken answer with 200 is not «HTTP 200» to the person
+        if (r.ok) {
+          const pre = await r.json();
+          if (pre && (pre.kdf === 'legacy' || (pre.kdf === 'fm1' && pre.salt))) return pre;
+        } else if (r.status < 500) break;
+      } catch (_) { status = 0; }
+    }
+    throw Object.assign(new Error('Could not sign in. Please check your connection and try again.'), { code: 'PRELOGIN_FAILED', status });
+  }
+
   return {
-    DEFAULT_PARAMS, b64, unb64, hex, randomBytes,
+    DEFAULT_PARAMS, loginScheme, b64, unb64, hex, randomBytes,
     deriveMaster, hkdf, authToken, kekFromMaster, kekFromRecovery, kekFromGrant,
     wrap, unwrap, wrapAad, blobAad, encryptVault, decryptVault, encryptFile, decryptFile,
     sealFamilyDoc, openFamilyDoc, inviteAad, kekFromInvite,
