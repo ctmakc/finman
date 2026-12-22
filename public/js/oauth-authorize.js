@@ -25,16 +25,11 @@
   // Finman Vault: accounts on the fm1 scheme send a derived token instead of the password.
   async function sendPassword(u, p) {
     if (!window.FMCrypto) return p;
-    try {
-      var r = await fetch('/api/auth/prelogin', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(/@/.test(u) ? { email: u } : { username: u }) });
-      var pre = r.ok ? await r.json() : null;
-      if (pre && pre.kdf === 'fm1' && pre.salt) {
-        var master = await window.FMCrypto.deriveMaster(p, pre.salt, pre.params);
-        return await window.FMCrypto.authToken(master);
-      }
-    } catch (_) { /* legacy */ }
-    return p;
+    // Throws when the server did not answer: the raw password is sent only to a «legacy» account.
+    var pre = await window.FMCrypto.loginScheme(u, window.fetch.bind(window));
+    if (pre.kdf !== 'fm1') return p;
+    var master = await window.FMCrypto.deriveMaster(p, pre.salt, pre.params);
+    return window.FMCrypto.authToken(master);
   }
 
   async function me() {

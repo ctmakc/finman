@@ -1200,7 +1200,7 @@ async function handleLogin(e) {
     initApp();
   } catch (error) {
     console.error('Sign-in error:', error);
-    errorElement.textContent = t('auth.err.loginNetwork');
+    errorElement.textContent = error && error.status ? authErrorText(null, error.status, 'login') : t('auth.err.loginNetwork');
   }
 }
 
@@ -1364,7 +1364,7 @@ async function renderDashboard() {
   const legend = noActivity
     ? 'Nothing recorded this month yet. Add one entry and this line starts filling.'
     : (monthIn > 0
-      ? `${outShare}% of what came in has gone out · day ${now.getDate()} of ${daysInMonth}`
+      ? `${statsData.mixedCurrencies ? flowCurrency + ' only: ' : ''}${outShare}% of what came in has gone out · day ${now.getDate()} of ${daysInMonth}`
       : `Money went out with nothing recorded coming in · day ${now.getDate()} of ${daysInMonth}`);
 
   const rowsTx = recentTransactions.length > 0

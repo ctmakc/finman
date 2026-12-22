@@ -14,6 +14,7 @@ const provider = require('../lib/ai/provider');
 const { AppError } = require('../middleware/error');
 const AiConversation = require('../models/aiConversation');
 const insights = require('./financialInsights');
+const fx = require('../lib/fx');
 const logger = require('../lib/logger');
 
 // Сколько последних транзакций и сообщений тянуть в контекст.
@@ -28,6 +29,15 @@ const STREAM_CHUNK_SIZE = 60; // размер чанка при эмуляции
 // --------------------------------------------------------------------------
 // Сбор сырых данных пользователя (всё параметризовано, фильтр по user_id).
 // --------------------------------------------------------------------------
+
+// Every total the CFO names is in the person's base currency: 25,000 UAH + 2,650 CAD is not «27650».
+// Adds `base` = |amount| in that currency.
+async function withBase(userId, rows, field = 'amount') {
+  const conv = await fx.converterForUser(userId);
+  const out = [];
+  for (const r of rows) out.push({ ...r, base: await conv.convert(Math.abs(Number(r[field]) || 0), r.currency) });
+  return { rows: out, currency: conv.baseCurrency };
+}
 
 async function getRecentTransactions(userId, limit = RECENT_TX_LIMIT) {
   return query(
@@ -96,22 +106,24 @@ async function getLatestNetWorth(userId) {
 
 // Топ-категории расходов по сумме (только type='expense').
 async function getTopSpendingCategories(userId, limit = TOP_CATEGORIES_LIMIT) {
-  const rows = await query(
-    `SELECT COALESCE(category, 'Uncategorized') AS category,
-            SUM(ABS(amount)) AS total,
-            COUNT(*) AS tx_count
-       FROM transactions
-      WHERE user_id = ? AND type = 'expense'
-      GROUP BY COALESCE(category, 'Uncategorized')
-      ORDER BY total DESC
-      LIMIT ?`,
-    [userId, limit]
+  const raw = await query(
+    `SELECT COALESCE(t.category, 'Uncategorized') AS category, a.currency AS currency,
+            SUM(ABS(t.amount)) AS total, COUNT(*) AS tx_count
+       FROM transactions t
+       LEFT JOIN accounts a ON a.id = t.account_id
+      WHERE t.user_id = ? AND t.type = 'expense'
+      GROUP BY COALESCE(t.category, 'Uncategorized'), a.currency`,
+    [userId]
   );
-  return rows.map((r) => ({
-    category: r.category,
-    total: money.round(r.total),
-    txCount: r.tx_count,
-  }));
+  const { rows } = await withBase(userId, raw, 'total');
+  const byCategory = new Map();
+  for (const r of rows) {
+    const c = byCategory.get(r.category) || { category: r.category, total: 0, txCount: 0 };
+    c.total = money.add(c.total, r.base);
+    c.txCount += r.tx_count;
+    byCategory.set(r.category, c);
+  }
+  return [...byCategory.values()].map((c) => ({ ...c, total: money.round(c.total) })).sort((a, b) => b.total - a.total).slice(0, limit);
 }
 
 // --------------------------------------------------------------------------
@@ -139,20 +151,19 @@ async function buildFinancialContext(userId) {
   ]);
 
   // Агрегаты по последним транзакциям.
-  const incomeList = transactions
-    .filter((t) => t.type === 'income')
-    .map((t) => Math.abs(Number(t.amount) || 0));
-  const expenseList = transactions
-    .filter((t) => t.type === 'expense')
-    .map((t) => Math.abs(Number(t.amount) || 0));
+  const { rows: inBase, currency } = await withBase(userId, transactions);
+  const incomeList = inBase.filter((t) => t.type === 'income').map((t) => t.base);
+  const expenseList = inBase.filter((t) => t.type === 'expense').map((t) => t.base);
 
   const totalIncome = money.sum(incomeList);
   const totalExpense = money.sum(expenseList);
   const netFlow = money.sub(totalIncome, totalExpense);
 
-  const totalBalance = money.sum(accounts.map((a) => Number(a.balance) || 0));
+  const balances = await withBase(userId, accounts, 'balance');
+  const totalBalance = money.round(money.sum(balances.rows.map((a) => (Number(a.balance) < 0 ? -a.base : a.base))));
 
   const summary = {
+    currency,
     recentTransactionsCount: transactions.length,
     recentIncome: totalIncome,
     recentExpense: totalExpense,
@@ -242,10 +253,10 @@ function renderContextText(ctx) {
 
   lines.push('=== USER FINANCIAL SNAPSHOT (real data) ===');
   lines.push(
-    `Accounts: ${s.accountsCount}, total balance: ${s.totalAccountBalance}`
+    `Accounts: ${s.accountsCount}, total balance: ${s.totalAccountBalance} ${s.currency}`
   );
   lines.push(
-    `Recent activity (last ${s.recentTransactionsCount} transactions): income ${s.recentIncome}, expense ${s.recentExpense}, net ${s.recentNetFlow}`
+    `Recent activity (last ${s.recentTransactionsCount} transactions, all in ${s.currency}): income ${s.recentIncome}, expense ${s.recentExpense}, net ${s.recentNetFlow}`
   );
 
   if (ctx.netWorth) {
@@ -783,24 +794,21 @@ function normalizeMonth(month) {
 async function getMonthTransactions(userId, month) {
   // SQLite: t.date хранится как TEXT 'YYYY-MM-DD...'; матчим префикс месяца.
   return query(
-    `SELECT id, date, description, category, amount, type
-       FROM transactions
-      WHERE user_id = ?
-        AND substr(date, 1, 7) = ?
-      ORDER BY date ASC, id ASC`,
+    `SELECT t.id, t.date, t.description, t.category, t.amount, t.type, a.currency AS currency
+       FROM transactions t
+       LEFT JOIN accounts a ON a.id = t.account_id
+      WHERE t.user_id = ?
+        AND substr(t.date, 1, 7) = ?
+      ORDER BY t.date ASC, t.id ASC`,
     [userId, month]
   );
 }
 
 async function buildMonthStats(userId, month) {
-  const txs = await getMonthTransactions(userId, month);
+  const { rows: txs, currency } = await withBase(userId, await getMonthTransactions(userId, month));
 
-  const incomeList = txs
-    .filter((t) => t.type === 'income')
-    .map((t) => Math.abs(Number(t.amount) || 0));
-  const expenseList = txs
-    .filter((t) => t.type === 'expense')
-    .map((t) => Math.abs(Number(t.amount) || 0));
+  const incomeList = txs.filter((t) => t.type === 'income').map((t) => t.base);
+  const expenseList = txs.filter((t) => t.type === 'expense').map((t) => t.base);
 
   const totalIncome = money.sum(incomeList);
   const totalExpense = money.sum(expenseList);
@@ -813,7 +821,7 @@ async function buildMonthStats(userId, month) {
     const cat = (t.category && String(t.category).trim()) || 'Uncategorized';
     const prev = catMap.get(cat) || { total: 0, count: 0 };
     catMap.set(cat, {
-      total: money.add(prev.total, Math.abs(Number(t.amount) || 0)),
+      total: money.add(prev.total, t.base),
       count: prev.count + 1,
     });
   }
@@ -826,7 +834,7 @@ async function buildMonthStats(userId, month) {
   let largestExpense = null;
   for (const t of txs) {
     if (t.type !== 'expense') continue;
-    const amt = Math.abs(Number(t.amount) || 0);
+    const amt = t.base;
     if (!largestExpense || amt > largestExpense.amount) {
       largestExpense = {
         amount: money.round(amt),
@@ -841,6 +849,7 @@ async function buildMonthStats(userId, month) {
     totalIncome > 0 ? money.round((netFlow / totalIncome) * 100) : 0;
 
   return {
+    currency,
     transactionsCount: txs.length,
     totalIncome,
     totalExpense,
@@ -855,18 +864,19 @@ function renderNarrativeFallback(month, stats) {
   if (!stats.transactionsCount) {
     return `No transactions recorded for ${month}. Add some activity to get a money story.`;
   }
+  const cash = (v) => `${Number(v).toLocaleString('en-CA', { maximumFractionDigits: 2 })} ${stats.currency}`;
   const parts = [];
   parts.push(
-    `In ${month} you earned ${stats.totalIncome} and spent ${stats.totalExpense}, ` +
-      `for a net ${stats.netFlow >= 0 ? 'surplus' : 'shortfall'} of ${Math.abs(stats.netFlow)} (savings rate ${stats.savingsRate}%).`
+    `In ${month} you earned ${cash(stats.totalIncome)} and spent ${cash(stats.totalExpense)}, ` +
+      `for a net ${stats.netFlow >= 0 ? 'surplus' : 'shortfall'} of ${cash(Math.abs(stats.netFlow))} (savings rate ${stats.savingsRate}%).`
   );
   if (stats.topCategories.length) {
     const top = stats.topCategories[0];
-    parts.push(`Your biggest spending category was ${top.category} at ${top.total}.`);
+    parts.push(`Your biggest spending category was ${top.category} at ${cash(top.total)}.`);
   }
   if (stats.largestExpense) {
     parts.push(
-      `The single largest expense was ${stats.largestExpense.amount} on "${stats.largestExpense.description || stats.largestExpense.category}".`
+      `The single largest expense was ${cash(stats.largestExpense.amount)} on "${stats.largestExpense.description || stats.largestExpense.category}".`
     );
   }
   return parts.join(' ');
@@ -882,6 +892,7 @@ async function monthlyNarrative(userId, month) {
   if (stats.transactionsCount && provider.isConfigured()) {
     const factLines = [
       `Month: ${normMonth}`,
+      `All amounts are in ${stats.currency}`,
       `Income: ${stats.totalIncome}`,
       `Expense: ${stats.totalExpense}`,
       `Net: ${stats.netFlow}`,

@@ -943,7 +943,7 @@
     'ai.plan.monthsLeft': '({n} міс)',
     'ai.plan.goals': 'Цілі',
     'ai.plan.debts': 'Борги (спочатку великі)',
-    'ai.plan.connect': 'Підключіть AI-провайдера (env AI_API_KEY), щоб отримати персональний план від CFO.',
+    'ai.plan.connect': 'Підключіть свій ChatGPT, Claude або Gemini, щоб отримати персональний план від CFO.',
     'ai.whatif.btn': 'Що якщо',
     'ai.whatif.title': 'Що якщо…',
     'ai.whatif.categoryPh': 'Категорія (напр. Dining)',

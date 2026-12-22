@@ -243,21 +243,10 @@
   }
 
   // ---------------------------------------------------------------- prelogin / auth helpers
-  async function prelogin(identifier) {
-    try {
-      const r = await origFetch('/api/auth/prelogin', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(/@/.test(identifier) ? { email: identifier } : { username: identifier }),
-      });
-      if (!r.ok) return { kdf: 'legacy' };
-      return await r.json();
-    } catch (_) { return { kdf: 'legacy' }; }
-  }
-
   // Вход: что отправить в поле password.
   async function prepareLogin(identifier, password) {
-    const pre = await prelogin(identifier);
-    if (pre && pre.kdf === 'fm1' && pre.salt) {
+    const pre = await C.loginScheme(identifier, origFetch); // throws when the server did not answer
+    if (pre.kdf === 'fm1') {
       const master = await C.deriveMaster(password, pre.salt, pre.params);
       st.loginCtx = { kdf: 'fm1', master };
       return { password: await C.authToken(master) };
@@ -280,9 +269,12 @@
   async function passwordFields(current, next) {
     // Fresh meta first (04.12): st.meta read right after sign-up can still say kdf «legacy», and then
     // the raw password went to DELETE /api/auth/me → «Current password is incorrect» for a new account.
-    const fresh = await apiJson('/api/vault/meta').catch(() => null);
+    let failed = null;
+    const fresh = await apiJson('/api/vault/meta').catch((e) => { if (e.status !== 404) failed = e; return null; });
     if (fresh && fresh.kdf) st.meta = fresh;
     const m = st.meta;
+    // No answer and nothing says fm1: sending the raw password on a guess is not an option.
+    if (failed && !(m && m.kdf === 'fm1')) throw failed;
     if (!m || m.kdf !== 'fm1') return { currentPassword: current, password: next };
     const curMaster = await C.deriveMaster(current, m.salt, m.params);
     const out = { currentPassword: await C.authToken(curMaster) };

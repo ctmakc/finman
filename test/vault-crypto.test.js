@@ -20,6 +20,20 @@ describe('Finman Vault crypto', () => {
     // обёртка привязана к пользователю
     await expect(C.unwrap(kek, w, C.wrapAad(8, 'pw'))).rejects.toMatchObject({ code: 'BAD_KEY' });
   });
+  test('login scheme: a failed request never turns into «send the raw password»', async () => {
+    const answer = (status, body) => ({ ok: status < 300, status, json: async () => body });
+    const run = (list) => { let n = 0; const f = jest.fn(async () => { const x = list[Math.min(n++, list.length - 1)]; if (x instanceof Error) throw x; return x; }); return [f, C.loginScheme('a@b.c', f, 0)]; };
+    for (const bad of [answer(503), answer(500), new TypeError('Failed to fetch'), answer(200, {}), answer(200, { kdf: 'fm1' })]) {
+      const [f, p] = run([bad]);
+      await expect(p).rejects.toMatchObject({ code: 'PRELOGIN_FAILED' });
+      expect(f).toHaveBeenCalledTimes(3);
+    }
+    const [once, limited] = run([answer(429)]);
+    await expect(limited).rejects.toMatchObject({ code: 'PRELOGIN_FAILED', status: 429 });
+    expect(once).toHaveBeenCalledTimes(1);
+    expect(await run([answer(503), answer(200, { kdf: 'fm1', salt: 's', params: {} })])[1]).toMatchObject({ kdf: 'fm1' });
+    expect(await run([answer(200, { kdf: 'legacy', salt: null })])[1]).toMatchObject({ kdf: 'legacy' });
+  });
   test('recovery key text roundtrip and unwrap', async () => {
     const rk = C.newRecoveryKey();
     expect(rk.text).toMatch(/^FM1-([0-9A-Z]{4}-){12}[0-9A-Z]{4}$/);

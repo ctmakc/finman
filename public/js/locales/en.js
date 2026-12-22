@@ -945,7 +945,7 @@
     'ai.plan.monthsLeft': '({n} months)',
     'ai.plan.goals': 'Goals',
     'ai.plan.debts': 'Debts (largest first)',
-    'ai.plan.connect': 'Connect an AI provider (env AI_API_KEY) to get a personal plan from the CFO.',
+    'ai.plan.connect': 'Connect your own ChatGPT, Claude or Gemini to get a personal plan from the CFO.',
     'ai.whatif.btn': 'What if',
     'ai.whatif.title': 'What if…',
     'ai.whatif.categoryPh': 'Category (e.g. Dining)',
