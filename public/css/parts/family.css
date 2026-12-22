@@ -34,3 +34,5 @@
 .fam-auth { margin: 0 0 16px; padding: 12px 14px; border-radius: 10px; background: var(--fm-primary-tint); }
 .fam-start .form-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 [id^="fam-"] form > p { margin: 0 0 16px; }
+
+.fam-changed { margin: 4px 0 8px; padding: 8px 12px; border-radius: 10px; background: var(--fm-warning-tint); color: var(--fm-ink); font-size: 0.9rem; }
