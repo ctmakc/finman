@@ -1033,7 +1033,8 @@ async function buildFinancialPlan(userId, { now } = {}) {
   const currentSavingsRate = income > 0 ? money.round((net / income) * 100) : 0;
   // Тянемся к 20% сбережений (или держим текущий, если он уже выше).
   const targetSavingsRate = Math.max(currentSavingsRate, 20);
-  const targetMonthlySavings = money.round((income * targetSavingsRate) / 100);
+  // Already above the target: keep the present sum itself, a rounded rate asked to «cut 0.14».
+  const targetMonthlySavings = currentSavingsRate >= 20 ? net : money.round((income * targetSavingsRate) / 100);
   const savingsGap = money.round(targetMonthlySavings - net); // >0 => нужно ужаться
 
   // Финансирование целей: сколько в месяц нужно, чтобы успеть к target_date.

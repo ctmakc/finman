@@ -130,7 +130,7 @@ describe('a usual month is an average of full months, not a pile of the last row
     const { uid, ai } = await seed([...month('2026-09'), ...month('2026-10'), ...month('2026-11'), ...month('2026-12')]);
     const now = new Date(2026, 11, 22);
     const { plan } = await ai.buildFinancialPlan(uid, { now });
-    expect(plan).toMatchObject({ currency: 'CAD', monthlyIncome: 3000, monthlyExpense: 1300, monthlyNet: 1700, basis: { from: '2026-09', to: '2026-11', months: 3, soFar: false } });
+    expect(plan).toMatchObject({ currency: 'CAD', monthlyIncome: 3000, monthlyExpense: 1300, monthlyNet: 1700, savingsGap: 0, basis: { from: '2026-09', to: '2026-11', months: 3, soFar: false } });
     const { result } = await ai.simulateScenario(uid, { cuts: [{ category: 'Groceries', percent: 10 }] }, { now });
     expect(result.cuts[0].monthlySaved).toBe(30);
     expect(result.scenario.monthlyNet).toBe(1730);

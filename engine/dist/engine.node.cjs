@@ -26316,7 +26316,7 @@ ${t}` : text;
       const topCategories = month.categories.slice(0, TOP_CATEGORIES_LIMIT);
       const currentSavingsRate = income > 0 ? money.round(net / income * 100) : 0;
       const targetSavingsRate = Math.max(currentSavingsRate, 20);
-      const targetMonthlySavings = money.round(income * targetSavingsRate / 100);
+      const targetMonthlySavings = currentSavingsRate >= 20 ? net : money.round(income * targetSavingsRate / 100);
       const savingsGap = money.round(targetMonthlySavings - net);
       const conv = await fx.converterForUser(userId);
       const rate = await ratesToBase(conv, [...goals, ...debts]);
