@@ -631,6 +631,17 @@
     }
   }
 
+  // The person's own money has arrived (a statement or a connected bank): the example goes, or Home
+  // adds the sample household to real numbers (walk of 22.12: «All accounts $15,321», own $7,704).
+  // Only the tagged demo accounts and their rows are removed; it never breaks the import itself.
+  async function exampleOut(from) {
+    try {
+      var st = await FR.loadState();
+      if (st && st.demo) return await removeDemo(from);
+    } catch (_) { /* the strip still offers «Remove demo data» */ }
+    return false;
+  }
+
   // ---------------------------------------------------------------- demo data on every page
   // 04.12: a person on /transactions (360 px) asked «How do I delete the demo data?» — the button
   // lived only on Home. Now a strip above every page (#fm-demo-strip in the app shell), a menu item
@@ -839,6 +850,8 @@
       }
       return false;
     },
+
+    exampleOut: exampleOut,
 
     // Loads the example household without a screen of its own. true = loaded.
     async quietDemo() {

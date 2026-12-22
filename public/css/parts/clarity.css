@@ -153,3 +153,9 @@
   .bd-count { display: block; margin: 1px 0 0; }
   .bd-pct { display: block; min-width: 0; margin: 1px 0 0; }
 }
+
+/* Plans: one mark per line (the check), no list bullets under it. */
+.billing-features { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.billing-features li { display: flex; gap: 8px; align-items: baseline; }
+.billing-features .fa-check { color: var(--fm-primary); flex: none; }
+.billing-open { color: var(--fm-ink-2); font-size: .9rem; }

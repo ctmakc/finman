@@ -31,7 +31,7 @@ const banks = {
     tokenInstructions:
       'Open the Monobank app → Settings → "API for developers" (or visit api.monobank.ua), ' +
       'sign in with your phone and copy the personal token. The token is read-only.',
-    rateLimitNote: 'Monobank allows one statement request per account every 60 seconds and at most 31 days per request.',
+    rateLimitNote: 'Monobank answers one request a minute, up to 31 days at a time. If it says “wait”, try again in 60 seconds.',
     endpoints: {
       clientInfo: '/personal/client-info',
       statement: '/personal/statement/{account}/{from}/{to}'

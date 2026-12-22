@@ -36,8 +36,9 @@ const PLANS = [
     features: [
       'Accounts and transactions',
       'Budgets and goals',
-      'CSV import',
+      'Statement import: CSV, Excel, OFX, QFX, PDF or photo',
     ],
+    featureKeys: ['accounts', 'budgets', 'import'],
   },
   {
     id: 'pro',
@@ -48,10 +49,11 @@ const PLANS = [
     interval: 'month',
     features: [
       'Everything in Free',
-      'AI finance assistant',
-      'Bank sync',
-      'Anomaly detection',
+      'AI CFO: questions about your own money',
+      'Monobank sync with a personal token',
+      'Unusual spending alerts',
     ],
+    featureKeys: ['allFree', 'ai', 'monobank', 'anomalies'],
   },
   {
     id: 'family',
@@ -62,10 +64,10 @@ const PLANS = [
     interval: 'month',
     features: [
       'Everything in Pro',
-      'Family sharing and shared budget',
+      'Family sharing (in development)',
       'Up to 5 members',
-      'Priority support',
     ],
+    featureKeys: ['allPro', 'sharing', 'members'],
   },
 ];
 
@@ -106,7 +108,7 @@ function getStripe() {
 
 function getPlans() {
   // Возвращаем копию, чтобы вызывающий код не мог мутировать каталог.
-  return PLANS.map((p) => ({ ...p, features: [...p.features] }));
+  return PLANS.map((p) => ({ ...p, features: [...p.features], featureKeys: [...p.featureKeys] }));
 }
 
 function getPlan(planId) {

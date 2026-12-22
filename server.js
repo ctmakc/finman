@@ -345,6 +345,8 @@ app.use('/api/v1', apiV1Routes);
 app.use('/api/invoices', invoicesRoutes);
 // Public client page of a published invoice (no auth; one token = one invoice).
 app.use('/api/invoice-links', require('./routes/invoiceLinks'));
+// Family of encrypted accounts: membership + ciphertext only (migration 041).
+app.use('/api/family-space', require('./routes/familySpace'));
 app.use('/api/invoice-shares', require('./routes/invoiceShares'));
 app.use('/i', require('./routes/invoicePublic'));
 // Invoice PDFs from AI chats on vault accounts: ciphertext only, key in the link's #fragment.

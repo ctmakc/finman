@@ -160,6 +160,22 @@
     return open(vaultKey, b.subarray(4, 16), b.subarray(16), fileAad(userId, fileId));
   }
 
+  // Семья (22.12): документ одного участника — "FMD1" | iv(12) | AES-GCM(familyKey, gzip(JSON)).
+  // AAD привязан к семье и автору: сервер не может выдать документ одного человека за другого.
+  const DOC_MAGIC = te.encode('FMD1');
+  const familyDocAad = (spaceId, userId) => `finman-family-doc:v1:${spaceId}:${userId}`;
+  const inviteAad = (inviteId) => `finman-family-invite:v1:${inviteId}`;
+  const kekFromInvite = (secret) => hkdf(secret, 'finman/family-invite/v1');
+  async function sealFamilyDoc(familyKey, obj, spaceId, userId) {
+    const { iv, ct } = await seal(familyKey, await gzip(te.encode(JSON.stringify(obj))), familyDocAad(spaceId, userId));
+    return concat(DOC_MAGIC, iv, ct);
+  }
+  async function openFamilyDoc(familyKey, blob, spaceId, userId) {
+    const b = blob instanceof Uint8Array ? blob : new Uint8Array(blob);
+    for (let i = 0; i < 4; i++) if (b[i] !== DOC_MAGIC[i]) throw new Error('Not a family document');
+    return JSON.parse(td.decode(await gunzip(await open(familyKey, b.subarray(4, 16), b.subarray(16), familyDocAad(spaceId, userId)))));
+  }
+
   // ---- ключ восстановления: FM1-XXXX-… (Crockford base32, 256 бит) -------------
   const ALPH = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   function toB32(bytes) {
@@ -195,6 +211,7 @@
     DEFAULT_PARAMS, b64, unb64, hex, randomBytes,
     deriveMaster, hkdf, authToken, kekFromMaster, kekFromRecovery, kekFromGrant,
     wrap, unwrap, wrapAad, blobAad, encryptVault, decryptVault, encryptFile, decryptFile,
+    sealFamilyDoc, openFamilyDoc, inviteAad, kekFromInvite,
     newRecoveryKey, parseRecoveryKey: fromB32, gzip, gunzip,
     newSalt: () => b64(randomBytes(16)),
     newVaultKey: () => randomBytes(32),

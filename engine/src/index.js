@@ -250,7 +250,7 @@ class Engine {
     }
 
     if (routes.vaultUnavailable(method, path)) {
-      return jsonResult(409, { error: true, success: false, code: 'VAULT_UNAVAILABLE', message: 'Live bank connections are not available while your data is encrypted. Import a CSV or OFX statement instead.' });
+      return jsonResult(409, { error: true, success: false, code: 'VAULT_UNAVAILABLE', message: 'This bank cannot be connected directly. Import its statement file instead: CSV, OFX, QFX or PDF.' });
     }
     if (method === 'POST' && /^\/api\/sync\/run\/?$/.test(path)) {
       return jsonResult(200, { success: true, data: { summary: { connections: 0, accounts: 0, fetched: 0, inserted: 0, skipped: 0, errors: 0 }, available: false, code: 'VAULT_UNAVAILABLE' } });

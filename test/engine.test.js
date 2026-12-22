@@ -117,13 +117,65 @@ describe('FinmanEngine (Node build)', () => {
     expect(r.status).toBe(400);
   });
 
-  test('live bank connections and sync answer "not available"', async () => {
-    const c = await call(eng, 'POST', '/api/bank-api/connect/monobank/direct', { token: 'x' });
-    expect(c.status).toBe(409);
-    expect(c.json.code).toBe('VAULT_UNAVAILABLE');
+  test('banks that need our server in the middle answer "not available"', async () => {
+    for (const url of ['/api/bank-api/connect/rbc/direct', '/api/bank-api/connect-custom/3', '/api/bank-api/connect/monobank-x']) {
+      const c = await call(eng, 'POST', url, { apiKey: 'x' });
+      expect([url, c.status, c.json.code]).toEqual([url, 409, 'VAULT_UNAVAILABLE']);
+    }
     const s = await call(eng, 'POST', '/api/sync/run');
     expect(s.status).toBe(200);
     expect(s.json.data.available).toBe(false);
+  });
+
+  test('Monobank connects and syncs from the browser: token only to the bank, accounts saved with one request', async () => {
+    const own = await FE.open({ SQL, bytes: null, user: USER });
+    const calls = [];
+    const realFetch = global.fetch;
+    const reply = (status, obj) => ({ status, statusText: '', headers: new Headers(), text: async () => JSON.stringify(obj) });
+    global.fetch = async (url, init) => {
+      calls.push({ url: String(url), init });
+      if (init.headers['X-Token'] !== 'good') return reply(403, { errorDescription: "Unknown 'X-Token'" });
+      if (/client-info$/.test(url)) {
+        return reply(200, { name: 'Test Client', accounts: [
+          { id: 'mono-a', type: 'black', currencyCode: 980, balance: 1500000, creditLimit: 1000000, maskedPan: ['537541******1234'] },
+          { id: 'mono-b', type: 'fop', currencyCode: 978, balance: 25050, creditLimit: 0, maskedPan: [] },
+        ] });
+      }
+      return reply(200, [{ id: 'op1', time: Math.floor(Date.UTC(2026, 11, 10, 12) / 1000), description: 'Silpo', mcc: 5411, amount: -84530, currencyCode: 980 }]);
+    };
+    try {
+      const bad = await call(own, 'POST', '/api/bank-api/connect/monobank/direct', { apiKey: 'nope' });
+      expect(bad.status).toBe(400);
+      expect(bad.json.message).toMatch(/rejected the token/);
+      expect(own.query('SELECT COUNT(*) AS n FROM bank_connections')[0].n).toBe(0);
+
+      calls.length = 0;
+      const ok = await call(own, 'POST', '/api/bank-api/connect/monobank/direct', { apiKey: 'good' });
+      expect(ok.status).toBe(200);
+      expect(ok.json).toMatchObject({ verified: true, accountsSaved: 2, clientName: 'Test Client' });
+      expect(calls).toHaveLength(1);
+      expect(calls[0].url).toBe('https://api.monobank.ua/personal/client-info');
+      expect(calls[0].init).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer' });
+      // Monobank's balance includes the credit limit: own money is 15000 - 10000.
+      const accs = own.query('SELECT id, balance, currency FROM accounts ORDER BY account_number');
+      expect(accs.map((a) => [a.balance, a.currency])).toEqual([[5000, 'UAH'], [250.5, 'EUR']]);
+
+      const conn = await call(own, 'GET', '/api/bank-api/connections');
+      expect(conn.json[0].accountIds).toEqual(accs.map((a) => a.id));
+      expect(JSON.stringify(conn.json)).not.toContain('good');
+
+      const url = `/api/bank-api/sync-transactions/${accs[0].id}`;
+      const first = await call(own, 'POST', url, { startDate: '2026-12-01', endDate: '2026-12-20' });
+      expect(first.json).toMatchObject({ inserted: 1, skipped: 0 });
+      const again = await call(own, 'POST', url, { startDate: '2026-12-01', endDate: '2026-12-20' });
+      expect(again.json).toMatchObject({ inserted: 0, skipped: 1 });
+      expect(own.query('SELECT amount FROM transactions')[0].amount).toBe(-845.3);
+      expect(own.query('SELECT balance FROM accounts WHERE id = ' + accs[0].id)[0].balance).toBe(5000);
+      expect(calls.every((c) => c.url.startsWith('https://api.monobank.ua/personal/'))).toBe(true);
+    } finally {
+      global.fetch = realFetch;
+      own.close();
+    }
   });
 
   test('server AI without an own key -> AI_KEY_REQUIRED', async () => {

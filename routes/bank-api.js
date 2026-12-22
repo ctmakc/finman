@@ -202,9 +202,13 @@ router.post('/connect/:bankId/direct', authenticate, async (req, res) => {
       if (!verification.ok) return fail(res, 400, verification.message || 'The bank rejected this token');
     }
     const connection = await BankConnection.createOrUpdate({ userId: req.user.id, bankId, accessToken: token });
+    const saved = verification && verification.bankAccounts && verification.bankAccounts.length
+      ? await saveBankAccounts(req.user.id, await BankConnection.findById(connection.id, req.user.id), verification.bankAccounts, bank.name)
+      : [];
     res.json({
       success: true,
       connectionId: connection.id,
+      accountsSaved: saved.length,
       bankName: bank.name,
       verified: !!(verification && verification.ok),
       clientName: verification ? verification.clientName : null,
@@ -229,6 +233,53 @@ router.post('/disconnect/:connectionId', authenticate, async (req, res) => {
   }
 });
 
+// The bank's accounts -> the user's accounts (new rows created, known ones refreshed), linked
+// to the connection. Used right after the token check and by «Sync accounts».
+async function saveBankAccounts(userId, connection, bankAccounts, bankName) {
+  const existing = await Account.findByUserId(userId);
+  const byNumber = new Map(existing.map((a) => [a.account_number, a]));
+
+  // One DB transaction: several create/update calls plus the connection row
+  // either all land or none (money-floor atomicity).
+  const result = [];
+  await transaction(async () => {
+    for (const ba of bankAccounts) {
+      const found = byNumber.get(ba.accountNumber);
+      if (found) {
+        await Account.update(found.id, userId, {
+          name: found.name || ba.name,
+          bankName,
+          currency: ba.currency,
+          balance: ba.balance,
+          accountType: ba.type
+        });
+        result.push({ ...found, name: found.name || ba.name, balance: ba.balance, currency: ba.currency, updated: true });
+      } else {
+        const created = await Account.create({
+          userId: userId,
+          name: ba.name,
+          accountNumber: ba.accountNumber,
+          bankName,
+          currency: ba.currency,
+          balance: ba.balance,
+          accountType: ba.type
+        });
+        result.push({ ...created, updated: false });
+      }
+    }
+    // The row comes back snake_case; createOrUpdate reads camelCase (bankId/accessToken/...).
+    await BankConnection.createOrUpdate({
+      userId: userId,
+      bankId: connection.bank_id,
+      accessToken: connection.access_token,
+      refreshToken: connection.refresh_token || null,
+      expiresAt: connection.expires_at || null,
+      accountIds: result.map((a) => a.id)
+    });
+  });
+  return result;
+}
+
 router.post('/sync-accounts/:connectionId', authenticate, async (req, res) => {
   try {
     const connection = await BankConnection.findById(req.params.connectionId, req.user.id);
@@ -237,48 +288,7 @@ router.post('/sync-accounts/:connectionId', authenticate, async (req, res) => {
     const bankName = bank ? bank.name : connection.bank_id;
 
     const bankAccounts = await bankApiService.getAccounts(connection.bank_id, connection);
-    const existing = await Account.findByUserId(req.user.id);
-    const byNumber = new Map(existing.map((a) => [a.account_number, a]));
-
-    // One DB transaction: several create/update calls plus the connection row
-    // either all land or none (money-floor atomicity).
-    const { transaction } = require('../db/database');
-    const result = [];
-    await transaction(async () => {
-      for (const ba of bankAccounts) {
-        const found = byNumber.get(ba.accountNumber);
-        if (found) {
-          await Account.update(found.id, req.user.id, {
-            name: found.name || ba.name,
-            bankName,
-            currency: ba.currency,
-            balance: ba.balance,
-            accountType: ba.type
-          });
-          result.push({ ...found, name: found.name || ba.name, balance: ba.balance, currency: ba.currency, updated: true });
-        } else {
-          const created = await Account.create({
-            userId: req.user.id,
-            name: ba.name,
-            accountNumber: ba.accountNumber,
-            bankName,
-            currency: ba.currency,
-            balance: ba.balance,
-            accountType: ba.type
-          });
-          result.push({ ...created, updated: false });
-        }
-      }
-      // The row comes back snake_case; createOrUpdate reads camelCase (bankId/accessToken/...).
-      await BankConnection.createOrUpdate({
-        userId: req.user.id,
-        bankId: connection.bank_id,
-        accessToken: connection.access_token,
-        refreshToken: connection.refresh_token || null,
-        expiresAt: connection.expires_at || null,
-        accountIds: result.map((a) => a.id)
-      });
-    });
+    const result = await saveBankAccounts(req.user.id, connection, bankAccounts, bankName);
     res.json({ success: true, accounts: result });
   } catch (error) {
     console.error('Error syncing accounts:', error);

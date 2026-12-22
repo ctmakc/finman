@@ -62,14 +62,15 @@ const REMOTE_RULES = [
 // Server-only prefixes (never local), listed for the record and for isLocal's fast path.
 const REMOTE_PREFIXES = [
   '/api/auth', '/api/billing', '/api/t', '/api/health', '/api/ready', '/api/protected',
-  '/api/vault', '/api/v1', '/api/invoice-links', '/api/invoice-shares', '/oauth', '/mcp', '/.well-known', '/op',
+  '/api/vault', '/api/v1', '/api/invoice-links', '/api/invoice-shares', '/api/family-space', '/oauth', '/mcp', '/.well-known', '/op',
 ];
 
-// Requests answered by the engine itself without running a router: live bank API
-// connections cannot work while the server cannot read the data.
+// Requests answered by the engine itself without running a router: bank connections that need
+// our server in the middle. Monobank is not one of them: its API answers the browser directly
+// (engine/src/net.js DIRECT_BANKS), so connecting and syncing it run in the vault like the rest.
 const VAULT_UNAVAILABLE = [
-  ['POST', /^\/api\/bank-api\/(connect|connect-custom)\/[^/]+(\/direct)?\/?$/],
-  ['POST', /^\/api\/bank-api\/(sync-accounts|sync-transactions)\/[^/]+\/?$/],
+  ['POST', /^\/api\/bank-api\/connect\/(?!monobank(?:\/|$))[^/]+(\/direct)?\/?$/],
+  ['POST', /^\/api\/bank-api\/connect-custom\/[^/]+(\/direct)?\/?$/],
 ];
 
 function pathOf(url) {

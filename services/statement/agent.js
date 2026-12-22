@@ -118,26 +118,37 @@ let retryDelayMs = 3000;
 // Busy, rate-limited or silent (timeout: the platform error then carries no HTTP status).
 const busy = (e) => !!e && (['AI_BUSY', 'AI_RATE_LIMIT', 'AI_TIMEOUT'].includes(e.code) || /HTTP (429|500|502|503|504)\b/.test(String(e.message || '')) || (e.code === 'AI_REQUEST_FAILED' && !/HTTP \d/.test(String(e.message || ''))));
 
+// The provider's own limit is used up (per minute or per day): waiting seconds does not help.
+const spent = (e) => !!e && (e.code === 'AI_RATE_LIMIT' || /HTTP 429\b/.test(String(e.message || '')));
+
 // Instance AI: text pages go to STATEMENT_AI_MODEL; scans and photos to STATEMENT_AI_VISION_MODEL
 // (a stronger reader: on tilted photos the light model paired dates with the row below). A busy
-// or rate-limited model gets two quiet retries (3 s, 6 s); the vision model hands over to the
-// text model on the retry.
+// model gets two quiet retries (3 s, 6 s); the vision model hands over to the text model on the
+// retry. STATEMENT_AI_SPARE_MODEL has a daily limit of its own and takes over last: on 22.12 the
+// 500 free reads a day of the main model ran out and every PDF ended in «HTTP 429».
 function platformModels(vision) {
   const text = process.env.STATEMENT_AI_MODEL || undefined;
   const vis = process.env.STATEMENT_AI_VISION_MODEL || text;
-  return vision && vis !== text ? [vis, text] : [text];
+  const google = !process.env.STATEMENT_AI_PROVIDER || /^(google|gemini)/.test(process.env.STATEMENT_AI_PROVIDER);
+  const spare = process.env.STATEMENT_AI_SPARE_MODEL || (text && google && /^gemini/.test(text) ? 'gemini-3.1-flash-lite' : null);
+  const first = vision && vis !== text ? [vis, text] : [text, text];
+  return spare && !first.includes(spare) ? [...first, spare] : [...first, first[1]];
 }
 
 async function callModel(ai, parts, { vision = false, system = SYSTEM } = {}) {
-  const models = ai.source === 'user' ? [ai.model] : platformModels(vision);
-  for (let attempt = 0; ; attempt += 1) {
-    const model = models[Math.min(attempt, models.length - 1)];
-    try { return await callModelOnce(ai, parts, model, system); } catch (e) {
-      if (!busy(e) || attempt >= 2) throw e;
-      await new Promise((ok) => setTimeout(ok, retryDelayMs * (attempt + 1)));
+  const models = ai.source === 'user' ? [ai.model, ai.model, ai.model] : platformModels(vision);
+  for (let i = 0; ;) {
+    try { return await callModelOnce(ai, parts, models[i], system); } catch (e) {
+      if (!busy(e)) throw e;
+      let next = i + 1;
+      if (spent(e) && ai.source !== 'user') while (next < models.length && models[next] === models[i]) next += 1;
+      if (next >= models.length) throw ai.source === 'user' ? e : busyError();
+      if (models[next] === models[i] || !spent(e)) await new Promise((ok) => setTimeout(ok, retryDelayMs * (i + 1)));
+      i = next;
     }
   }
 }
+const busyError = () => new StatementError('STATEMENT_AI_BUSY', 'Finman AI is overloaded and could not read this file. Nothing was saved. Try again in an hour, or import the CSV, OFX or Excel file from your online banking: those are read without AI.', 503);
 function _setRetryDelay(ms) { retryDelayMs = ms; }
 
 async function callModelOnce(ai, parts, model, system) {
@@ -383,4 +394,5 @@ function reprove({ meta: m, rows, opening_cents: o, closing_cents: c }) {
   return { meta: m2, proof: p };
 }
 
-module.exports = { _setRetryDelay, applyLook, read, reprove, detectKind, parseJson, normalizeRows, meta, check, dateIssues, SYSTEM, StatementError, MAX_REREADS };
+module.exports = {
+  _callModel: callModel, _platformModels: platformModels, _setRetryDelay, applyLook, read, reprove, detectKind, parseJson, normalizeRows, meta, check, dateIssues, SYSTEM, StatementError, MAX_REREADS };

@@ -111,6 +111,9 @@ async function deleteUserData(userId) {
       [uid]
     );
 
+    // ---- Family space: the family stays for the others (the next member becomes the owner) ----
+    await require('./familySpace').dropMember(uid);
+
     // ---- Finman Vault: ciphertext, key wraps, consent-MCP grants -------------
     // (the sweep below would catch them too; explicit so the vault never outlives the user)
     await run('DELETE FROM vault_grants WHERE user_id = ?', [uid]);
