@@ -260,7 +260,11 @@ if (require.main === module) {
 // (lib/assetVersion.js): новый релиз = новые URL, кэш SW не подмешает старый CSS.
 const assetVersion = require('./lib/assetVersion').create(path.join(__dirname, 'public'));
 app.get(['/', '/index.html'], assetVersion.sendIndex);
+app.use(assetVersion.longCache);
 app.get('/css/style.css', assetVersion.styleMiddleware);
+app.use('/img', express.static(path.join(__dirname, 'public', 'img'), { index: false, maxAge: '7d' }));
+app.use('/vendor/fonts', express.static(path.join(__dirname, 'public', 'vendor', 'fonts'), { index: false, maxAge: '30d' }));
+app.use('/vendor/webfonts', express.static(path.join(__dirname, 'public', 'vendor', 'webfonts'), { index: false, maxAge: '30d' }));
 app.use(express.static(path.join(__dirname, 'public'), { index: false }));
 
 // Журнал действий пользователя (после успешных изменений; см. middleware/activity.js)

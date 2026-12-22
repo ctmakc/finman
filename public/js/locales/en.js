@@ -605,6 +605,7 @@
     'family.sum': "Amount",
     'family.date': "Date",
     'family.between': "Split between",
+    'family.youAreOut': "You are no longer in this family, so the cost was not saved.",
     'family.peopleChanged': "Somebody has left the family. Check who shares this cost and save again.",
     'family.pickPeople': "Tick at least one person",
     'family.confirmDelete': "Delete this for the whole family?",

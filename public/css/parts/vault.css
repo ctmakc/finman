@@ -72,7 +72,7 @@
 
 #fmv-retry + #fmv-leave { margin-top: 10px; }
 
-.fmv-unsaved { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; padding: 10px 14px; border-radius: 10px; background: var(--fm-warning-tint); color: var(--fm-ink); font-size: 0.9rem; line-height: 1.45; }
+.fmv-unsaved { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; padding: 10px 14px; border-radius: 10px; background: var(--fm-warning-tint); color: var(--fm-ink); font-size: 0.9rem; line-height: 1.45; }
 .fmv-unsaved i { color: var(--fm-warning); }
 .fmv-unsaved p { margin: 0; flex: 1; }
 .fmv-unsaved .btn { flex: none; }

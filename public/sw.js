@@ -115,10 +115,16 @@ const STATIC_ASSETS = [
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(STATIC_CACHE)
-      .then(cache => {
+      .then(async cache => {
+        // The page has just loaded the same files with ?v=<hash>: take those from the browser cache
+        // instead of downloading all of them a second time.
+        let v = '';
+        try { v = ((await (await fetch('/')).text()).match(/\.js(\?v=[0-9a-f]{10})"/) || [])[1] || ''; } catch (_) { /* plain links */ }
         return Promise.all(
           STATIC_ASSETS.map(url =>
-            cache.add(url).catch(() => {
+            fetch(/^\/(css|js|vendor)\/.+\.(css|js)$/.test(url) ? url + v : url).then(res => {
+              if (res.ok) return cache.put(url, res);
+            }).catch(() => {
               // тихо пропускаем недоступный ресурс
             })
           )

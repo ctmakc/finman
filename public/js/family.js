@@ -264,8 +264,9 @@
   const myName = () => (appState.user && appState.user.full_name) || '';
   const nameField = () => field('fam-name', t('family.yourName'), `<input class="form-control" id="fam-name" name="name" maxlength="40" autocomplete="given-name" value="${esc(myName())}" required>`);
   // Runs the action of a form; the error stays on screen and the form stays open.
+  const KEEP = {}; // the form stays open, it already says why
   const saver = (id, fn) => async (form) => {
-    try { await fn(Object.fromEntries(new FormData(form)), form); if (id) UI.closeModal(id); } catch (e) { fail(e); }
+    try { if (await fn(Object.fromEntries(new FormData(form)), form) !== KEEP && id) UI.closeModal(id); } catch (e) { fail(e); }
   };
   const currencies = () => {
     const set = new Set(S.docs.flatMap((d) => ((d.doc && d.doc.accounts) || []).map((a) => a.currency)));
@@ -377,11 +378,14 @@
     const split = [...form.querySelectorAll('input[name=who]:checked')].map((i) => Number(i.value));
     if (!split.length) throw new Error(t('family.pickPeople'));
     // Somebody may have left while the form was open: show who is here now instead of a silent split.
-    await load();
+    if (!await load()) { paint(); say(t('family.youAreOut'), 'warning'); return; } // it was me who was removed
     if (split.some((id) => !isMember(id))) {
-      form.querySelectorAll('.fam-check').forEach((el) => el.remove());
-      form.querySelector('.fam-checks').insertAdjacentHTML('beforeend', peopleHtml(split));
-      throw new Error(t('family.peopleChanged'));
+      const box = form.querySelector('.fam-checks');
+      box.querySelectorAll('.fam-check, .fam-changed').forEach((el) => el.remove());
+      // In the form itself: a toast covered Save on a phone.
+      box.insertAdjacentHTML('beforeend', `<p class="fam-changed" role="alert">${t('family.peopleChanged')}</p>${peopleHtml(split)}`);
+      box.scrollIntoView({ block: 'center' });
+      return KEEP;
     }
     const e = { id: newId(), date: v.date, description: String(v.description).trim(), currency: v.currency, cents: sumOf(v.sum), split };
     await change((doc) => { doc.expenses.push(e); });

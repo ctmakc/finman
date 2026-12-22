@@ -232,12 +232,13 @@
   }
   function engineLib() {
     if (!enginePromise) {
-      const v = (document.querySelector('meta[name="fm-build"]') || {}).content || '';
+      const own = document.querySelector('script[src*="/js/vault/vault.js?v="]');
+      const v = own ? '?v=' + own.src.split('?v=')[1] : '';
       enginePromise = Promise.all([
-        window.initSqlJs ? null : loadScript('/vendor/sqljs/sql-wasm.js'),
-        window.FinmanEngine ? null : loadScript('/js/vault/engine.js' + (v ? '?v=' + v : '')),
+        window.initSqlJs ? null : loadScript('/vendor/sqljs/sql-wasm.js' + v),
+        window.FinmanEngine ? null : loadScript('/js/vault/engine.js' + v),
       ]).then(async () => {
-        const SQL = await window.initSqlJs({ locateFile: () => '/vendor/sqljs/sql-wasm.wasm' });
+        const SQL = await window.initSqlJs({ locateFile: () => '/vendor/sqljs/sql-wasm.wasm' + v });
         return { SQL, FE: window.FinmanEngine };
       });
       enginePromise.catch(() => { enginePromise = null; }); // the next call tries again

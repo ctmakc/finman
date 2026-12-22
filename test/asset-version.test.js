@@ -37,4 +37,14 @@ describe('asset versioning', () => {
     expect(sw).toMatch(/isCodeAsset\(url\)\)\s*\{\s*event\.respondWith\(codeNetworkFirst/);
     expect(sw).toMatch(/ignoreSearch: true/);
   });
+
+  test('only the current hash may be kept by the browser for a year', () => {
+    const cc = (p, v) => { const h = {}; shell.longCache({ path: p, query: v ? { v } : {} }, { set: (k, x) => { h[k] = x; } }, () => {}); return h['Cache-Control'] || ''; };
+    expect(cc('/js/app.js', shell.v)).toMatch(/immutable/);
+    expect(cc('/vendor/sqljs/sql-wasm.wasm', shell.v)).toMatch(/immutable/);
+    expect(cc('/js/app.js', '0000000000')).toBe('');
+    expect(cc('/js/app.js')).toBe('');
+    expect(cc('/sw.js', shell.v)).toBe('');
+    expect(cc('/api/auth/me', shell.v)).toBe('');
+  });
 });
