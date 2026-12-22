@@ -207,6 +207,7 @@ async function syncBankTransactions(accountId, startDate, endDate) {
       return null;
     }
     const skipped = data.skipped ? `, ${data.skipped} already there` : '';
+    if (data.inserted && window.FMFamily) setTimeout(window.FMFamily.background, 1500);
     showNotification(`Imported ${data.inserted} transaction${data.inserted === 1 ? '' : 's'}${skipped}`, 'success');
     return data;
   } catch (error) {
@@ -277,6 +278,8 @@ async function commitStatementImport(accountId, rows, options = {}) {
 
 // Own money is in: the sample household leaves the screen (public/js/firstrun.js exampleOut).
 async function bankExampleOut(from) {
+  // The family sees the new rows without waiting for my next visit (public/js/family.js).
+  if (window.FMFamily) setTimeout(window.FMFamily.background, 1500);
   if (window.FirstRun && typeof window.FirstRun.exampleOut === 'function') await window.FirstRun.exampleOut(from);
 }
 
