@@ -1,0 +1,34 @@
+/* Family page (public/js/family.js) */
+.fam-page { display: grid; gap: 16px; }
+.fam-start { display: grid; gap: 14px; justify-items: start; max-width: 640px; }
+.fam-start form { width: 100%; }
+.fam-start h2, .fam-start p { margin: 0; }
+.fam-steps { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
+.fam-next { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 0; }
+.fam-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
+.fam-card { min-width: 0; margin: 0; }
+.fam-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.fam-card-head h2 { margin: 0; font-size: 1.05rem; }
+.fam-list { list-style: none; margin: 0; padding: 0; }
+.fam-list + .fam-list { margin-top: 12px; }
+.fam-list > li + li { border-top: 1px solid var(--fm-line, rgba(0,0,0,.08)); }
+.fam-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; min-width: 0; }
+.fam-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.fam-main b { font-weight: 600; overflow-wrap: anywhere; }
+.fam-sub { color: var(--fm-ink-2); font-size: .85rem; }
+.fam-num { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+.fam-total { font-size: 1.4rem; font-weight: 600; margin: 0 0 4px; font-variant-numeric: tabular-nums; }
+.fam-ava { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--fm-primary-tint); color: var(--fm-primary); font-weight: 600; flex: none; }
+.fam-you { font-weight: 400; font-size: .8rem; color: var(--fm-ink-2); }
+.fam-none, .fam-even { margin: 0; color: var(--fm-ink-2); }
+.fam-even i { color: var(--fm-primary); }
+.fam-budget .fam-row { padding-bottom: 6px; }
+.fam-bar { height: 8px; border-radius: 4px; background: var(--fm-primary-tint); overflow: hidden; margin-bottom: 12px; }
+.fam-bar span { display: block; height: 100%; background: var(--fm-primary); }
+.fam-bar.is-over span { background: var(--fm-danger, #b5452c); }
+.fam-checks { border: 0; margin: 0 0 16px; padding: 0; display: grid; }
+.fam-check { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.fam-check span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fam-check input { width: 20px; height: 20px; flex: none; accent-color: var(--fm-primary); }
+.fam-leave { justify-self: start; }
+.fam-auth { margin: 0 0 16px; padding: 12px 14px; border-radius: 10px; background: var(--fm-primary-tint); }

@@ -65,6 +65,7 @@
   <link rel="stylesheet" href="/css/parts/feedback.css">
   <link rel="stylesheet" href="/css/parts/money-map.css">
   <!-- STATEMENT DESK (24.11): tokens, shell, Home — loaded last so it wins -->
+  <link rel="stylesheet" href="/css/parts/family.css">
   <link rel="stylesheet" href="/css/parts/desk.css">
   <link rel="stylesheet" href="/css/parts/clarity.css">
   <link rel="stylesheet" href="/css/parts/helper.css">
@@ -76,7 +77,8 @@
       <p>Loading Finman…</p>
     </div>
   </div>
-
+  <!-- First of all scripts: takes the family invite secret off the address bar -->
+  <script src="/js/family-invite.js"></script>
   <script src="/vendor/chart.min.js"></script>
   <!-- Locale dictionaries, then the i18n and theme runtimes, must load before app.js -->
   <script src="/js/locales/en.js"></script>
@@ -99,6 +101,7 @@
   <script src="/js/tx-receipt.js"></script>
   <script src="/js/transactions.js"></script>
   <script src="/js/budgets.js"></script>
+  <script src="/js/lib/family-core.js"></script>
   <script src="/js/family.js"></script>
   <script src="/js/recurring.js"></script>
   <script src="/js/currency.js"></script>

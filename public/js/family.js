@@ -1,675 +1,385 @@
-// Модуль управления семьей и правами доступа
+// ==================== FAMILY ====================
+// Up to five people, each with their own Finman (22.12). Everyone chooses which accounts to share;
+// the family sees them together, keeps shared budgets and settles shared costs.
+//
+// The server (/api/family-space) keeps membership and ciphertext. The family key is made here,
+// travels in the invite link's #fragment (public/js/family-invite.js) and is stored wrapped with
+// each person's vault key, so all their devices open it. Sums: public/js/lib/family-core.js.
+// The older /api/family lived inside one person's vault, where nobody else could join it.
+// Requires: lib/ui.js, app.js, vault/crypto.js, vault/vault.js, lib/family-core.js.
 
-// ==================== API ====================
+(function () {
+  'use strict';
 
-async function fetchFamilies() {
-  try {
-    const response = await fetch('/api/family', {
-      headers: { 'Authorization': `Bearer ${appState.token}` }
-    });
+  const F = () => window.FMFamilyCore;
+  const C = () => window.FMCrypto;
+  const esc = (v) => UI.esc(v == null ? '' : String(v));
+  const money = (c, cur) => esc(UI.money(c / 100, cur));
+  const API = '/api/family-space';
+  const S = { key: null, space: null, me: null, members: [], invites: [], docs: [] };
 
-    if (!response.ok) throw new Error(t('family.loadError'));
-
-    const families = await response.json();
-    appState.families = families;
-    return families;
-  } catch (error) {
-    console.error('Ошибка при получении семей:', error);
-    showNotification(t('family.loadError'), 'error');
-    return [];
+  class ApiError extends Error {}
+  async function api(path, method, body) {
+    const r = await fetchWithAuth(API + path, method ? { method, body: body === undefined ? undefined : JSON.stringify(body) } : undefined);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new ApiError(j.message || t('family.failed')); e.code = j.code; throw e; }
+    return j;
   }
-}
+  const say = (msg, kind) => showNotification(msg, kind || 'success');
+  const fail = (e) => { console.error('family:', e && e.message); say((e && e.message) || t('family.failed'), 'error'); };
+  const urlB64 = (bytes) => C().b64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const unUrlB64 = (s) => C().unb64(String(s).replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4));
+  const track = (event) => { try { window.FMTrack.act(event); } catch (_) { /* journal only */ } };
+  const newId = () => C().hex(C().randomBytes(8));
+  const encrypted = () => { try { return window.FMVault.status().mode === 'vault'; } catch (_) { return false; } };
+  const flag = (on) => { try { if (on) localStorage.setItem('fm_family', '1'); else localStorage.removeItem('fm_family'); } catch (_) { /* ignore */ } };
 
-async function createFamily(name, description) {
-  try {
-    const response = await fetch('/api/family', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${appState.token}`
-      },
-      body: JSON.stringify({ name, description })
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.message || t('family.createError'));
-    }
-
-    showNotification(t('family.created'), 'success');
-    return data.family;
-  } catch (error) {
-    console.error('Ошибка при создании семьи:', error);
-    showNotification(error.message, 'error');
-    return null;
-  }
-}
-
-async function joinFamily(inviteCode) {
-  try {
-    const response = await fetch('/api/family/join', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${appState.token}`
-      },
-      body: JSON.stringify({ inviteCode })
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.message || t('family.joinError'));
-    }
-
-    showNotification(t('family.joined'), 'success');
-    return data.family;
-  } catch (error) {
-    console.error('Ошибка при присоединении:', error);
-    showNotification(error.message, 'error');
-    return null;
-  }
-}
-
-async function fetchFamilyDetails(familyId) {
-  try {
-    const response = await fetch(`/api/family/${familyId}`, {
-      headers: { 'Authorization': `Bearer ${appState.token}` }
-    });
-
-    if (!response.ok) throw new Error(t('family.detailsError'));
-
-    return await response.json();
-  } catch (error) {
-    console.error('Ошибка:', error);
-    showNotification(t('family.detailsError'), 'error');
-    return null;
-  }
-}
-
-async function leaveFamily(familyId) {
-  try {
-    const response = await fetch(`/api/family/${familyId}/leave`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${appState.token}` }
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.message || t('msg.error'));
-    }
-
-    showNotification(t('family.left'), 'success');
+  // ---------------------------------------------------------------- data
+  async function load() {
+    const s = await api('');
+    if (!s.space) { Object.assign(S, { key: null, space: null, members: [], invites: [], docs: [] }); flag(false); return false; }
+    S.key = await window.FMVault.unwrapFamilyKey(s.wrapped_key);
+    Object.assign(S, { space: s.space, me: s.me, members: s.members, invites: s.invites });
+    flag(true);
+    await loadDocs();
     return true;
-  } catch (error) {
-    console.error('Ошибка:', error);
-    showNotification(error.message, 'error');
-    return false;
   }
-}
+  async function loadDocs() {
+    const r = await api('/docs');
+    S.docs = await Promise.all(r.docs.map(async (d) => {
+      let doc = null;
+      if (d.doc) { try { doc = await C().openFamilyDoc(S.key, C().unb64(d.doc), S.space.id, d.user_id); } catch (e) { console.error('family: a document did not open', e.message); } }
+      return { user_id: d.user_id, version: d.version, updated_at: d.updated_at, sealed: !!d.doc, doc };
+    }));
+  }
+  const mine = () => S.docs.find((d) => d.user_id === S.me) || { version: 0, doc: null };
+  const blank = () => ({ v: 1, name: '', accounts: [], tx: [], budgets: [], expenses: [], settlements: [] });
 
-async function deleteFamily(familyId) {
-  try {
-    const response = await fetch(`/api/family/${familyId}`, {
-      method: 'DELETE',
-      headers: { 'Authorization': `Bearer ${appState.token}` }
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.message || t('family.deleteError'));
+  // Change my own document; another device of mine may have saved first: take its version, repeat.
+  async function change(edit) {
+    for (let i = 0; ; i += 1) {
+      const cur = mine();
+      if (cur.sealed && !cur.doc) throw new Error(t('family.failed'));
+      const doc = Object.assign(blank(), JSON.parse(JSON.stringify(cur.doc || {})));
+      if (edit(doc) === false) return false;
+      try {
+        await api('/doc', 'PUT', { version: cur.version, doc: C().b64(await C().sealFamilyDoc(S.key, doc, S.space.id, S.me)) });
+        await loadDocs();
+        return true;
+      } catch (e) {
+        if (e.code !== 'VERSION_CONFLICT' || i >= 3) throw e;
+        await loadDocs();
+      }
     }
-
-    showNotification(t('family.deleted'), 'success');
-    return true;
-  } catch (error) {
-    console.error('Ошибка:', error);
-    showNotification(error.message, 'error');
-    return false;
   }
-}
 
-async function removeMember(familyId, userId) {
-  try {
-    const response = await fetch(`/api/family/${familyId}/members/${userId}`, {
-      method: 'DELETE',
-      headers: { 'Authorization': `Bearer ${appState.token}` }
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.message || t('msg.error'));
+  async function ownAccounts() {
+    const j = await fetchWithAuth('/api/accounts').then((r) => r.json());
+    const all = Array.isArray(j) ? j : j.all || [];
+    return all.filter((a) => !a.is_demo && a.is_active !== 0 && a.is_active !== false);
+  }
+  // Two calendar months are enough for the month's budgets and the recent list.
+  async function ownRows(ids) {
+    const d = new Date(); const from = UI.ymd(new Date(d.getFullYear(), d.getMonth() - 1, 1));
+    const out = [];
+    for (const id of ids) {
+      for (let page = 1; page <= 4; page += 1) {
+        const j = await fetchWithAuth(`/api/transactions?accountId=${encodeURIComponent(id)}&startDate=${from}&limit=500&page=${page}`).then((r) => r.json());
+        const rows = Array.isArray(j) ? j : j.transactions || j.data || [];
+        out.push(...rows);
+        if (rows.length < 500) break;
+      }
     }
-
-    showNotification(t('family.memberRemoved'), 'success');
-    return true;
-  } catch (error) {
-    console.error('Ошибка:', error);
-    showNotification(error.message, 'error');
-    return false;
+    return out;
   }
-}
-
-async function changeMemberRole(familyId, userId, role) {
-  try {
-    const response = await fetch(`/api/family/${familyId}/members/${userId}/role`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${appState.token}`
-      },
-      body: JSON.stringify({ role })
+  // Brings the shared copy up to date with my accounts. Writes only when something changed.
+  async function refreshMine(chosen) {
+    const ids = chosen || ((mine().doc || {}).accounts || []).map((a) => a.id);
+    if (!chosen && !ids.length) return false;
+    const next = F().shareOf(await ownAccounts(), await ownRows(ids), ids);
+    return change((doc) => {
+      if (JSON.stringify([doc.accounts, doc.tx]) === JSON.stringify([next.accounts, next.tx])) return false;
+      doc.accounts = next.accounts; doc.tx = next.tx;
+      return true;
     });
+  }
 
-    const data = await response.json();
+  // ---------------------------------------------------------------- page
+  const nameOf = (id) => {
+    const d = S.docs.find((x) => x.user_id === Number(id));
+    if (!d) return t('family.former');
+    return (d.doc && d.doc.name) || t('family.newMember');
+  };
+  const who = (id) => (Number(id) === S.me ? t('family.you') : esc(nameOf(id)));
+  const btn = (action, label, o = {}) => `<button type="button" class="btn ${o.cls || 'btn-outline'}" data-action="${action}"${o.id != null ? ` data-id="${esc(o.id)}"` : ''}${o.aria ? ` aria-label="${esc(o.aria)}"` : ''}>${o.icon ? `<i class="fas ${o.icon}" aria-hidden="true"></i> ` : ''}${label}</button>`;
+  const card = (title, body, action) => `<section class="card fam-card"><div class="fam-card-head"><h2>${title}</h2>${action || ''}</div>${body}</section>`;
 
-    if (!response.ok) {
-      throw new Error(data.message || t('msg.error'));
+  async function renderFamilyPage() {
+    const main = document.getElementById('main-content');
+    if (!main) return;
+    main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+    if (!encrypted()) { main.innerHTML = page(`<div class="alert alert-info">${t('family.needVault')}</div>`); return; }
+    try {
+      const inFamily = await load();
+      const invite = window.FMFamilyInvite && window.FMFamilyInvite.get();
+      if (invite && !inFamily) return renderJoin(main, invite);
+      if (invite) {
+        window.FMFamilyInvite.clear();
+        say(t('family.alreadyIn'), 'info');
+      }
+      if (!inFamily) { main.innerHTML = page(startHtml()); return; }
+      paint();
+      refreshMine().then((changed) => { if (changed) paint(); }).catch((e) => console.warn('family: refresh', e.message));
+    } catch (e) {
+      console.error('family:', e);
+      main.innerHTML = page(`<div class="alert alert-error">${t('family.loadError')}</div>${btn('family:reload', t('family.retry'))}`);
     }
-
-    showNotification(t('family.roleChanged'), 'success');
-    return true;
-  } catch (error) {
-    console.error('Ошибка:', error);
-    showNotification(error.message, 'error');
-    return false;
   }
-}
+  const page = (body, action) => `<div class="fam-page"><div class="page-header"><h1>${t('family.title')}</h1>${action || ''}</div>${body}</div>`;
 
-async function regenerateInviteCode(familyId) {
-  try {
-    const response = await fetch(`/api/family/${familyId}/regenerate-code`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${appState.token}` }
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.message || t('msg.error'));
-    }
-
-    showNotification(t('family.codeUpdated'), 'success');
-    return data.inviteCode;
-  } catch (error) {
-    console.error('Ошибка:', error);
-    showNotification(error.message, 'error');
-    return null;
+  function startHtml() {
+    return `<div class="card fam-start">
+      <h2>${t('family.start.title')}</h2>
+      <p>${t('family.start.body')}</p>
+      <ol class="fam-steps"><li>${t('family.start.s1')}</li><li>${t('family.start.s2')}</li><li>${t('family.start.s3')}</li></ol>
+      ${btn('family:create', t('family.create'), { cls: 'btn-primary', icon: 'fa-plus' })}
+      <p class="form-hint">${t('family.start.invited')}</p>
+      <p class="form-hint"><i class="fas fa-lock" aria-hidden="true"></i> ${t('family.private')}</p>
+    </div>`;
   }
-}
 
-async function grantAccountPermissions(accountId, userId, permissions) {
-  try {
-    const response = await fetch(`/api/family/accounts/${accountId}/permissions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${appState.token}`
-      },
-      body: JSON.stringify({ userId, ...permissions })
-    });
+  function paint() {
+    const main = document.getElementById('main-content');
+    if (!main || (typeof appState !== 'undefined' && appState.currentPage && appState.currentPage !== 'family')) return;
+    const month = UI.todayYMD().slice(0, 7);
+    const canInvite = S.space.is_owner && S.members.length < S.space.max_members;
+    const people = S.members.map((m) => {
+      const d = S.docs.find((x) => x.user_id === m.user_id) || {};
+      const n = ((d.doc && d.doc.accounts) || []).length;
+      return `<li class="fam-row"><span class="fam-ava" aria-hidden="true">${esc((nameOf(m.user_id)[0] || '?').toUpperCase())}</span>
+        <span class="fam-main"><b>${esc(nameOf(m.user_id))}${m.user_id === S.me ? ` <span class="fam-you">${t('family.you')}</span>` : ''}</b>
+        <span class="fam-sub">${n ? t('family.shares', { n }) : t('family.sharesNothing')}</span></span>
+        ${S.space.is_owner && m.user_id !== S.me ? btn('family:remove', t('family.remove'), { cls: 'btn-sm btn-outline', id: m.user_id, aria: `${t('family.remove')} ${nameOf(m.user_id)}` }) : ''}</li>`;
+    }).join('');
+    const invites = S.invites.map((i) => `<li class="fam-row"><span class="fam-main"><b>${t('family.openInvite')}</b><span class="fam-sub">${t('family.until', { date: esc(String(i.expires_at).slice(0, 10)) })}</span></span>${btn('family:cancel-invite', t('family.cancelInvite'), { cls: 'btn-sm btn-outline', id: i.id })}</li>`).join('');
 
-    const data = await response.json();
+    const mineShared = ((mine().doc || {}).accounts || []).length > 0;
+    const accounts = S.docs.flatMap((d) => ((d.doc && d.doc.accounts) || []).map((a) => `<li class="fam-row"><span class="fam-main"><b>${esc(a.name)}</b><span class="fam-sub">${who(d.user_id)}</span></span><span class="fam-num">${money(a.cents, a.currency)}</span></li>`)).join('');
+    const totals = Object.entries(F().totals(S.docs)).map(([c, v]) => money(v, c)).join(' · ');
 
-    if (!response.ok) {
-      throw new Error(data.message || t('msg.error'));
-    }
+    const budgets = F().budgets(S.docs, month).map((b) => {
+      const pct = b.cents > 0 ? Math.min(100, Math.round((b.spent / b.cents) * 100)) : 100;
+      const over = b.spent > b.cents;
+      return `<li class="fam-budget"><div class="fam-row"><span class="fam-main"><b>${esc(b.category)}</b><span class="fam-sub">${over ? t('family.over', { sum: money(b.spent - b.cents, b.currency) }) : t('family.leftOf', { left: money(b.cents - b.spent, b.currency), total: money(b.cents, b.currency) })}</span></span>
+        ${b.by === S.me ? btn('family:budget-del', t('family.delete'), { cls: 'btn-sm btn-outline', id: b.id, aria: `${t('family.delete')} ${b.category}` }) : ''}</div>
+        <div class="fam-bar${over ? ' is-over' : ''}" role="img" aria-label="${pct}%"><span style="width:${pct}%"></span></div></li>`;
+    }).join('');
 
-    showNotification(t('family.permissionsGranted'), 'success');
-    return true;
-  } catch (error) {
-    console.error('Ошибка:', error);
-    showNotification(error.message, 'error');
-    return false;
-  }
-}
+    const owes = F().transfers(S.docs).map((x) => `<li class="fam-row"><span class="fam-main"><b>${t(x.from === S.me ? 'family.youOwe' : x.to === S.me ? 'family.owesYou' : 'family.owes', { from: esc(nameOf(x.from)), to: esc(nameOf(x.to)) })}</b></span>
+      <span class="fam-num">${money(x.cents, x.currency)}</span>${x.from === S.me ? `<button type="button" class="btn btn-sm btn-primary" data-action="family:settle" data-to="${x.to}" data-cents="${x.cents}" data-currency="${esc(x.currency)}">${t('family.settle')}</button>` : ''}</li>`).join('');
+    const costs = S.docs.flatMap((d) => [
+      ...((d.doc && d.doc.expenses) || []).map((e) => ({ at: e.date, id: e.id, by: d.user_id, kind: 'expense', html: `<b>${esc(e.description)}</b><span class="fam-sub">${esc(e.date)} · ${t('family.paidBy', { name: who(d.user_id) })} · ${t('family.splitN', { n: (e.split || []).length })}</span>`, cents: e.cents, currency: e.currency })),
+      ...((d.doc && d.doc.settlements) || []).map((p) => ({ at: p.date, id: p.id, by: d.user_id, kind: 'settlement', html: `<b>${t('family.paidBack')}</b><span class="fam-sub">${esc(p.date)} · ${who(d.user_id)} → ${who(p.to)}</span>`, cents: p.cents, currency: p.currency })),
+    ]).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 20)
+      .map((x) => `<li class="fam-row"><span class="fam-main">${x.html}</span><span class="fam-num">${money(x.cents, x.currency)}</span>${x.by === S.me ? btn(`family:${x.kind}-del`, t('family.delete'), { cls: 'btn-sm btn-outline', id: x.id }) : ''}</li>`).join('');
 
-async function revokeAccountPermissions(accountId, userId) {
-  try {
-    const response = await fetch(`/api/family/accounts/${accountId}/permissions/${userId}`, {
-      method: 'DELETE',
-      headers: { 'Authorization': `Bearer ${appState.token}` }
-    });
+    const recent = F().recent(S.docs, 15).map((x) => `<li class="fam-row"><span class="fam-main"><b>${esc(x.description || x.category)}</b><span class="fam-sub">${esc(x.date)} · ${esc(x.category)} · ${who(x.by)}</span></span><span class="fam-num">${money(x.cents, x.currency)}</span></li>`).join('');
+    const none = (k) => `<p class="fam-none">${t(k)}</p>`;
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.message || t('msg.error'));
-    }
-
-    showNotification(t('family.permissionsRevoked'), 'success');
-    return true;
-  } catch (error) {
-    console.error('Ошибка:', error);
-    showNotification(error.message, 'error');
-    return false;
-  }
-}
-
-async function fetchAccountPermissions(accountId) {
-  try {
-    const response = await fetch(`/api/family/accounts/${accountId}/permissions`, {
-      headers: { 'Authorization': `Bearer ${appState.token}` }
-    });
-
-    if (!response.ok) throw new Error(t('msg.error'));
-
-    return await response.json();
-  } catch (error) {
-    console.error('Ошибка:', error);
-    return [];
-  }
-}
-
-// ==================== UI ====================
-// The page renders into #main-content like every other module (app.js
-// navigateTo convention), so header, nav and theme toggle stay in place.
-// All handlers are delegated through UI.actions (no inline onclick).
-
-function familyContainer() {
-  return document.getElementById('main-content');
-}
-
-function renderFamilyPage() {
-  const container = familyContainer();
-  if (!container) return;
-
-  container.innerHTML = `
-    <div class="family-page">
-      <header class="page-header">
-        <h1><i class="fas fa-users"></i> ${t('family.title')}</h1>
-        <div class="header-actions">
-          <button type="button" class="btn btn-primary" data-action="family:create">
-            <i class="fas fa-plus"></i> ${t('family.create')}
-          </button>
-          <button type="button" class="btn btn-secondary" data-action="family:join">
-            <i class="fas fa-sign-in-alt"></i> ${t('family.join')}
-          </button>
-        </div>
-      </header>
-
-      <div class="family-content">
-        <div class="families-list" id="families-list">
-          <div class="loading"><div class="spinner"></div></div>
-        </div>
+    main.innerHTML = page(`
+      ${!mineShared ? `<div class="alert alert-info fam-next"><span>${t('family.nextShare')}</span>${btn('family:share', t('family.share'), { cls: 'btn-primary' })}</div>` : S.members.length < 2 && canInvite ? `<div class="alert alert-info fam-next"><span>${t('family.nextInvite')}</span>${btn('family:invite', t('family.invite'), { cls: 'btn-primary' })}</div>` : ''}
+      <div class="fam-grid">
+        ${card(t('family.members'), `<ul class="fam-list">${people}${invites}</ul>`, canInvite ? btn('family:invite', t('family.invite'), { cls: 'btn-sm btn-primary', icon: 'fa-user-plus' }) : '')}
+        ${card(t('family.accounts'), accounts ? `<p class="fam-total">${totals}</p><ul class="fam-list">${accounts}</ul>` : none('family.noAccounts'), btn('family:share', t('family.choose'), { cls: 'btn-sm btn-outline' }))}
+        ${card(t('family.budgets'), budgets ? `<ul class="fam-list">${budgets}</ul>` : none('family.noBudgets'), btn('family:budget', t('family.add'), { cls: 'btn-sm btn-outline', icon: 'fa-plus' }))}
+        ${card(t('family.costs'), `${owes ? `<ul class="fam-list fam-owes">${owes}</ul>` : costs ? `<p class="fam-even"><i class="fas fa-check" aria-hidden="true"></i> ${t('family.even')}</p>` : none('family.noCosts')}${costs ? `<ul class="fam-list">${costs}</ul>` : ''}`, S.members.length > 1 ? btn('family:expense', t('family.addCost'), { cls: 'btn-sm btn-outline', icon: 'fa-plus' }) : '')}
+        ${card(t('family.recent'), recent ? `<ul class="fam-list">${recent}</ul>` : none('family.noRecent'))}
       </div>
-    </div>
-  `;
-
-  loadFamilies();
-}
-
-async function loadFamilies() {
-  const families = await fetchFamilies();
-  const container = document.getElementById('families-list');
-  if (!container) return;
-
-  if (families.length === 0 && window.FMEmpty) {
-    container.innerHTML = FMEmpty.html({
-      icon: 'fa-users',
-      title: t('empty.family.title'), body: t('empty.family.body'),
-      primary: { label: t('empty.family.create'), action: 'family:create', icon: 'fa-plus' },
-      secondary: { label: t('empty.family.join'), action: 'family:join' }
-    });
-    return;
-  }
-  if (families.length === 0) {
-    container.innerHTML = UI.emptyState({
-      icon: 'fa-users',
-      title: t('family.empty.title'),
-      text: t('family.empty.body'),
-      action: { label: t('family.create'), action: 'family:create', icon: 'fa-plus' }
-    });
-    return;
+      <p class="form-hint"><i class="fas fa-lock" aria-hidden="true"></i> ${t('family.private')}</p>
+      ${btn('family:leave', t('family.leave'), { cls: 'btn-outline fam-leave' })}`);
   }
 
-  container.innerHTML = families.map(family => `
-    <div class="family-card" data-action="family:open" data-id="${Number(family.id)}" role="button" tabindex="0">
-      <div class="family-header">
-        <h3>${UI.esc(family.name)}</h3>
-        <span class="role-badge role-${UI.esc(family.my_role)}">${UI.esc(getRoleName(family.my_role))}</span>
-      </div>
-      <div class="family-info">
-        <span><i class="fas fa-user"></i> ${t('family.role.owner')}: ${UI.esc(family.owner_username)}</span>
-        <span><i class="fas fa-users"></i> ${t('family.members', { n: Number(family.member_count) || 0 })}</span>
-      </div>
-    </div>
-  `).join('');
-}
+  // ---------------------------------------------------------------- forms
+  const field = (id, label, input) => `<div class="form-group"><label class="form-label" for="${id}">${label}</label>${input}</div>`;
+  const foot = (label) => `<div class="form-actions"><button type="button" class="btn btn-outline" data-action="ui:close">${t('btn.cancel')}</button><button type="submit" class="btn btn-primary">${label}</button></div>`;
+  const modal = (id, title, body) => { const old = document.getElementById(id); if (old) UI.closeModal(id); return UI.modal({ id, title, body }); };
+  const myName = () => (appState.user && appState.user.full_name) || '';
+  const nameField = () => field('fam-name', t('family.yourName'), `<input class="form-control" id="fam-name" name="name" maxlength="40" autocomplete="given-name" value="${esc(myName())}" required>`);
+  // Runs the action of a form; the error stays on screen and the form stays open.
+  const saver = (id, fn) => async (form) => {
+    try { await fn(Object.fromEntries(new FormData(form)), form); if (id) UI.closeModal(id); } catch (e) { fail(e); }
+  };
+  const currencies = () => {
+    const set = new Set(S.docs.flatMap((d) => ((d.doc && d.doc.accounts) || []).map((a) => a.currency)));
+    set.add(UI.baseCurrency() || 'CAD');
+    return [...set].map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  };
+  const sumOf = (v) => {
+    const c = F().cents(String(v || '').replace(/\s/g, '').replace(',', '.'));
+    if (!(c > 0) || c > 1e11) throw new Error(t('family.badSum'));
+    return c;
+  };
 
-function getRoleName(role) {
-  const known = ['owner', 'admin', 'member'];
-  return known.includes(role) ? t('family.role.' + role) : role;
-}
-
-async function openFamilyDetails(familyId) {
-  const family = await fetchFamilyDetails(familyId);
-  if (!family) return;
-
-  const container = familyContainer();
-  if (!container) return;
-  const esc = UI.esc;
-  const canManage = family.myRole === 'owner' || family.myRole === 'admin';
-
-  container.innerHTML = `
-    <div class="family-details-page">
-      <header class="page-header">
-        <button type="button" class="btn-back" data-action="family:back">
-          <i class="fas fa-arrow-left"></i> ${t('btn.back')}
-        </button>
-        <h1>${esc(family.name)}</h1>
-        <span class="role-badge role-${esc(family.myRole)}">${esc(getRoleName(family.myRole))}</span>
-      </header>
-
-      <div class="family-details-content">
-        ${canManage ? `
-          <div class="invite-section">
-            <h3><i class="fas fa-link"></i> ${t('family.inviteCode')}</h3>
-            <div class="invite-code-box">
-              <code id="invite-code">${esc(family.invite_code)}</code>
-              <button type="button" class="btn-icon" data-action="family:copy-code" title="${t('family.copy')}" aria-label="${t('family.copyCodeAria')}">
-                <i class="fas fa-copy"></i>
-              </button>
-              ${family.myRole === 'owner' ? `
-                <button type="button" class="btn-icon" data-action="family:regenerate" data-id="${Number(family.id)}" title="${t('family.regenerate')}" aria-label="${t('family.regenerate')}">
-                  <i class="fas fa-sync"></i>
-                </button>
-              ` : ''}
-            </div>
-          </div>
-        ` : ''}
-
-        <div class="members-section">
-          <h3><i class="fas fa-users"></i> ${t('family.membersTitle', { n: family.members.length })}</h3>
-          <div class="members-list">
-            ${family.members.map(member => `
-              <div class="member-card">
-                <div class="member-info">
-                  <div class="member-avatar">
-                    ${esc((member.full_name || member.username || '?')[0].toUpperCase())}
-                  </div>
-                  <div class="member-details">
-                    <strong>${esc(member.full_name || member.username)}</strong>
-                    <span class="member-email">${esc(member.email)}</span>
-                  </div>
-                </div>
-                <div class="member-actions">
-                  <span class="role-badge role-${esc(member.role)}">${esc(getRoleName(member.role))}</span>
-                  ${family.myRole === 'owner' && member.role !== 'owner' ? `
-                    <div class="dropdown">
-                      <button type="button" class="btn-icon dropdown-toggle" data-action="family:menu" aria-haspopup="true" aria-expanded="false" aria-label="${t('family.memberActions')}">
-                        <i class="fas fa-ellipsis-v"></i>
-                      </button>
-                      <div class="dropdown-menu">
-                        ${member.role === 'member' ? `
-                          <a href="#" data-action="family:role" data-id="${Number(family.id)}" data-user="${Number(member.user_id)}" data-role="admin">
-                            <i class="fas fa-arrow-up"></i> ${t('family.makeAdmin')}
-                          </a>
-                        ` : `
-                          <a href="#" data-action="family:role" data-id="${Number(family.id)}" data-user="${Number(member.user_id)}" data-role="member">
-                            <i class="fas fa-arrow-down"></i> ${t('family.removeAdmin')}
-                          </a>
-                        `}
-                        <a href="#" data-action="family:kick" data-id="${Number(family.id)}" data-user="${Number(member.user_id)}" class="danger">
-                          <i class="fas fa-user-minus"></i> ${t('family.remove')}
-                        </a>
-                        <a href="#" data-action="family:permissions" data-user="${Number(member.user_id)}" data-username="${esc(member.username)}">
-                          <i class="fas fa-key"></i> ${t('family.permissions')}
-                        </a>
-                      </div>
-                    </div>
-                  ` : ''}
-                </div>
-              </div>
-            `).join('')}
-          </div>
-        </div>
-
-        <div class="family-actions">
-          ${family.myRole !== 'owner' ? `
-            <button type="button" class="btn btn-danger" data-action="family:leave" data-id="${Number(family.id)}">
-              <i class="fas fa-sign-out-alt"></i> ${t('family.leave')}
-            </button>
-          ` : `
-            <button type="button" class="btn btn-danger" data-action="family:delete" data-id="${Number(family.id)}">
-              <i class="fas fa-trash"></i> ${t('family.delete')}
-            </button>
-          `}
-        </div>
-      </div>
-    </div>
-  `;
-
-  appState.currentFamily = family;
-}
-
-function showCreateFamilyModal() {
-  UI.modal({
-    id: 'create-family-modal',
-    title: t('family.create'),
-    body: `
-      <form id="create-family-form" data-submit="family:create-submit">
-        <div class="form-group">
-          <label for="family-name">${t('family.field.name')}</label>
-          <input type="text" id="family-name" class="form-control" placeholder="${t('family.field.namePlaceholder')}" required>
-        </div>
-        <div class="form-group">
-          <label for="family-description">${t('family.field.description')}</label>
-          <textarea id="family-description" class="form-control" placeholder="${t('family.field.descriptionPlaceholder')}"></textarea>
-        </div>
-        <div class="form-actions">
-          <button type="button" class="btn btn-secondary" data-action="ui:close">${t('btn.cancel')}</button>
-          <button type="submit" class="btn btn-primary">${t('btn.create')}</button>
-        </div>
-      </form>`
+  function showCreate() {
+    if (!encrypted()) return;
+    modal('fam-create', t('family.create'), `<form data-submit="family:create-save"><p>${t('family.nameWhy')}</p>${nameField()}${foot(t('family.create'))}</form>`);
+  }
+  const saveCreate = saver('fam-create', async (v) => {
+    const name = String(v.name || '').trim();
+    if (!name) throw new Error(t('family.enterName'));
+    const key = C().randomBytes(32);
+    await api('', 'POST', { wrapped_key: await window.FMVault.wrapFamilyKey(key) });
+    await load();
+    await change((doc) => { doc.name = name; });
+    paint();
   });
-}
 
-async function submitCreateFamily() {
-  const name = document.getElementById('family-name').value.trim();
-  const description = document.getElementById('family-description').value.trim();
-
-  if (!name) {
-    showNotification(t('family.enterName'), 'error');
-    return;
-  }
-
-  const family = await createFamily(name, description);
-  if (family) {
-    UI.closeModal('create-family-modal');
-    loadFamilies();
-  }
-}
-
-function showJoinFamilyModal() {
-  UI.modal({
-    id: 'join-family-modal',
-    title: t('family.joinTitle'),
-    body: `
-      <form id="join-family-form" data-submit="family:join-submit">
-        <div class="form-group">
-          <label for="invite-code-input">${t('family.inviteCode')}</label>
-          <input type="text" id="invite-code-input" class="form-control" placeholder="${t('family.enterCodePlaceholder')}" maxlength="12" autocapitalize="characters">
-        </div>
-        <div class="form-actions">
-          <button type="button" class="btn btn-secondary" data-action="ui:close">${t('btn.cancel')}</button>
-          <button type="submit" class="btn btn-primary">${t('family.join')}</button>
-        </div>
-      </form>`
-  });
-}
-
-async function submitJoinFamily() {
-  const code = document.getElementById('invite-code-input').value.trim().toUpperCase();
-
-  if (!code) {
-    showNotification(t('family.enterCode'), 'error');
-    return;
-  }
-
-  const family = await joinFamily(code);
-  if (family) {
-    UI.closeModal('join-family-modal');
-    loadFamilies();
-  }
-}
-
-function copyInviteCode() {
-  const el = document.getElementById('invite-code');
-  if (!el) return;
-  const code = el.textContent;
-  if (!navigator.clipboard) { showNotification(t('family.codeLabel', { code }), 'info'); return; }
-  navigator.clipboard.writeText(code).then(() => {
-    showNotification(t('family.codeCopied'), 'success');
-  });
-}
-
-async function regenerateCode(familyId) {
-  if (!confirm(t('family.confirmRegenerate'))) return;
-
-  const newCode = await regenerateInviteCode(familyId);
-  if (newCode) {
-    document.getElementById('invite-code').textContent = newCode;
-  }
-}
-
-async function promoteMember(familyId, userId, role) {
-  if (await changeMemberRole(familyId, userId, role)) {
-    openFamilyDetails(familyId);
-  }
-}
-
-async function kickMember(familyId, userId) {
-  if (!confirm(t('family.confirmKick'))) return;
-
-  if (await removeMember(familyId, userId)) {
-    openFamilyDetails(familyId);
-  }
-}
-
-async function confirmLeaveFamily(familyId) {
-  if (!confirm(t('family.confirmLeave'))) return;
-
-  if (await leaveFamily(familyId)) {
-    renderFamilyPage();
-  }
-}
-
-async function confirmDeleteFamily(familyId) {
-  if (!confirm(t('family.confirmDelete'))) return;
-
-  if (await deleteFamily(familyId)) {
-    renderFamilyPage();
-  }
-}
-
-function showPermissionsModal(userId, username) {
-  const accounts = UI.accountsArray();
-  const esc = UI.esc;
-
-  UI.modal({
-    id: 'permissions-modal',
-    size: 'lg',
-    title: t('family.permissionsFor', { name: username }),
-    body: `
-      <p class="info-text">${t('family.permissionsHint')}</p>
-      <div class="permissions-list">
-        ${accounts.length === 0 ? `<p>${t('family.noAccounts')}</p>` : accounts.map(account => `
-          <div class="permission-item" data-account-id="${Number(account.id)}">
-            <div class="permission-account">
-              <strong>${esc(account.name)}</strong>
-              <span class="account-balance">${esc(UI.money(account.balance, account.currency))}</span>
-            </div>
-            <div class="permission-checkboxes">
-              <label><input type="checkbox" class="perm-view" checked> ${t('family.perm.view')}</label>
-              <label><input type="checkbox" class="perm-add"> ${t('family.perm.add')}</label>
-              <label><input type="checkbox" class="perm-edit"> ${t('family.perm.edit')}</label>
-              <label><input type="checkbox" class="perm-delete"> ${t('family.perm.delete')}</label>
-            </div>
-          </div>
-        `).join('')}
-      </div>`,
-    footer: `
-      <button type="button" class="btn btn-secondary" data-action="ui:close">${t('btn.cancel')}</button>
-      <button type="button" class="btn btn-primary" data-action="family:save-permissions" data-user="${Number(userId)}">${t('btn.save')}</button>`
-  });
-}
-
-async function savePermissions(userId) {
-  const items = document.querySelectorAll('.permission-item');
-
-  for (const item of items) {
-    const accountId = item.dataset.accountId;
-    const canView = item.querySelector('.perm-view').checked;
-    const canAddTransactions = item.querySelector('.perm-add').checked;
-    const canEdit = item.querySelector('.perm-edit').checked;
-    const canDelete = item.querySelector('.perm-delete').checked;
-
-    if (canView || canAddTransactions || canEdit || canDelete) {
-      await grantAccountPermissions(accountId, userId, {
-        canView,
-        canAddTransactions,
-        canEdit,
-        canDelete
-      });
+  async function renderJoin(main, invite) {
+    let info;
+    try { info = await api('/invites/' + invite.id); } catch (e) {
+      window.FMFamilyInvite.clear();
+      main.innerHTML = page(`<div class="alert alert-warning">${esc(e.message)}</div>${startHtml()}`);
+      return;
     }
+    S.join = { invite, info };
+    main.innerHTML = page(`<div class="card fam-start"><h2>${t('family.join.title')}</h2><p>${t('family.join.body')}</p>
+      <form data-submit="family:join-save">${nameField()}<div class="form-actions"><button type="button" class="btn btn-outline" data-action="family:join-no">${t('family.join.no')}</button><button type="submit" class="btn btn-primary">${t('family.join.yes')}</button></div></form>
+      <p class="form-hint"><i class="fas fa-lock" aria-hidden="true"></i> ${t('family.private')}</p></div>`);
+  }
+  const saveJoin = saver(null, async (v) => {
+    const name = String(v.name || '').trim();
+    if (!name) throw new Error(t('family.enterName'));
+    const { invite, info } = S.join;
+    let key;
+    try { key = await C().unwrap(await C().kekFromInvite(unUrlB64(invite.k)), info.wrapped_key, C().inviteAad(invite.id)); } catch (_) { throw new Error(t('family.badLink')); }
+    await api('/join', 'POST', { invite: invite.id, wrapped_key: await window.FMVault.wrapFamilyKey(key) });
+    window.FMFamilyInvite.clear();
+    await load();
+    await change((doc) => { doc.name = name; });
+    paint();
+    say(t('family.joined'));
+  });
+
+  async function showShare() {
+    const accounts = await ownAccounts();
+    const on = new Set(((mine().doc || {}).accounts || []).map((a) => a.id));
+    modal('fam-share', t('family.share'), accounts.length
+      ? `<form data-submit="family:share-save"><p>${t('family.shareWhy')}</p><div class="fam-checks">${accounts.map((a) => `<label class="fam-check"><input type="checkbox" name="acc" value="${esc(a.id)}"${on.has(a.id) ? ' checked' : ''}><span>${esc(a.name)}</span><span class="fam-num">${esc(UI.money(a.balance, a.currency))}</span></label>`).join('')}</div>${foot(t('family.save'))}</form>`
+      : `<p>${t('family.noOwnAccounts')}</p><div class="form-actions">${btn('family:import', t('family.importFirst'), { cls: 'btn-primary' })}</div>`);
+  }
+  const saveShare = saver('fam-share', async (_, form) => {
+    const ids = [...form.querySelectorAll('input[name=acc]:checked')].map((i) => Number(i.value));
+    await refreshMine(ids);
+    if (ids.length) track('family_shared');
+    paint();
+    say(t('family.saved'));
+  });
+
+  async function makeInvite() {
+    try {
+      const id = C().hex(C().randomBytes(16)); const secret = C().randomBytes(32);
+      const r = await api('/invites', 'POST', { id, wrapped_key: await C().wrap(await C().kekFromInvite(secret), S.key, C().inviteAad(id)) });
+      S.invites.unshift(r);
+      const link = `${window.location.origin}/?family=${id}#k=${urlB64(secret)}`;
+      paint();
+      modal('fam-invite', t('family.invite'), `<p>${t('family.inviteWhy')}</p>
+        ${field('fam-link', t('family.link'), `<input class="form-control" id="fam-link" readonly value="${esc(link)}">`)}
+        <p class="form-hint">${t('family.linkOnce')}</p>
+        <div class="form-actions">${navigator.share ? btn('family:send-link', t('family.send'), { cls: 'btn-outline' }) : ''}${btn('family:copy-link', t('family.copy'), { cls: 'btn-primary', icon: 'fa-copy' })}</div>`);
+    } catch (e) { fail(e); }
+  }
+  async function copyLink() {
+    const i = document.getElementById('fam-link');
+    try { await navigator.clipboard.writeText(i.value); } catch (_) { i.select(); document.execCommand('copy'); }
+    say(t('family.copied'));
+  }
+  const sendLink = () => navigator.share({ text: t('family.shareText'), url: document.getElementById('fam-link').value }).catch(() => {});
+
+  function showBudget() {
+    const cats = [...new Set(S.docs.flatMap((d) => ((d.doc && d.doc.tx) || []).filter((x) => x.cents < 0).map((x) => x.category)).concat(['Groceries', 'Food & Dining', 'Housing', 'Transport', 'Entertainment']))].sort();
+    modal('fam-budget', t('family.budgetNew'), `<form data-submit="family:budget-save"><p>${t('family.budgetWhy')}</p>
+      ${field('fam-b-cat', t('family.category'), `<select class="form-control" id="fam-b-cat" name="category">${cats.map((c) => `<option>${esc(c)}</option>`).join('')}</select>`)}
+      <div class="form-row">${field('fam-b-sum', t('family.perMonth'), '<input class="form-control" id="fam-b-sum" name="sum" inputmode="decimal" autocomplete="off" required>')}${field('fam-b-cur', t('family.currency'), `<select class="form-control" id="fam-b-cur" name="currency">${currencies()}</select>`)}</div>${foot(t('family.save'))}</form>`);
+  }
+  const saveBudget = saver('fam-budget', async (v) => {
+    const b = { id: newId(), category: v.category, currency: v.currency, cents: sumOf(v.sum) };
+    await change((doc) => { doc.budgets.push(b); });
+    paint();
+  });
+
+  function showExpense() {
+    modal('fam-expense', t('family.addCost'), `<form data-submit="family:expense-save"><p>${t('family.costWhy')}</p>
+      ${field('fam-e-what', t('family.what'), '<input class="form-control" id="fam-e-what" name="description" maxlength="80" required>')}
+      <div class="form-row">${field('fam-e-sum', t('family.sum'), '<input class="form-control" id="fam-e-sum" name="sum" inputmode="decimal" autocomplete="off" required>')}${field('fam-e-cur', t('family.currency'), `<select class="form-control" id="fam-e-cur" name="currency">${currencies()}</select>`)}</div>
+      ${field('fam-e-date', t('family.date'), `<input type="date" class="form-control" id="fam-e-date" name="date" value="${UI.todayYMD()}" required>`)}
+      <fieldset class="fam-checks"><legend class="form-label">${t('family.between')}</legend>${S.members.map((m) => `<label class="fam-check"><input type="checkbox" name="who" value="${m.user_id}" checked><span>${esc(nameOf(m.user_id))}</span></label>`).join('')}</fieldset>${foot(t('family.save'))}</form>`);
+  }
+  const saveExpense = saver('fam-expense', async (v, form) => {
+    const split = [...form.querySelectorAll('input[name=who]:checked')].map((i) => Number(i.value));
+    if (!split.length) throw new Error(t('family.pickPeople'));
+    const e = { id: newId(), date: v.date, description: String(v.description).trim(), currency: v.currency, cents: sumOf(v.sum), split };
+    await change((doc) => { doc.expenses.push(e); });
+    track('family_cost_added');
+    paint();
+  });
+
+  const act = (question, fn) => async (el) => {
+    if (question && !window.confirm(typeof question === 'function' ? question(el) : t(question))) return;
+    el.disabled = true;
+    try { await fn(el); } catch (e) { el.disabled = false; fail(e); }
+  };
+  const dropFrom = (list) => act('family.confirmDelete', async (el) => { await change((doc) => { doc[list] = doc[list].filter((x) => x.id !== el.dataset.id); }); paint(); });
+
+  // Called once after the app opens: keeps what I share fresh without opening this page.
+  async function background() {
+    try {
+      if (localStorage.getItem('fm_family') !== '1' || !encrypted()) return;
+      if (await load()) await refreshMine();
+    } catch (e) { console.warn('family: background', e && e.message); }
   }
 
-  UI.closeModal('permissions-modal');
-  showNotification(t('family.permissionsSaved'), 'success');
-}
-
-function toggleDropdown(btn) {
-  const menu = btn.nextElementSibling;
-  if (!menu) return;
-  const isOpen = menu.classList.contains('show');
-
-  // Закрываем все открытые dropdown
-  closeFamilyDropdowns();
-
-  if (!isOpen) {
-    menu.classList.add('show');
-    btn.setAttribute('aria-expanded', 'true');
+  // A line above the sign-up form for somebody who came by an invite.
+  function authNotice() {
+    const box = document.querySelector('.auth-card .auth-header');
+    if (!box || !window.FMFamilyInvite || !window.FMFamilyInvite.get()) return;
+    const p = document.createElement('p');
+    p.className = 'fam-auth';
+    p.textContent = t('family.authNotice');
+    box.after(p);
   }
-}
 
-function closeFamilyDropdowns() {
-  document.querySelectorAll('.dropdown-menu.show').forEach(m => {
-    m.classList.remove('show');
-    const toggle = m.previousElementSibling;
-    if (toggle) toggle.setAttribute('aria-expanded', 'false');
-  });
-}
+  (function register() {
+    if (!window.UI) { document.addEventListener('DOMContentLoaded', register, { once: true }); return; }
+    UI.actions({
+      'family:reload': () => renderFamilyPage(),
+      'family:create': () => showCreate(),
+      'family:create-save': (f) => saveCreate(f),
+      'family:join-save': (f) => saveJoin(f),
+      'family:join-no': () => { window.FMFamilyInvite.clear(); navigateTo('dashboard'); },
+      'family:invite': () => makeInvite(),
+      'family:copy-link': () => copyLink(),
+      'family:send-link': () => sendLink(),
+      'family:cancel-invite': act(null, async (el) => { await api('/invites/' + el.dataset.id, 'DELETE'); S.invites = S.invites.filter((i) => i.id !== el.dataset.id); paint(); }),
+      'family:remove': act((el) => t('family.confirmRemove', { name: nameOf(el.dataset.id) }), async (el) => { await api('/members/' + el.dataset.id, 'DELETE'); await load(); paint(); }),
+      'family:leave': act('family.confirmLeave', async () => { await api('/leave', 'POST'); say(t('family.left')); await renderFamilyPage(); }),
+      'family:share': () => showShare().catch(fail),
+      'family:share-save': (f) => saveShare(f),
+      'family:import': () => { UI.closeModal('fam-share'); if (typeof showImportWizard === 'function') showImportWizard({}); },
+      'family:budget': () => showBudget(),
+      'family:budget-save': (f) => saveBudget(f),
+      'family:budget-del': dropFrom('budgets'),
+      'family:expense': () => showExpense(),
+      'family:expense-save': (f) => saveExpense(f),
+      'family:expense-del': dropFrom('expenses'),
+      'family:settlement-del': dropFrom('settlements'),
+      'family:settle': act((el) => t('family.confirmSettle', { sum: UI.money(Number(el.dataset.cents) / 100, el.dataset.currency), name: nameOf(el.dataset.to) }), async (el) => {
+        const p = { id: newId(), to: Number(el.dataset.to), cents: Number(el.dataset.cents), currency: el.dataset.currency, date: UI.todayYMD() };
+        await change((doc) => { doc.settlements.push(p); });
+        paint();
+      }),
+    });
+  })();
 
-// Закрытие dropdown при клике вне
-document.addEventListener('click', (e) => {
-  if (!e.target.closest('.dropdown')) closeFamilyDropdowns();
-});
-
-// Регистрация делегированных обработчиков. lib/ui.js подключён в index.html
-// после app.js; если он окажется ниже этого модуля — регистрируемся на DOMContentLoaded.
-(function registerActions() {
-  if (typeof window === 'undefined') return;
-  if (!window.UI) { document.addEventListener('DOMContentLoaded', registerActions, { once: true }); return; }
-  UI.actions({
-    'family:create': () => showCreateFamilyModal(),
-    'family:create-submit': () => submitCreateFamily(),
-    'family:join': () => showJoinFamilyModal(),
-    'family:join-submit': () => submitJoinFamily(),
-    'family:open': (el) => openFamilyDetails(Number(el.dataset.id)),
-    'family:back': () => renderFamilyPage(),
-    'family:copy-code': () => copyInviteCode(),
-    'family:regenerate': (el) => regenerateCode(Number(el.dataset.id)),
-    'family:menu': (el, e) => { e.stopPropagation(); toggleDropdown(el); },
-    'family:role': (el) => { closeFamilyDropdowns(); promoteMember(Number(el.dataset.id), Number(el.dataset.user), el.dataset.role); },
-    'family:kick': (el) => { closeFamilyDropdowns(); kickMember(Number(el.dataset.id), Number(el.dataset.user)); },
-    'family:permissions': (el) => { closeFamilyDropdowns(); showPermissionsModal(Number(el.dataset.user), el.dataset.username); },
-    'family:save-permissions': (el) => savePermissions(Number(el.dataset.user)),
-    'family:leave': (el) => confirmLeaveFamily(Number(el.dataset.id)),
-    'family:delete': (el) => confirmDeleteFamily(Number(el.dataset.id)),
-  });
+  window.renderFamilyPage = renderFamilyPage;
+  window.FMFamily = { background, authNotice };
 })();

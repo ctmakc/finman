@@ -17540,7 +17540,7 @@ var require_billingService = __commonJS({
         interval: "month",
         features: [
           "Everything in Pro",
-          "Family sharing (in development)",
+          "Family sharing: shared accounts, budgets and who owes whom",
           "Up to 5 members"
         ],
         featureKeys: ["allPro", "sharing", "members"]
@@ -28334,7 +28334,10 @@ var require_track = __commonJS({
       "statement_import_unchecked",
       "spreadsheet_converted",
       // weekly 21.12: the AI chat answered with an error (code only) — the encrypted engine's errors never reach the server
-      "ai_chat_failed"
+      "ai_chat_failed",
+      // family 22.12: shared something / settled a cost (created and joined are written by the server)
+      "family_shared",
+      "family_cost_added"
     ]);
     var ME_PROPS = /* @__PURE__ */ new Set(["code", "ext", "page", "source", "mode", "bank", "rows", "local", "kind", "step", "sinceStart", "emailVerified", "demo", "done", "total", "current", "from"]);
     var DAILY = /* @__PURE__ */ new Set(["report_viewed", "example_report_viewed", "summary_viewed", "onboarding_firstrun_shown", "onboarding_steps_shown"]);

@@ -64,7 +64,7 @@ const PLANS = [
     interval: 'month',
     features: [
       'Everything in Pro',
-      'Family sharing (in development)',
+      'Family sharing: shared accounts, budgets and who owes whom',
       'Up to 5 members',
     ],
     featureKeys: ['allPro', 'sharing', 'members'],
