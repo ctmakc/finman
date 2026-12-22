@@ -144,7 +144,20 @@
     } catch (_) { /* analytics never breaks the app */ }
   }
 
+  // Right after a sign-up three requests are known in advance: ask together, not one by one.
+  const early = new Map();
+  function prefetch() {
+    for (const path of ['/api/vault/meta', '/api/vault/legacy-export', '/api/currency/rates?base=USD']) {
+      const p = api(path); p.catch(() => {});
+      early.set(path, { p, tk: token() });
+    }
+    setTimeout(() => early.clear(), 15000);
+  }
   async function api(path, init = {}) {
+    if ((init.method || 'GET') === 'GET' && early.has(path)) {
+      const e = early.get(path); early.delete(path);
+      if (e.tk === token()) return e.p; // another person may have signed in on this page
+    }
     const headers = Object.assign({ Authorization: 'Bearer ' + token() }, init.headers || {});
     if (init.json !== undefined) { headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(init.json); }
     const r = await origFetch(path, Object.assign({}, init, { headers }));
@@ -1135,6 +1148,7 @@
     // Family (22.12): the family key is wrapped with this vault's key, so every device of the
     // person opens it and the server only stores the wrap.
     // The sign-up form is being filled in: fetch the engine now, not after the button.
+    prefetch,
     preload: () => { if (window.crypto && window.crypto.subtle && window.indexedDB) engineLib().catch(() => {}); },
     async wrapFamilyKey(familyKey, kind = 'family') {
       if (!st.vaultKey || !st.user) throw new Error('Vault is locked');

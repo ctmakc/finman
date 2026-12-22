@@ -1262,6 +1262,8 @@ async function handleRegister(e) {
     try { localStorage.setItem('fm_returning', '1'); } catch (_) { /* private mode */ }
     if (window.FirstRun) window.FirstRun.track('signup_done', { method: 'email' });
 
+    if (window.FMVault) window.FMVault.prefetch();
+
     appState.isAuthenticated = true;
     appState.user = data.user;
     done = true;
