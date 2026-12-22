@@ -551,6 +551,7 @@ const AiCfoModule = {
     let html = '<div class="ai-insights-card">';
     html += `<h4>${t('ai.insights.title')}</h4>`;
     html += `<div class="ai-insights-summary">${t('common.income')}: <b>${this.fmtMoney(a.recentIncome, a.currency)}</b> · ${t('common.expense')}: <b>${this.fmtMoney(a.recentExpense, a.currency)}</b> · ${t('ai.insights.savings')}: <b>${this.escape(String(a.savingsRate || 0))}%</b></div>`;
+    html += `<p class="form-hint">${t('ai.insights.basis', { n: this.escape(String(a.recentCount || 0)) })}</p>`;
 
     if (cats.length) {
       html += '<ul class="ai-cat-list">';

@@ -25322,7 +25322,7 @@ var require_cfoTips = __commonJS({
     var { detectRecurring } = require_subscriptionDetector();
     var TZ = "America/Toronto";
     var FIXED_CATS = /^(housing|rent|mortgage|utilities|insurance|transfer|investments?|savings|taxes|salary|income|loans?|debt|childcare|education|tuition)$/i;
-    var FEES = /\b(fee|fees|interest charge|purchase interest|nsf|overdraft|service charge|monthly plan|annual fee|atm)\b/i;
+    var FEES = /\b(fee|fees|interest charge|purchase interest|nsf|overdraft|service charge|monthly plan|annual fee)\b/i;
     function fmt(n, cur) {
       const v = Math.round(Number(n) || 0);
       try {
@@ -25837,6 +25837,7 @@ ${t}` : text;
           txCount: c.txCount,
           sharePercent: totalSpent > 0 ? money.round(c.total / totalSpent * 100) : 0
         })),
+        recentCount: context.summary.recentTransactionsCount,
         recentIncome: context.summary.recentIncome,
         recentExpense: context.summary.recentExpense,
         recentNetFlow: context.summary.recentNetFlow,
@@ -26251,12 +26252,12 @@ ${t}` : text;
     async function usualMonth(userId, reference = /* @__PURE__ */ new Date()) {
       const cf = cashflowOnly("t");
       const raw = await query(
-        `SELECT substr(t.date, 1, 7) AS month, t.type AS type, COALESCE(t.category, 'Uncategorized') AS category,
+        `SELECT substr(t.date, 1, 7) AS month, t.account_id AS account_id, t.type AS type, COALESCE(t.category, 'Uncategorized') AS category,
             a.currency AS currency, SUM(ABS(t.amount)) AS total, COUNT(*) AS tx_count, MIN(t.date) AS first
        FROM transactions t
        LEFT JOIN accounts a ON a.id = t.account_id
       WHERE t.user_id = ?${cf.sql}
-      GROUP BY substr(t.date, 1, 7), t.type, COALESCE(t.category, 'Uncategorized'), a.currency`,
+      GROUP BY substr(t.date, 1, 7), t.account_id, t.type, COALESCE(t.category, 'Uncategorized'), a.currency`,
         [userId, ...cf.params]
       );
       const { rows, currency } = await withBase(userId, raw, "total");
@@ -26264,7 +26265,13 @@ ${t}` : text;
       const index = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1;
       const past = rows.filter((r) => r.month <= thisMonth);
       const first = past.map((r) => String(r.first)).sort()[0] || "";
-      const full = [...new Set(past.map((r) => r.month))].sort().filter((m) => m < thisMonth && !(first.slice(0, 7) === m && Number(first.slice(8, 10)) > 5));
+      const starts = /* @__PURE__ */ new Map();
+      for (const r of past) {
+        const d = String(r.first);
+        if (!starts.has(r.account_id) || d < starts.get(r.account_id)) starts.set(r.account_id, d);
+      }
+      const partial = new Set([...starts.values()].filter((d) => Number(d.slice(8, 10)) > 5).map((d) => d.slice(0, 7)));
+      const full = [...new Set(past.map((r) => r.month))].sort().filter((m) => m < thisMonth && !partial.has(m));
       let from;
       let to;
       if (full.length) {

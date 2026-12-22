@@ -142,6 +142,14 @@ describe('a usual month is an average of full months, not a pile of the last row
     expect(plan).toMatchObject({ monthlyIncome: 3000, monthlyNet: 1700, basis: { to: '2026-12', soFar: true } });
   });
 
+  test('a second account that starts late makes that month partial, older data or not', async () => {
+    const { uid, ai } = await seed([...month('2026-10'), ...month('2026-12')]);
+    const b = await dbRun(ctx.db, `INSERT INTO accounts (user_id,name,currency,balance,account_type,is_active) VALUES (?,'Card','CAD',0,'checking',1)`, [uid]);
+    await dbRun(ctx.db, `INSERT INTO transactions (account_id,user_id,date,description,amount,type,category) VALUES (?,?,'2026-11-28','x',2650,'income','Salary')`, [b.id, uid]);
+    const { plan } = await ai.buildFinancialPlan(uid, { now: new Date(2026, 11, 22) });
+    expect(plan).toMatchObject({ monthlyNet: 1700, basis: { from: '2026-10', to: '2026-10' } });
+  });
+
   test('an empty month in between counts as a month', async () => {
     const { uid, ai } = await seed([...month('2026-09'), ...month('2026-11')]);
     const { plan } = await ai.buildFinancialPlan(uid, { now: new Date(2026, 11, 22) });

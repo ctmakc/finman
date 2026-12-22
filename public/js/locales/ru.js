@@ -966,6 +966,7 @@
     'ai.insights.btn': 'Инсайты',
     'ai.insights.loading': 'Анализирую ваши данные…',
     'ai.insights.title': 'Анализ трат',
+    'ai.insights.basis': 'Доход и расход: последние операции, {n} шт. Категории: за всё время.',
     'ai.insights.savings': 'Сбережения',
     'ai.insights.overBudget': 'Превышен бюджет: {list}',
     'ai.insights.connect': 'Подключите AI-провайдера, чтобы получить персональные рекомендации.',

@@ -452,7 +452,7 @@ async function renderBankConnectionsPage() {
         <div class="bank-info-content">
           <h2><i class="fas fa-info-circle"></i> How bank data gets in</h2>
           <p>Canadian banks do not offer a free personal API, so the reliable path is the statement file you can download from online banking: CSV, OFX or QFX. The import wizard reads the file, shows every row with its column mapping, flags duplicates, and only then writes to the account you choose.</p>
-          <p>Only have a PDF statement or a paper one? Drop the PDF or a photo: your AI reads it, Finman checks that the opening balance plus every row equals the closing balance to the cent, and nothing is written until it does.</p>
+          <p>Only have a PDF statement or a paper one? Drop the PDF or a photo: your AI reads it, Finman checks that the opening balance plus every row equals the closing balance to the cent. If it does not, you see where it breaks and decide yourself.</p>
           <p>Monobank has a real read-only personal API: paste the token from the Monobank app and sync accounts and transactions directly.</p>
         </div>
       </section>
@@ -1378,6 +1378,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
     const typeIt = t.status === 'needs_opening' || t.status === 'needs_closing';
     if (t.committed) reason = 'This statement is already imported.';
     else if (unchecked) reason = `The balance check did not pass, so Finman cannot vouch for these rows. ${typeIt ? 'Type the balance above to finish the check, or import' : 'You can still import'} the ${nU} readable row${nU === 1 ? '' : 's'} and compare ${nU === 1 ? 'it' : 'them'} with your bank later.`;
+    else if (t.status !== 'proven' && n === 0 && !mismatch) reason = 'Every row is already in this account.';
     else if (t.status !== 'proven') reason = 'Nothing is written until the balance proves.';
     else if (!t.can_import) reason = 'Some rows have no readable date; nothing is written.';
     else if (n === 0 && !mismatch) reason = 'Every row is already in this account.';

@@ -16,7 +16,7 @@ const { detectRecurring } = require('./subscriptionDetector');
 
 const TZ = 'America/Toronto';
 const FIXED_CATS = /^(housing|rent|mortgage|utilities|insurance|transfer|investments?|savings|taxes|salary|income|loans?|debt|childcare|education|tuition)$/i;
-const FEES = /\b(fee|fees|interest charge|purchase interest|nsf|overdraft|service charge|monthly plan|annual fee|atm)\b/i;
+const FEES = /\b(fee|fees|interest charge|purchase interest|nsf|overdraft|service charge|monthly plan|annual fee)\b/i;
 
 function fmt(n, cur) {
   const v = Math.round(Number(n) || 0);

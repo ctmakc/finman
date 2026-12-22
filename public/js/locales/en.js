@@ -968,6 +968,7 @@
     'ai.insights.btn': 'Insights',
     'ai.insights.loading': 'Analyzing your data…',
     'ai.insights.title': 'Spending analysis',
+    'ai.insights.basis': 'Income and expense: the last {n} transactions. Categories: all time.',
     'ai.insights.savings': 'Savings',
     'ai.insights.overBudget': 'Over budget: {list}',
     'ai.insights.connect': 'Connect an AI provider to get personal recommendations.',
