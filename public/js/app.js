@@ -218,9 +218,18 @@ async function initApp() {
     window.formatCurrency = fmFormatCurrency;
   }
 
+  const resetLink = takeResetLink();
   consumeOAuthFragment();
   const token = localStorage.getItem('token');
   appState.token = token;
+
+  // The link from the «Forgot password?» letter wins over a session left in this browser.
+  if (resetLink.key || (resetLink.page && !token)) {
+    renderLoginPage();
+    if (resetLink.key) openResetForm(resetLink.key);
+    else showAuthForm('forgot-form');
+    return;
+  }
 
   if (!token) {
     renderLoginPage();
@@ -770,8 +779,9 @@ async function fetchWithAuth(url, options = {}) {
 
   if (response.status === 401) {
     // Token rejected: drop the session state (cached base currency, filters…)
-    // and go back to the login page.
-    logout();
+    // and go back to the login page. The vault keeps this device's key: after a password
+    // reset it may be the only thing that still opens the person's records.
+    logout({ sessionEnded: true });
     const err = new Error('Your session has expired. Please sign in again.');
     err.status = 401;
     throw err;
@@ -990,6 +1000,7 @@ function renderLoginPage() {
 
         <div class="auth-form-container">
           <form id="login-form" class="auth-form hidden">
+            <p id="login-notice" class="auth-notice" role="status"></p>
             <div class="form-group">
               <label for="login-username" class="form-label">${at('auth.page.loginId')}</label>
               <input type="text" id="login-username" class="form-control" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required>
@@ -1003,6 +1014,41 @@ function renderLoginPage() {
             <div id="login-error" class="auth-error" role="alert"></div>
 
             <button type="submit" class="btn btn-primary w-100">${at('auth.page.signIn')}</button>
+            <button type="button" class="auth-link" id="forgot-link">${at('auth.reset.forgot')}</button>
+          </form>
+
+          <form id="forgot-form" class="auth-form hidden" novalidate>
+            <h2 class="auth-form-title" tabindex="-1">${at('auth.reset.title')}</h2>
+            <div id="forgot-fields">
+              <p class="auth-form-lead">${at('auth.reset.lead')}</p>
+              <div class="form-group">
+                <label for="forgot-email" class="form-label">${at('auth.page.email')}</label>
+                <input type="email" id="forgot-email" class="form-control" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required>
+              </div>
+              <div id="forgot-error" class="auth-error" role="alert"></div>
+              <button type="submit" class="btn btn-primary w-100">${at('auth.reset.send')}</button>
+            </div>
+            <p id="forgot-done" class="auth-notice" role="status"></p>
+            <button type="button" class="auth-link" data-back>${at('auth.reset.back')}</button>
+          </form>
+
+          <form id="reset-form" class="auth-form hidden" novalidate>
+            <h2 class="auth-form-title" tabindex="-1">${at('auth.reset.newTitle')}</h2>
+            <p id="reset-status" class="auth-form-lead" role="status">${at('auth.reset.checking')}</p>
+            <div id="reset-fields" hidden>
+              <p id="reset-vault" class="auth-notice" hidden>${at('auth.reset.vault')}</p>
+              <div class="form-group">
+                <label for="reset-password" class="form-label">${at('auth.reset.newPassword')} <span class="auth-hint">${at('auth.page.passwordHint')}</span></label>
+                <div class="auth-pass">
+                  <input type="password" id="reset-password" class="form-control" autocomplete="new-password" minlength="8" required>
+                  <button type="button" class="auth-pass-toggle" data-for="reset-password" aria-label="${at('auth.page.showPassword')}" aria-pressed="false">${at('auth.page.show')}</button>
+                </div>
+              </div>
+            </div>
+            <div id="reset-error" class="auth-error" role="alert"></div>
+            <button type="submit" class="btn btn-primary w-100" id="reset-submit" hidden>${at('auth.reset.save')}</button>
+            <button type="button" class="btn btn-primary w-100" id="reset-again" hidden>${at('auth.reset.again')}</button>
+            <button type="button" class="auth-link" data-back>${at('auth.reset.back')}</button>
           </form>
 
           <form id="register-form" class="auth-form hidden" novalidate>
@@ -1094,6 +1140,15 @@ function renderLoginPage() {
   loginForm.addEventListener('submit', withBusyForm(handleLogin));
   registerForm.addEventListener('submit', withBusyForm(handleRegister));
 
+  document.getElementById('forgot-form').addEventListener('submit', withBusyForm(handleForgotPassword));
+  document.getElementById('forgot-link').addEventListener('click', () => {
+    const typed = document.getElementById('login-username').value.trim();
+    if (typed.includes('@')) document.getElementById('forgot-email').value = typed;
+    showAuthForm('forgot-form');
+  });
+  document.getElementById('reset-again').addEventListener('click', () => showAuthForm('forgot-form'));
+  document.querySelectorAll('.auth-link[data-back]').forEach((b) => b.addEventListener('click', () => showAuthForm('login-form')));
+
   // Source travels with the Google sign-up through the OAuth round trip.
   const googleBtn = document.querySelector('.btn-google');
   if (googleBtn && window.FMTrack) {
@@ -1108,6 +1163,118 @@ function renderLoginPage() {
   }
 
   revealGoogleSignIn();
+}
+
+// Forgot password: two extra forms in the same card. They hide the tabs and the Google button.
+function showAuthForm(id) {
+  const sideForm = id === 'forgot-form' || id === 'reset-form';
+  document.querySelectorAll('.auth-form').forEach((f) => f.classList.toggle('hidden', f.id !== id));
+  document.querySelector('.auth-card').classList.toggle('is-reset', sideForm);
+  if (id === 'login-form') {
+    if (window.location.pathname === '/reset-password') history.replaceState(null, '', '/');
+    document.querySelector('.auth-tab[data-tab="login"]').click();
+    document.getElementById('login-username').focus();
+    return;
+  }
+  if (id === 'forgot-form') {
+    document.getElementById('forgot-fields').hidden = false;
+    document.getElementById('forgot-done').textContent = '';
+    document.getElementById('forgot-error').textContent = '';
+    document.getElementById('forgot-email').focus();
+  } else document.querySelector(`#${id} .auth-form-title`).focus();
+}
+
+// The key from the letter: /reset-password#reset=<key>&lang=uk. Taken out of the address bar at once,
+// so it does not stay in the history or in anything that records page addresses.
+function takeResetLink() {
+  if (window.location.pathname !== '/reset-password') return { page: false, key: null };
+  const h = new URLSearchParams(window.location.hash.slice(1));
+  const key = /^[0-9a-f]{64}$/.test(h.get('reset') || '') ? h.get('reset') : null;
+  history.replaceState(null, '', '/reset-password');
+  let stored = null;
+  try { stored = localStorage.getItem('finman_lang'); } catch (_) { /* storage blocked */ }
+  if (!stored && window.i18n && ['uk', 'ru'].includes(h.get('lang'))) window.i18n.setLanguage(h.get('lang'));
+  return { page: true, key };
+}
+
+async function postAuth(path, body) {
+  const response = await fetch(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  let data = null;
+  try { data = await response.json(); } catch (_) { data = null; }
+  return { ok: response.ok && !!data, status: response.status, data };
+}
+
+async function handleForgotPassword() {
+  const email = document.getElementById('forgot-email').value.trim();
+  const errorElement = document.getElementById('forgot-error');
+  errorElement.textContent = '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    errorElement.textContent = t('auth.err.email');
+    document.getElementById('forgot-email').focus();
+    return;
+  }
+  try {
+    const r = await postAuth('/api/auth/forgot-password', { email, lang: window.i18n ? window.i18n.getLanguage() : 'en' });
+    if (!r.ok) { errorElement.textContent = authErrorText(r.data, r.status, 'reset'); return; }
+    document.getElementById('forgot-fields').hidden = true;
+    document.getElementById('forgot-done').textContent = t('auth.reset.sent', { email });
+  } catch (error) {
+    errorElement.textContent = t('auth.reset.network');
+  }
+}
+
+async function openResetForm(key) {
+  showAuthForm('reset-form');
+  const $ = (id) => document.getElementById(id);
+  const fail = (text, retry) => {
+    $('reset-status').textContent = '';
+    $('reset-error').textContent = text;
+    $('reset-again').hidden = !retry;
+  };
+  let info;
+  try {
+    const r = await postAuth('/api/auth/reset-password/check', { token: key });
+    if (!r.ok) return fail(authErrorText(r.data, r.status, 'reset'), r.data && r.data.code === 'RESET_LINK_INVALID');
+    info = r.data;
+  } catch (error) {
+    return fail(t('auth.reset.network'), false);
+  }
+  $('reset-status').textContent = '';
+  $('reset-vault').hidden = !info.hasVault;
+  $('reset-fields').hidden = false;
+  $('reset-submit').hidden = false;
+  $('reset-password').focus();
+
+  $('reset-form').addEventListener('submit', withBusyForm(async () => {
+    const password = $('reset-password').value;
+    const err = $('reset-error');
+    err.textContent = '';
+    if (password.length < 8 || (window.FMCrypto && window.FMCrypto.commonPassword(password))) {
+      err.textContent = t(password.length < 8 ? 'auth.err.password' : 'auth.err.common');
+      $('reset-password').focus();
+      return;
+    }
+    try {
+      const r = await postAuth('/api/auth/reset-password', {
+        token: key, ...(window.FMVault ? await window.FMVault.prepareReset(info, password) : { password })
+      });
+      if (!r.ok) {
+        err.textContent = authErrorText(r.data, r.status, 'reset');
+        if (r.data && r.data.code === 'RESET_LINK_INVALID') {
+          $('reset-fields').hidden = true; $('reset-submit').hidden = true; $('reset-again').hidden = false;
+        }
+        return;
+      }
+      localStorage.removeItem('token'); // every earlier sign-in has just ended, this browser's too
+      showAuthForm('login-form');
+      document.getElementById('login-notice').textContent = t('auth.reset.done');
+    } catch (error) {
+      console.error('Password reset error:', error);
+      err.textContent = t('auth.reset.network');
+    }
+  }));
 }
 
 // Shown when the token exists but the server could not be reached (network
@@ -1152,6 +1319,8 @@ const AUTH_ERROR_KEYS = {
   AUTH_INVALID: 'auth.err.invalid',
   AUTH_RATE_LIMIT: 'auth.err.tooMany',
   SIGNUP_RATE_LIMIT: 'auth.err.tooManySignups',
+  RESET_RATE_LIMIT: 'auth.reset.tooMany',
+  RESET_LINK_INVALID: 'auth.reset.invalid',
   RATE_LIMIT: 'auth.err.busy',
   SIGNUP_FIELDS: 'auth.err.fields',
   SIGNUP_EMAIL: 'auth.err.email',
@@ -1163,6 +1332,7 @@ const AUTH_ERROR_KEYS = {
 function authErrorText(data, status, form) {
   const key = AUTH_ERROR_KEYS[data && data.code];
   if (key) return t(key);
+  if (form === 'reset') return t(status === 429 ? 'auth.reset.tooMany' : 'auth.reset.failed', { status });
   if (status === 401) return t('auth.err.invalid');
   if (status === 429) return t(form === 'register' ? 'auth.err.tooManySignups' : 'auth.err.tooMany');
   return t(form === 'register' ? 'auth.err.registerFailed' : 'auth.err.loginFailed', { status });
@@ -2292,8 +2462,8 @@ function clearApiCaches() {
   } catch (e) { /* ignore */ }
 }
 
-function logout() {
-  if (window.FMVault) { try { window.FMVault.onLogout(); } catch (e) { /* ignore */ } }
+function logout({ sessionEnded = false } = {}) {
+  if (window.FMVault) { try { window.FMVault.onLogout({ keepKey: sessionEnded }); } catch (e) { /* ignore */ } }
   localStorage.removeItem('token');
   if (window.FMTrack) window.FMTrack.reset();
 

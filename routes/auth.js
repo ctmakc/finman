@@ -11,6 +11,7 @@ const appHandoff = require('../services/appHandoff');
 const appleAuth = require('../services/appleAuth');
 const { deleteUserData } = require('../services/accountDeletion');
 const vault = require('../services/vault');
+const passwordReset = require('../services/passwordReset');
 
 const router = express.Router();
 
@@ -362,6 +363,42 @@ router.post('/login', (req, res, next) => {
   })(req, res, next);
 });
 
+// --- Forgot password (services/passwordReset.js) ----------------------------
+// The same answer for every address, sent before the account is even looked up.
+router.post('/forgot-password', (req, res) => {
+  const b = req.body || {};
+  const email = typeof b.email === 'string' ? b.email.trim() : '';
+  if (email.length > 320 || !config.isValidEmail(email)) {
+    return res.status(400).json({ error: true, code: 'SIGNUP_EMAIL', message: 'Invalid email format' });
+  }
+  res.json({ success: true, message: 'If this address has a Finman account, a letter with a link is on its way.' });
+  passwordReset.requestResetLater({ email, lang: b.lang });
+});
+
+const resetError = (res, error) => {
+  if (error && error.isOperational) return res.status(error.status || 400).json({ error: true, code: error.code, message: error.message });
+  console.error('Password reset error:', error && error.message);
+  return res.status(500).json({ error: true, code: 'RESET_FAILED', message: 'Could not change the password' });
+};
+
+// Is the link still good, and how does this account derive its password?
+router.post('/reset-password/check', async (req, res) => {
+  try {
+    const info = await passwordReset.checkToken(req.body && req.body.token);
+    if (!info) return res.status(400).json({ error: true, code: 'RESET_LINK_INVALID', message: 'This link has expired or has already been used. Ask for a new one.' });
+    return res.json(info);
+  } catch (error) { return resetError(res, error); }
+});
+
+router.post('/reset-password', async (req, res) => {
+  try {
+    const b = req.body || {};
+    const user = await passwordReset.resetPassword({ token: b.token, password: b.password, kdfSalt: b.kdf_salt, kdfParams: b.kdf_params });
+    tracker.track('password_reset', { userId: user.id, req, test: tracker.isTestEmail(user.email) });
+    return res.json({ success: true });
+  } catch (error) { return resetError(res, error); }
+});
+
 // Получение данных текущего пользователя
 router.get('/me', passport.authenticate('jwt', { session: false }), async (req, res) => {
   try {
@@ -555,6 +592,7 @@ router.put('/me', passport.authenticate('jwt', { session: false }), async (req, 
     if (success) {
       if (emailChanging) {
         // A new address has to be confirmed again.
+        await passwordReset.voidLinks(req.user.id); // a link sent to the old address
         const { run } = require('../db/database');
         await run('UPDATE users SET email_verified_at = NULL, email_verify_hash = NULL, email_verify_sent_at = NULL WHERE id = ?', [req.user.id]);
         emailVerify.sendVerificationLater(req.user.id, req);
