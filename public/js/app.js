@@ -2171,7 +2171,7 @@ function renderSettingsPage() {
 
       <div class="card" id="privacy-card">
         <h2 class="card-title">${escapeHtmlShell(trShell('privacy.title', 'Privacy'))}</h2>
-        <p>${escapeHtmlShell(trShell('privacy.text', 'What Finman stores, who can see it and how long it is kept.'))}</p>
+        <p class="fm-feedback-text">${escapeHtmlShell(trShell('privacy.text', 'What Finman stores, who can see it and how long it is kept.'))}</p>
         <div class="fm-link-grid">
           <a class="btn btn-outline" href="https://finman.money/privacy/" target="_blank" rel="noopener"><i class="fas fa-shield-alt" aria-hidden="true"></i> ${escapeHtmlShell(trShell('privacy.policy', 'Privacy Policy'))}</a>
           <a class="btn btn-outline" href="https://finman.money/delete-account/" target="_blank" rel="noopener"><i class="fas fa-trash-alt" aria-hidden="true"></i> ${escapeHtmlShell(trShell('privacy.deletion', 'What deletion removes'))}</a>
