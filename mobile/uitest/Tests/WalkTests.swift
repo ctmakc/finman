@@ -44,6 +44,15 @@ final class WalkTests: XCTestCase {
         field.typeText(text)
     }
 
+    /// Screenshots may leave a secure keyboard out; its frame tells whether an empty strip is the keyboard.
+    func noteKeyboard(_ place: String) {
+        let k = app.keyboards.firstMatch
+        let line = "\(place): keyboard exists=\(k.exists) frame=\(k.exists ? "\(k.frame)" : "-") web=\(app.webViews.firstMatch.frame) window=\(app.windows.firstMatch.frame)\n"
+        let path = "\(dir)/keyboard.txt"
+        let old = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+        try? (old + line).write(toFile: path, atomically: true, encoding: .utf8)
+    }
+
     func testWalk() {
         app.launch()
         let web = app.webViews.firstMatch
@@ -88,8 +97,11 @@ final class WalkTests: XCTestCase {
         open.tap()
         sleep(1)
         type(web.textFields.matching(NSPredicate(format: "label CONTAINS 'DELETE'")).firstMatch, "DELETE")
+        shot("07a-delete-word")
+        noteKeyboard("word field")
         type(web.secureTextFields.matching(NSPredicate(format: "label CONTAINS[c] 'password'")).allElementsBoundByIndex.last!, password)
         shot("07-delete")
+        noteKeyboard("password field")
         let confirm = web.buttons["Delete account for good"].firstMatch
         if !confirm.isHittable { web.swipeUp() }
         confirm.tap()
