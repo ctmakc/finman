@@ -21,6 +21,7 @@
 
 const { query, get, run } = require('../db/database');
 const { AppError } = require('../middleware/error');
+const { guardFormula } = require('../lib/csvSafe');
 
 const BACKUP_VERSION = 1;
 const BACKUP_APP = 'finman';
@@ -384,7 +385,7 @@ async function importAll(userId, json) {
 // "everything" dump (not meant for re-import — JSON is the round-trip format).
 function csvEscape(value) {
   if (value === null || value === undefined) return '';
-  let s = String(value);
+  let s = typeof value === 'number' ? String(value) : guardFormula(value);
   if (/[",\n\r]/.test(s)) {
     s = '"' + s.replace(/"/g, '""') + '"';
   }

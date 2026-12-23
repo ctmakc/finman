@@ -358,6 +358,8 @@ router.put('/:id', authenticate, async (req, res, next) => {
     if (error && error.name === 'AppError') {
       return next(error);
     }
+    // The model throws a plain Error for a foreign or missing id.
+    if (error && error.message === 'Transaction not found') return res.status(404).json({ error: true, message: 'Transaction not found or not updated' });
     console.error('Error updating transaction:', error);
     res.status(500).json({ 
       error: true, 
@@ -387,6 +389,7 @@ router.delete('/:id', authenticate, async (req, res) => {
       });
     }
   } catch (error) {
+    if (error && error.message === 'Transaction not found') return res.status(404).json({ error: true, message: 'Transaction not found or not deleted' });
     console.error('Error deleting transaction:', error);
     res.status(500).json({ 
       error: true, 

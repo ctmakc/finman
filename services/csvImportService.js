@@ -18,6 +18,7 @@
 const fs = require('fs');
 const crypto = require('crypto');
 const money = require('../lib/money');
+const { unguardFormula } = require('../lib/csvSafe');
 const { categorizeByMcc, categorizeByDescription } = require('./importCategorizer');
 
 // --------------------------------------------------------------------------
@@ -256,6 +257,9 @@ function parseAmount(input, opts) {
     negative = true;
     s = s.replace(/(DR|D)$/i, '');
   }
+  // Letters between digits ("1e5", "12a34", "4O.00") are not an amount: dropping them would
+  // quietly import "1e5" as 15. A currency code stands before or after the number.
+  if (/\d[.,]?[A-Za-z]+[.,]?\d/.test(s) || /^[+-]?0x/i.test(s)) return null;
   // Strip currency symbols/codes and anything that is not digit, sign, comma, dot.
   s = s.replace(/[^\d,.\-+]/g, '');
   if (!s || !/\d/.test(s)) return null;
@@ -807,7 +811,7 @@ function cleanDescription(parts) {
   const seen = new Set();
   const out = [];
   for (const p of parts) {
-    const t = String(p || '').replace(/\s+/g, ' ').trim();
+    const t = unguardFormula(p).replace(/\s+/g, ' ').trim();
     if (!t || seen.has(t.toLowerCase())) continue;
     seen.add(t.toLowerCase());
     out.push(t);
@@ -887,7 +891,7 @@ function normalizeRow(cells, idx, options, rowIndex) {
   const description = cleanDescription(descParts) || 'Transaction';
 
   let category = null;
-  if (idx.category != null && cell(idx.category)) category = cell(idx.category);
+  if (idx.category != null && cell(idx.category)) category = unguardFormula(cell(idx.category));
   else if (idx.mcc != null && cell(idx.mcc)) category = categorizeByMcc(cell(idx.mcc));
   else category = categorizeByDescription(description);
 

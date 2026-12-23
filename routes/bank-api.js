@@ -24,6 +24,7 @@ const path = require('path');
 const BankConnection = require('../models/bankConnection');
 const Account = require('../models/account');
 const CustomBank = require('../models/customBank');
+const { publicHttpsUrl } = require('../lib/netGuard');
 const Transaction = require('../models/transaction');
 const bankApiConfig = require('../config/bank-api-config');
 const bankApiService = require('../services/bankApiService');
@@ -483,6 +484,8 @@ router.post('/import/commit', authenticate, async (req, res) => {
 
 // ==================== CUSTOM BANKS (user-defined API endpoints) ====================
 
+const BAD_BANK_URL = 'The bank address must start with https:// and point to a public server';
+
 router.get('/custom-banks', authenticate, async (req, res) => {
   try {
     res.json(await CustomBank.findByUserId(req.user.id));
@@ -497,12 +500,9 @@ router.post('/custom-banks', authenticate, async (req, res) => {
     const { name, country, apiUrl, authType, scopes, endpoints, tokenInstructions } = req.body || {};
     if (!name || !name.trim()) return fail(res, 400, 'Bank name is required');
     if (!country || !country.trim()) return fail(res, 400, 'Country is required');
-    if (!apiUrl || !apiUrl.trim()) return fail(res, 400, 'API URL is required');
-    try {
-      new URL(apiUrl); // eslint-disable-line no-new
-    } catch {
-      return fail(res, 400, 'Invalid API URL');
-    }
+    if (!apiUrl || !String(apiUrl).trim()) return fail(res, 400, 'API URL is required');
+    const safeUrl = publicHttpsUrl(apiUrl);
+    if (!safeUrl) return fail(res, 400, BAD_BANK_URL, 'BAD_API_URL');
     const validAuthTypes = ['api_key', 'bearer'];
     if (authType && !validAuthTypes.includes(authType)) return fail(res, 400, 'Invalid auth type');
 
@@ -510,7 +510,7 @@ router.post('/custom-banks', authenticate, async (req, res) => {
       userId: req.user.id,
       name: name.trim(),
       country: country.trim().toUpperCase(),
-      apiUrl: apiUrl.trim(),
+      apiUrl: safeUrl,
       authType: authType || 'api_key',
       scopes: scopes || ['accounts', 'transactions'],
       endpoints: endpoints || {},
@@ -530,17 +530,12 @@ router.put('/custom-banks/:id', authenticate, async (req, res) => {
     const { name, country, apiUrl, authType, scopes, endpoints, tokenInstructions } = req.body || {};
     const existingBank = await CustomBank.findById(id, req.user.id);
     if (!existingBank) return fail(res, 404, 'Custom bank not found');
-    if (apiUrl) {
-      try {
-        new URL(apiUrl); // eslint-disable-line no-new
-      } catch {
-        return fail(res, 400, 'Invalid API URL');
-      }
-    }
+    const safeUrl = apiUrl ? publicHttpsUrl(apiUrl) : undefined;
+    if (safeUrl === null) return fail(res, 400, BAD_BANK_URL, 'BAD_API_URL');
     const updated = await CustomBank.update(id, req.user.id, {
       name: name?.trim(),
       country: country?.trim().toUpperCase(),
-      apiUrl: apiUrl?.trim(),
+      apiUrl: safeUrl,
       authType,
       scopes,
       endpoints,

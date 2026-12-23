@@ -122,7 +122,7 @@ const ForecastModule = {
       <div class="forecast-details">
         <div class="detail-item">
           <span class="label">${t('forecast.change')}</span>
-          <span class="value ${isPositive ? 'positive' : 'negative'}">${isPositive ? '+' : ''}${this.fmt(s.change)} (${s.changePercent}%)</span>
+          <span class="value ${isPositive ? 'positive' : 'negative'}">${isPositive ? '+' : ''}${this.fmt(s.change)}${s.changePercent == null ? '' : ` (${s.changePercent}%)`}</span>
         </div>
         <div class="detail-item warning">
           <span class="label">${t('forecast.lowest')}</span>

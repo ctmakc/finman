@@ -595,7 +595,8 @@ var require_money = __commonJS({
       const num = Number(n);
       if (!Number.isFinite(num)) return 0;
       const sign = num < 0 || Object.is(num, -0) ? -1 : 1;
-      return sign * Math.round((Math.abs(num) + Number.EPSILON) * 100) / 100;
+      const abs = Math.round(Number((Math.abs(num) * 100).toPrecision(15))) / 100;
+      return abs === 0 ? 0 : sign * abs;
     }
     function add(...nums) {
       return round(nums.reduce((acc, n) => acc + Number(n || 0), 0));
@@ -5022,6 +5023,28 @@ var require_multer = __commonJS({
   }
 });
 
+// lib/csvSafe.js
+var require_csvSafe = __commonJS({
+  "lib/csvSafe.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var FORMULA_START = /^[=+\-@\t\r]/;
+    var GUARDED = /^'(?=[=+\-@\t\r])/;
+    var PLAIN_NUMBER = /^[+-]?\d+(?:[.,]\d+)?$/;
+    function guardFormula(value) {
+      const s = value == null ? "" : String(value);
+      return FORMULA_START.test(s) && !PLAIN_NUMBER.test(s) ? `'${s}` : s;
+    }
+    function unguardFormula(value) {
+      return String(value == null ? "" : value).replace(GUARDED, "");
+    }
+    function csvText(value) {
+      return `"${guardFormula(value).replace(/"/g, '""')}"`;
+    }
+    module2.exports = { guardFormula, unguardFormula, csvText };
+  }
+});
+
 // services/importCategorizer.js
 var require_importCategorizer = __commonJS({
   "services/importCategorizer.js"(exports2, module2) {
@@ -5205,6 +5228,7 @@ var require_csvImportService = __commonJS({
     var fs = require_fs();
     var crypto = require_crypto();
     var money = require_money();
+    var { unguardFormula } = require_csvSafe();
     var { categorizeByMcc, categorizeByDescription } = require_importCategorizer();
     var DELIMITERS = [",", ";", "	", "|"];
     function stripBom(text) {
@@ -5407,6 +5431,7 @@ var require_csvImportService = __commonJS({
         negative = true;
         s = s.replace(/(DR|D)$/i, "");
       }
+      if (/\d[.,]?[A-Za-z]+[.,]?\d/.test(s) || /^[+-]?0x/i.test(s)) return null;
       s = s.replace(/[^\d,.\-+]/g, "");
       if (!s || !/\d/.test(s)) return null;
       if (s.startsWith("-")) {
@@ -5866,7 +5891,7 @@ var require_csvImportService = __commonJS({
       const seen = /* @__PURE__ */ new Set();
       const out = [];
       for (const p of parts) {
-        const t = String(p || "").replace(/\s+/g, " ").trim();
+        const t = unguardFormula(p).replace(/\s+/g, " ").trim();
         if (!t || seen.has(t.toLowerCase())) continue;
         seen.add(t.toLowerCase());
         out.push(t);
@@ -5936,7 +5961,7 @@ var require_csvImportService = __commonJS({
       const descParts = (idx.description || []).map((i) => cells[i]);
       const description = cleanDescription(descParts) || "Transaction";
       let category = null;
-      if (idx.category != null && cell(idx.category)) category = cell(idx.category);
+      if (idx.category != null && cell(idx.category)) category = unguardFormula(cell(idx.category));
       else if (idx.mcc != null && cell(idx.mcc)) category = categorizeByMcc(cell(idx.mcc));
       else category = categorizeByDescription(description);
       const currency = idx.fixedCurrency || (idx.currency != null ? cell(idx.currency).toUpperCase() || null : null);
@@ -6477,6 +6502,7 @@ var require_transactions = __commonJS({
         if (error && error.name === "AppError") {
           return next(error);
         }
+        if (error && error.message === "Transaction not found") return res.status(404).json({ error: true, message: "Transaction not found or not updated" });
         console.error("Error updating transaction:", error);
         res.status(500).json({
           error: true,
@@ -6502,6 +6528,7 @@ var require_transactions = __commonJS({
           });
         }
       } catch (error) {
+        if (error && error.message === "Transaction not found") return res.status(404).json({ error: true, message: "Transaction not found or not deleted" });
         console.error("Error deleting transaction:", error);
         res.status(500).json({
           error: true,
@@ -6940,6 +6967,70 @@ var require_customBank = __commonJS({
       }
     };
     module2.exports = CustomBank;
+  }
+});
+
+// finman-virtual:net
+var require_net2 = __commonJS({
+  "finman-virtual:net"(exports2, module2) {
+    init_globals();
+    module2.exports = require_node_net().net;
+  }
+});
+
+// lib/netGuard.js
+var require_netGuard = __commonJS({
+  "lib/netGuard.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var net = require_net2();
+    function privateIp(ip) {
+      if (net.isIPv4(ip)) {
+        const [a, b] = ip.split(".").map(Number);
+        return a === 0 || a === 10 || a === 127 || a === 100 && b >= 64 && b <= 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 198 && (b === 18 || b === 19) || a >= 224;
+      }
+      const g = v6Groups(ip);
+      if (!g) return true;
+      const v4 = (hi, lo) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+      if (g.slice(0, 5).every((x) => x === 0) && (g[5] === 0 || g[5] === 65535)) return privateIp(v4(g[6], g[7]));
+      if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 65535 && g[5] === 0) return privateIp(v4(g[6], g[7]));
+      if (g[0] === 100 && g[1] === 65435 && g.slice(2, 6).every((x) => x === 0)) return privateIp(v4(g[6], g[7]));
+      if (g[0] === 8194) return privateIp(v4(g[1], g[2]));
+      return (g[0] & 65024) === 64512 || (g[0] & 65472) === 65152 || (g[0] & 65472) === 65216 || (g[0] & 65280) === 65280;
+    }
+    function v6Groups(ip) {
+      let s = String(ip).toLowerCase().split("%")[0];
+      const dotted = s.match(/^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/);
+      if (dotted) {
+        if (!net.isIPv4(dotted[2])) return null;
+        const [a, b, c, d] = dotted[2].split(".").map(Number);
+        s = `${dotted[1]}${(a << 8 | b).toString(16)}:${(c << 8 | d).toString(16)}`;
+      }
+      const halves = s.split("::");
+      if (halves.length > 2) return null;
+      const head = halves[0] ? halves[0].split(":") : [];
+      const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+      const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
+      if (fill < 0) return null;
+      const parts = [...head, ...Array(fill).fill("0"), ...tail];
+      if (parts.length !== 8 || !parts.every((x) => /^[0-9a-f]{1,4}$/.test(x))) return null;
+      return parts.map((x) => parseInt(x, 16));
+    }
+    function privateHost(hostname) {
+      const host = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+      return !host || host === "localhost" || /\.(localhost|internal|local)$/.test(host) || net.isIP(host) !== 0 && privateIp(host);
+    }
+    function publicHttpsUrl(raw) {
+      let u;
+      try {
+        u = new URL(String(raw || "").trim());
+      } catch (_) {
+        return null;
+      }
+      if (u.protocol !== "https:" || u.username || u.password || privateHost(u.hostname)) return null;
+      return u.toString().replace(/\/+$/, "");
+    }
+    module2.exports = { privateIp, privateHost, publicHttpsUrl };
   }
 });
 
@@ -7831,6 +7922,7 @@ var require_bank_api = __commonJS({
     var BankConnection = require_bankConnection();
     var Account = require_account();
     var CustomBank = require_customBank();
+    var { publicHttpsUrl } = require_netGuard();
     var Transaction = require_transaction();
     var bankApiConfig = require_bank_api_config();
     var bankApiService = require_bankApiService();
@@ -8224,6 +8316,7 @@ var require_bank_api = __commonJS({
         fail(res, 500, "Import failed; nothing was written");
       }
     });
+    var BAD_BANK_URL = "The bank address must start with https:// and point to a public server";
     router.get("/custom-banks", authenticate, async (req, res) => {
       try {
         res.json(await CustomBank.findByUserId(req.user.id));
@@ -8237,19 +8330,16 @@ var require_bank_api = __commonJS({
         const { name, country, apiUrl, authType, scopes, endpoints, tokenInstructions } = req.body || {};
         if (!name || !name.trim()) return fail(res, 400, "Bank name is required");
         if (!country || !country.trim()) return fail(res, 400, "Country is required");
-        if (!apiUrl || !apiUrl.trim()) return fail(res, 400, "API URL is required");
-        try {
-          new URL(apiUrl);
-        } catch {
-          return fail(res, 400, "Invalid API URL");
-        }
+        if (!apiUrl || !String(apiUrl).trim()) return fail(res, 400, "API URL is required");
+        const safeUrl = publicHttpsUrl(apiUrl);
+        if (!safeUrl) return fail(res, 400, BAD_BANK_URL, "BAD_API_URL");
         const validAuthTypes = ["api_key", "bearer"];
         if (authType && !validAuthTypes.includes(authType)) return fail(res, 400, "Invalid auth type");
         const customBank = await CustomBank.create({
           userId: req.user.id,
           name: name.trim(),
           country: country.trim().toUpperCase(),
-          apiUrl: apiUrl.trim(),
+          apiUrl: safeUrl,
           authType: authType || "api_key",
           scopes: scopes || ["accounts", "transactions"],
           endpoints: endpoints || {},
@@ -8268,17 +8358,12 @@ var require_bank_api = __commonJS({
         const { name, country, apiUrl, authType, scopes, endpoints, tokenInstructions } = req.body || {};
         const existingBank = await CustomBank.findById(id, req.user.id);
         if (!existingBank) return fail(res, 404, "Custom bank not found");
-        if (apiUrl) {
-          try {
-            new URL(apiUrl);
-          } catch {
-            return fail(res, 400, "Invalid API URL");
-          }
-        }
+        const safeUrl = apiUrl ? publicHttpsUrl(apiUrl) : void 0;
+        if (safeUrl === null) return fail(res, 400, BAD_BANK_URL, "BAD_API_URL");
         const updated = await CustomBank.update(id, req.user.id, {
           name: name?.trim(),
           country: country?.trim().toUpperCase(),
-          apiUrl: apiUrl?.trim(),
+          apiUrl: safeUrl,
           authType,
           scopes,
           endpoints,
@@ -8809,6 +8894,30 @@ var require_budgets = __commonJS({
     var dates = require_dates();
     var router = express.Router();
     var { defaultCurrency: DEFAULT_CURRENCY } = require_config();
+    var VALID_PERIODS = ["daily", "weekly", "monthly", "yearly", "custom"];
+    var CURRENCY_CODE = /^[A-Za-z]{3,5}$/;
+    function toMoneyNumber(value) {
+      if (typeof value === "number") return value;
+      if (typeof value === "string" && value.trim() !== "") return Number(value);
+      return NaN;
+    }
+    function validateBudgetBody(body, partial) {
+      const { amount, carryover, period, currency } = body;
+      if (!partial || amount !== void 0) {
+        const n = toMoneyNumber(amount);
+        if (!Number.isFinite(n) || n <= 0) return "Budget amount must be positive";
+      }
+      if (carryover !== void 0 && carryover !== null && carryover !== "" && !Number.isFinite(toMoneyNumber(carryover))) {
+        return "Carryover must be a number";
+      }
+      if (period !== void 0 && period !== null && !VALID_PERIODS.includes(period)) {
+        return "Invalid period";
+      }
+      if (currency !== void 0 && currency !== null && currency !== "" && !CURRENCY_CODE.test(String(currency))) {
+        return "Currency must be a 3-5 letter code, e.g. CAD";
+      }
+      return null;
+    }
     var authenticate = passport.authenticate("jwt", { session: false });
     router.get("/", authenticate, async (req, res) => {
       try {
@@ -8884,26 +8993,23 @@ var require_budgets = __commonJS({
         if (!name || !name.trim()) {
           return res.status(400).json({ error: true, message: "Budget name is required" });
         }
-        if (!amount || amount <= 0) {
-          return res.status(400).json({ error: true, message: "Budget amount must be positive" });
-        }
-        const validPeriods = ["daily", "weekly", "monthly", "yearly", "custom"];
-        if (period && !validPeriods.includes(period)) {
-          return res.status(400).json({ error: true, message: "Invalid period" });
+        const invalid = validateBudgetBody(req.body, false);
+        if (invalid) {
+          return res.status(400).json({ error: true, message: invalid });
         }
         const budgetStartDate = startDate || dates.todayISO(dates.userTz(req.user));
         const budget = await Budget.create({
           userId: req.user.id,
           name: name.trim(),
           category: category?.trim() || null,
-          amount: parseFloat(amount),
+          amount: toMoneyNumber(amount),
           period: period || "monthly",
           startDate: budgetStartDate,
           endDate: endDate || null,
-          currency: currency || DEFAULT_CURRENCY,
+          currency: currency ? String(currency).toUpperCase() : DEFAULT_CURRENCY,
           notifyAtPercent: notifyAtPercent || 80,
           rollover: rollover ? true : false,
-          carryover: carryover !== void 0 ? parseFloat(carryover) : 0
+          carryover: carryover !== void 0 && carryover !== null && carryover !== "" ? toMoneyNumber(carryover) : 0
         });
         const carryoverVal = budget.carryover || 0;
         res.status(201).json({
@@ -8931,21 +9037,23 @@ var require_budgets = __commonJS({
         if (!existingBudget) {
           return res.status(404).json({ error: true, message: "Budget not found" });
         }
-        if (amount !== void 0 && amount <= 0) {
-          return res.status(400).json({ error: true, message: "Budget amount must be positive" });
+        const invalid = validateBudgetBody(req.body, true);
+        if (invalid) {
+          return res.status(400).json({ error: true, message: invalid });
         }
         const updated = await Budget.update(id, req.user.id, {
           name: name?.trim(),
           category: category?.trim(),
-          amount: amount ? parseFloat(amount) : void 0,
+          amount: amount !== void 0 ? toMoneyNumber(amount) : void 0,
           period,
           startDate,
           endDate,
-          currency,
+          currency: currency ? String(currency).toUpperCase() : currency,
           notifyAtPercent,
           isActive,
           rollover: rollover !== void 0 ? rollover ? true : false : void 0,
-          carryover: carryover !== void 0 ? parseFloat(carryover) : void 0
+          // null/'' resets the carryover to 0 (as before); a number sets it.
+          carryover: carryover === void 0 ? void 0 : carryover === null || carryover === "" ? 0 : toMoneyNumber(carryover)
         });
         if (updated) {
           const budget = await Budget.findById(id, req.user.id);
@@ -9002,8 +9110,7 @@ var require_budgets = __commonJS({
     router.post("/roll-forward", authenticate, async (req, res) => {
       try {
         const fromPeriod = req.body.period || "monthly";
-        const validPeriods = ["daily", "weekly", "monthly", "yearly", "custom"];
-        if (!validPeriods.includes(fromPeriod)) {
+        if (!VALID_PERIODS.includes(fromPeriod)) {
           return res.status(400).json({ error: true, message: "Invalid period" });
         }
         const today = dates.todayISO(dates.userTz(req.user));
@@ -13828,6 +13935,7 @@ var require_backupService = __commonJS({
     init_globals();
     var { query, get, run } = require_database();
     var { AppError } = require_error();
+    var { guardFormula } = require_csvSafe();
     var BACKUP_VERSION = 1;
     var BACKUP_APP = "finman";
     var TABLES = [
@@ -14110,7 +14218,7 @@ var require_backupService = __commonJS({
     }
     function csvEscape(value) {
       if (value === null || value === void 0) return "";
-      let s = String(value);
+      let s = typeof value === "number" ? String(value) : guardFormula(value);
       if (/[",\n\r]/.test(s)) {
         s = '"' + s.replace(/"/g, '""') + '"';
       }
@@ -14358,6 +14466,8 @@ var require_export = __commonJS({
     var backupService = require_backupService();
     var ledgerExport = require_ledgerExport();
     var { AppError } = require_error();
+    var { parseCsv } = require_csvImportService();
+    var { csvText, unguardFormula } = require_csvSafe();
     var authenticate = passport.authenticate("jwt", { session: false });
     router.use(authenticate);
     router.get("/backup", async (req, res, next) => {
@@ -14427,17 +14537,17 @@ var require_export = __commonJS({
         sql += " ORDER BY t.date DESC";
         const transactions = await query(sql, params);
         const tagMap = await require_tag().namesFor(transactions.map((t) => t.id));
-        const q = (v) => v ? '"' + String(v).replace(/"/g, '""') + '"' : "";
+        const q = (v) => v ? csvText(v) : "";
         const headers = ["Date", "Description", "Category", "Amount", "Type", "Account", "Currency", "Note", "Subcategory", "Supplier", "Tags"];
         const rows = transactions.map((t) => [
           t.date,
-          '"' + (t.description || "").replace(/"/g, '""') + '"',
-          t.category || "",
+          csvText(t.description),
+          csvText(t.category),
           t.amount,
           t.type === "income" ? "Income" : "Expense",
-          t.account_name || "",
+          csvText(t.account_name),
           t.currency || DEFAULT_CURRENCY,
-          t.note ? '"' + String(t.note).replace(/"/g, '""') + '"' : "",
+          q(t.note),
           q(t.subcategory),
           q(t.supplier),
           q((tagMap.get(t.id) || []).join(", "))
@@ -14455,7 +14565,7 @@ var require_export = __commonJS({
       try {
         const accounts = await query("SELECT name, account_number, bank_name, balance, currency, account_type, created_at FROM accounts WHERE user_id = ? AND is_active = 1", [req.user.id]);
         const headers = ["Name", "Number", "Bank", "Balance", "Currency", "Type", "Created"];
-        const rows = accounts.map((a) => ['"' + a.name + '"', a.account_number || "", a.bank_name || "", a.balance, a.currency || DEFAULT_CURRENCY, a.account_type || "", a.created_at]);
+        const rows = accounts.map((a) => [csvText(a.name), csvText(a.account_number), csvText(a.bank_name), a.balance, a.currency || DEFAULT_CURRENCY, a.account_type || "", a.created_at]);
         const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
         res.setHeader("Content-Type", "text/csv; charset=utf-8");
         res.setHeader("Content-Disposition", "attachment; filename=accounts_" + (/* @__PURE__ */ new Date()).toISOString().split("T")[0] + ".csv");
@@ -14489,10 +14599,9 @@ var require_export = __commonJS({
         if (!accountId) return res.status(400).json({ message: "Account is required" });
         const account = await Account.findById(accountId, req.user.id);
         if (!account) return res.status(404).json({ message: "Account not found" });
-        const lines = String(req.body || "").replace(/^\ufeff/, "").split("\n").filter((l) => l.trim()).slice(1);
+        const lines = parseCsv(String(req.body || ""), ",").slice(1);
         const rows = [];
-        for (const line of lines) {
-          const parts = line.split(",");
+        for (const parts of lines) {
           if (parts.length < 4) continue;
           const [date, description, category, amount, type] = parts;
           const num = parseFloat(amount);
@@ -14501,8 +14610,8 @@ var require_export = __commonJS({
             accountId: account.id,
             userId: req.user.id,
             date: date.trim(),
-            description: (description || "").replace(/"/g, ""),
-            category: (category || "").trim() || "Other",
+            description: unguardFormula(description),
+            category: unguardFormula(category).trim() || "Other",
             amount: num,
             // Type column: English, Russian or Ukrainian label (legacy exports).
             type: type && /income|доход|дохід/i.test(type) ? "income" : "expense"
@@ -14851,6 +14960,7 @@ var require_subscriptions = __commonJS({
         serverError(res, error);
       }
     });
+    var keep = (v, old) => v !== void 0 ? v : old;
     router.put("/:id", async (req, res) => {
       try {
         const sub = await get("SELECT * FROM subscriptions WHERE id = ? AND user_id = ?", [req.params.id, req.user.id]);
@@ -14861,7 +14971,7 @@ var require_subscriptions = __commonJS({
         }
         await run(
           `UPDATE subscriptions SET name = ?, description = ?, amount = ?, currency = ?, billing_cycle = ?, category = ?, icon = ?, color = ?, reminder_days = ?, auto_renew = ?, account_id = ?, url = ?, notes = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-          [name || sub.name, description, amount || sub.amount, currency || sub.currency, billing_cycle || sub.billing_cycle, category, icon, color, reminder_days, auto_renew !== void 0 ? auto_renew ? 1 : 0 : sub.auto_renew, account_id, url, notes, is_active !== void 0 ? is_active ? 1 : 0 : sub.is_active, req.params.id]
+          [name || sub.name, keep(description, sub.description), amount || sub.amount, currency || sub.currency, billing_cycle || sub.billing_cycle, keep(category, sub.category), keep(icon, sub.icon), keep(color, sub.color), keep(reminder_days, sub.reminder_days), auto_renew !== void 0 ? auto_renew ? 1 : 0 : sub.auto_renew, keep(account_id, sub.account_id), keep(url, sub.url), keep(notes, sub.notes), is_active !== void 0 ? is_active ? 1 : 0 : sub.is_active, req.params.id]
         );
         res.json({ message: "Subscription updated" });
       } catch (error) {
@@ -15148,14 +15258,6 @@ var require_dns = __commonJS({
   }
 });
 
-// finman-virtual:net
-var require_net2 = __commonJS({
-  "finman-virtual:net"(exports2, module2) {
-    init_globals();
-    module2.exports = require_node_net().net;
-  }
-});
-
 // finman-virtual:http
 var require_http = __commonJS({
   "finman-virtual:http"(exports2, module2) {
@@ -15171,7 +15273,7 @@ var require_providers = __commonJS({
     init_globals();
     var axios = require_axios();
     var dns = require_dns();
-    var net = require_net2();
+    var { privateIp, privateHost } = require_netGuard();
     var http = require_http();
     var https = require_https();
     var UserAiError = class extends Error {
@@ -15202,38 +15304,6 @@ var require_providers = __commonJS({
       custom: OPENAI_COMPAT.custom
     };
     var kind = (p) => p === "anthropic" ? "anthropic" : p === "google" ? "google" : "openai";
-    function privateIp(ip) {
-      if (net.isIPv4(ip)) {
-        const [a, b] = ip.split(".").map(Number);
-        return a === 0 || a === 10 || a === 127 || a === 100 && b >= 64 && b <= 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 198 && (b === 18 || b === 19) || a >= 224;
-      }
-      const g = v6Groups(ip);
-      if (!g) return true;
-      const v4 = (hi, lo) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
-      if (g.slice(0, 5).every((x) => x === 0) && (g[5] === 0 || g[5] === 65535)) return privateIp(v4(g[6], g[7]));
-      if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 65535 && g[5] === 0) return privateIp(v4(g[6], g[7]));
-      if (g[0] === 100 && g[1] === 65435 && g.slice(2, 6).every((x) => x === 0)) return privateIp(v4(g[6], g[7]));
-      if (g[0] === 8194) return privateIp(v4(g[1], g[2]));
-      return (g[0] & 65024) === 64512 || (g[0] & 65472) === 65152 || (g[0] & 65472) === 65216 || (g[0] & 65280) === 65280;
-    }
-    function v6Groups(ip) {
-      let s = String(ip).toLowerCase().split("%")[0];
-      const dotted = s.match(/^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/);
-      if (dotted) {
-        if (!net.isIPv4(dotted[2])) return null;
-        const [a, b, c, d] = dotted[2].split(".").map(Number);
-        s = `${dotted[1]}${(a << 8 | b).toString(16)}:${(c << 8 | d).toString(16)}`;
-      }
-      const halves = s.split("::");
-      if (halves.length > 2) return null;
-      const head = halves[0] ? halves[0].split(":") : [];
-      const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
-      const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
-      if (fill < 0) return null;
-      const parts = [...head, ...Array(fill).fill("0"), ...tail];
-      if (parts.length !== 8 || !parts.every((x) => /^[0-9a-f]{1,4}$/.test(x))) return null;
-      return parts.map((x) => parseInt(x, 16));
-    }
     function guardedLookup(hostname, options, cb) {
       dns.lookup(hostname, { ...options, all: true }, (err, addrs) => {
         if (err) return cb(err);
@@ -15253,8 +15323,7 @@ var require_providers = __commonJS({
       }
       if (u.protocol !== "https:") throw new UserAiError("AI_BAD_URL", "Base URL must start with https://");
       if (u.username || u.password || u.hash) throw new UserAiError("AI_BAD_URL", "Base URL must not contain a login or #fragment");
-      const host = u.hostname.replace(/^\[|\]$/g, "");
-      if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal") || host.endsWith(".local") || net.isIP(host) && privateIp(host)) {
+      if (privateHost(u.hostname)) {
         throw new UserAiError("AI_BAD_URL", "This address points to a private network");
       }
       return u.toString().replace(/\/+$/, "");
@@ -16812,6 +16881,12 @@ var require_billingService = __commonJS({
       params.push(userId);
       await run(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`, params);
     }
+    function paidTierFromMetadata(obj) {
+      const raw = obj && obj.metadata ? obj.metadata.tier : void 0;
+      if (raw === void 0 || raw === null || raw === "") return "pro";
+      const plan = PLANS.find((p) => p.tier === raw);
+      return plan && plan.tier !== "free" ? plan.tier : null;
+    }
     async function resolveUserId(obj) {
       if (obj && obj.metadata && obj.metadata.userId) {
         const n = parseInt(obj.metadata.userId, 10);
@@ -16853,7 +16928,11 @@ var require_billingService = __commonJS({
       const obj = event && event.data && event.data.object || {};
       if (type === "checkout.session.completed") {
         const userId = await resolveUserId(obj);
-        const tier = obj.metadata && obj.metadata.tier || "pro";
+        const tier = paidTierFromMetadata(obj);
+        if (tier === null) {
+          logger.warn({ type, userId }, "Stripe webhook: unknown plan tier in metadata, tier unchanged");
+          return { received: true, type, tier: null, userId, ignored: "unknown_tier" };
+        }
         if (userId != null) {
           await applyTier(userId, tier, {
             subscriptionId: obj.subscription || null,
@@ -16865,8 +16944,12 @@ var require_billingService = __commonJS({
       }
       if (type === "customer.subscription.updated" || type === "customer.subscription.created") {
         const userId = await resolveUserId(obj);
-        const tier = obj.metadata && obj.metadata.tier || "pro";
+        const tier = paidTierFromMetadata(obj);
         const active = obj.status === "active" || obj.status === "trialing";
+        if (active && tier === null) {
+          logger.warn({ type, userId }, "Stripe webhook: unknown plan tier in metadata, tier unchanged");
+          return { received: true, type, tier: null, userId, ignored: "unknown_tier" };
+        }
         if (userId != null) {
           await applyTier(userId, active ? tier : "free", {
             subscriptionId: obj.id || null
@@ -16892,7 +16975,7 @@ var require_billingService = __commonJS({
       createCheckoutSession,
       handleWebhook,
       // экспортируем для тестов/повторного использования
-      _internal: { applyTier, resolveUserId, stripePriceIdFor, isDemo }
+      _internal: { applyTier, resolveUserId, stripePriceIdFor, paidTierFromMetadata, isDemo }
     };
   }
 });
@@ -18433,6 +18516,7 @@ var require_calendar = __commonJS({
         res.status(500).json({ message: error.message });
       }
     });
+    var keep = (v, old) => v !== void 0 ? v : old;
     router.put("/events/:id", async (req, res) => {
       try {
         const event = await get("SELECT * FROM calendar_events WHERE id = ? AND user_id = ?", [req.params.id, req.user.id]);
@@ -18440,7 +18524,7 @@ var require_calendar = __commonJS({
         const { title, description, event_type, amount, currency, event_date, end_date, is_recurring, recurrence_rule, reminder_enabled, reminder_days, color, is_completed } = req.body;
         await run(
           `UPDATE calendar_events SET title = ?, description = ?, event_type = ?, amount = ?, currency = ?, event_date = ?, end_date = ?, is_recurring = ?, recurrence_rule = ?, reminder_enabled = ?, reminder_days = ?, color = ?, is_completed = ?, completed_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-          [title || event.title, description, event_type || event.event_type, amount, currency || event.currency, event_date || event.event_date, end_date, is_recurring !== void 0 ? is_recurring ? 1 : 0 : event.is_recurring, recurrence_rule, reminder_enabled !== void 0 ? reminder_enabled ? 1 : 0 : event.reminder_enabled, reminder_days || event.reminder_days, color || event.color, is_completed ? 1 : 0, is_completed ? (/* @__PURE__ */ new Date()).toISOString() : null, req.params.id]
+          [title || event.title, keep(description, event.description), event_type || event.event_type, keep(amount, event.amount), currency || event.currency, event_date || event.event_date, keep(end_date, event.end_date), is_recurring !== void 0 ? is_recurring ? 1 : 0 : event.is_recurring, keep(recurrence_rule, event.recurrence_rule), reminder_enabled !== void 0 ? reminder_enabled ? 1 : 0 : event.reminder_enabled, reminder_days || event.reminder_days, color || event.color, is_completed !== void 0 ? is_completed ? 1 : 0 : event.is_completed, is_completed !== void 0 ? is_completed ? (/* @__PURE__ */ new Date()).toISOString() : null : event.completed_at, req.params.id]
         );
         res.json({ message: "Event updated" });
       } catch (error) {
