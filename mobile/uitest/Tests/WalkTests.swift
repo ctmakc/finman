@@ -72,9 +72,29 @@ final class WalkTests: XCTestCase {
         tapText("Transactions")
         sleep(3)
         shot("05-transactions")
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            rotate(.landscapeLeft); shot("06-transactions-landscape")
-            tapText("Settings"); sleep(3); shot("07-settings-landscape")
-        }
+        if UIDevice.current.userInterfaceIdiom == .pad { rotate(.landscapeLeft); shot("06-transactions-landscape"); rotate(.portrait) }
+        deleteAccount()
+    }
+
+    /// Settings → Delete account → confirm: the account is gone, the app is back outside.
+    func deleteAccount() {
+        let web = app.webViews.firstMatch
+        if app.windows.firstMatch.frame.width < 1024 { tapText("More"); sleep(1) }
+        tapText("Settings")
+        sleep(2)
+        let open = web.buttons.matching(NSPredicate(format: "label ENDSWITH[c] 'Delete account'")).firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        for _ in 0..<25 where !(open.isHittable && open.frame.maxY < app.windows.firstMatch.frame.maxY - 140) { web.swipeUp() }
+        open.tap()
+        sleep(1)
+        type(web.textFields.matching(NSPredicate(format: "label CONTAINS 'DELETE'")).firstMatch, "DELETE")
+        type(web.secureTextFields.matching(NSPredicate(format: "label CONTAINS[c] 'password'")).allElementsBoundByIndex.last!, password)
+        shot("07-delete")
+        let confirm = web.buttons["Delete account for good"].firstMatch
+        if !confirm.isHittable { web.swipeUp() }
+        confirm.tap()
+        let gone = web.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'account is deleted'")).firstMatch
+        XCTAssertTrue(gone.waitForExistence(timeout: 30))
+        shot("08-deleted")
     }
 }

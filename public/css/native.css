@@ -167,6 +167,8 @@ body.fm-locked > :not(.fm-lock) { visibility: hidden; }
   }
 }
 @media (min-width: 1024px) {
-  /* Landscape iPad: the rail starts below the status bar. */
-  html.is-native body.sd-shell .sd-rail { padding-top: calc(var(--fm-inset-top) + 18px); padding-bottom: var(--fm-inset-bottom); }
+  /* The dark side menu starts below the status bar: the iPad clock stays readable. */
+  html.is-native body.sd-shell .sd-rail { top: var(--fm-inset-top); padding-bottom: var(--fm-inset-bottom); }
 }
+/* iOS draws the date field at its own width; keep it inside the First steps card. */
+html.is-native .sd-quick input[type="date"] { -webkit-appearance: none; appearance: none; }
