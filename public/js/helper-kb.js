@@ -460,7 +460,18 @@ window.FMHelpKB = [
       uk: 'Відкрийте «Billing» (або «Settings» → «Plan and billing»), сторінка «Plans & subscription». Там «Free», «Pro» (9 USD на місяць) і «Family» (19 USD на місяць) з тим, що входить у кожен; ваш позначено «Current plan». «Upgrade to …» відкриває оплату через Stripe. Якщо онлайн-оплата вимкнена, сторінка про це пише, і гроші не списуються. Підключення Finman до ШІ-застосунків працює на будь-якому тарифі.',
       ru: 'Откройте «Billing» (или «Settings» → «Plan and billing»), страница «Plans & subscription». Там «Free», «Pro» (9 USD в месяц) и «Family» (19 USD в месяц) с тем, что входит в каждый; ваш отмечен «Current plan». «Upgrade to …» открывает оплату через Stripe. Если онлайн-оплата выключена, страница об этом пишет, и деньги не списываются. Подключение Finman к ИИ-приложениям работает на любом тарифе.'
     },
-    action: { page: 'billing', label: { en: 'Open Billing', uk: 'Відкрити тарифи', ru: 'Открыть тарифы' } }
+    action: { page: 'billing', label: { en: 'Open Billing', uk: 'Відкрити тарифи', ru: 'Открыть тарифы' } },
+    // iOS / Android app: nothing is sold there (App Store 3.1.1, Play payments policy), and native.css
+    // hides the Billing page, so the answer has no prices, no checkout and no link to that page.
+    app: {
+      q: { en: 'Is Finman free?', uk: 'Чи безкоштовний Finman?', ru: 'Finman бесплатный?' },
+      a: {
+        en: 'Yes. Every feature in the app is free, there are no in-app purchases and nothing is charged.',
+        uk: 'Так. Усі функції застосунку безкоштовні, покупок у ньому немає, і гроші не списуються.',
+        ru: 'Да. Все функции приложения бесплатны, покупок в нем нет, и деньги не списываются.'
+      },
+      action: null
+    }
   },
   {
     id: 'dark-theme',
