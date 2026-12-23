@@ -466,9 +466,9 @@ window.FMHelpKB = [
     app: {
       q: { en: 'Is Finman free?', uk: 'Чи безкоштовний Finman?', ru: 'Finman бесплатный?' },
       a: {
-        en: 'Yes. Every feature in the app is free, there are no in-app purchases and nothing is charged.',
-        uk: 'Так. Усі функції застосунку безкоштовні, покупок у ньому немає, і гроші не списуються.',
-        ru: 'Да. Все функции приложения бесплатны, покупок в нем нет, и деньги не списываются.'
+        en: 'Every feature in the app is free. There are no in-app purchases and nothing is charged.',
+        uk: 'Усі функції застосунку безкоштовні. Покупок у ньому немає, гроші не списуються.',
+        ru: 'Все функции приложения бесплатны. Покупок в нем нет, деньги не списываются.'
       },
       action: null
     }
