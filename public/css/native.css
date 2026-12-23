@@ -72,6 +72,14 @@ html.is-native .loading-screen {
 /* The keyboard covers the bottom inset; drop the extra padding while it is up. */
 html.is-native.fm-keyboard-open .main { padding-bottom: 16px; }
 
+/* The signed-in shell (parts/desk.css) loads later and zeroes the header padding:
+   repeat the insets with its specificity so the bar stays below the clock. */
+html.is-native body.sd-shell .header {
+  padding-top: var(--fm-inset-top);
+  padding-left: var(--fm-inset-left);
+  padding-right: var(--fm-inset-right);
+}
+
 /* ---- sign-in screen ------------------------------------------------------- */
 /* The marketing panel is for the website; the app opens straight on the form. */
 html.is-native .auth-split .auth-visual { display: none; }
@@ -139,3 +147,26 @@ body.fm-locked > :not(.fm-lock) { visibility: hidden; }
 .fm-switch input:checked + span { background: var(--fm-primary); }
 .fm-switch input:checked + span::after { transform: translateX(20px); }
 .fm-switch input:focus-visible + span { outline: 2px solid var(--fm-primary); outline-offset: 2px; }
+
+/* ---- iPad and other tablets ------------------------------------------------ */
+@media (min-width: 640px) {
+  /* Sign-in: one centred card; the website keeps its picture in the first column. */
+  html.is-native .auth-container.auth-split { grid-template-columns: minmax(0, 1fr); align-items: center; }
+  html.is-native .auth-container.auth-split .auth-card.auth-card {
+    justify-self: center; align-self: center; width: 100%; max-width: 480px; margin: 0;
+    border: 1px solid var(--sd-line); border-radius: 16px; padding: 32px;
+  }
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  /* The helper is a panel in the corner, so the page stays in view. */
+  html.is-native .fh-panel {
+    inset: auto 16px calc(var(--sd-tab-h) + var(--fm-inset-bottom) + 12px) auto;
+    width: 420px; height: min(640px, calc(100dvh - var(--sd-tab-h) - var(--fm-inset-top) - var(--fm-inset-bottom) - 32px));
+    padding-top: 0; padding-bottom: 0;
+    border: 1px solid var(--sd-line-2); border-radius: 14px; box-shadow: 0 18px 48px rgb(16 32 27 / .22); overflow: hidden;
+  }
+}
+@media (min-width: 1024px) {
+  /* Landscape iPad: the rail starts below the status bar. */
+  html.is-native body.sd-shell .sd-rail { padding-top: calc(var(--fm-inset-top) + 18px); padding-bottom: var(--fm-inset-bottom); }
+}

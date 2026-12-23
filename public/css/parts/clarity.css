@@ -168,3 +168,21 @@
   .transactions-table td.tx-cell-account { white-space: normal; max-width: 16vw; overflow-wrap: anywhere; }
   .transactions-table td.tx-cell-amount { white-space: nowrap; }
 }
+
+/* 23.12: tablets (iPad portrait, 641-1023px). Fixed columns: the whole row fits the card,
+   long names wrap inside their own column, nothing scrolls sideways. */
+@media (min-width: 641px) and (max-width: 1023px) {
+  :root .transactions-table { table-layout: fixed; width: 100%; min-width: 0; }
+  :root .transactions-container .transactions-table :is(th, td) { padding-left: 8px; padding-right: 8px; }
+  :root .transactions-container .transactions-table :is(th:first-child, td.tx-cell-date) { width: 96px; padding-left: 10px; font-size: 12.5px; }
+  :root .transactions-container .transactions-table th:nth-child(3) { width: 142px; }
+  :root .transactions-container .transactions-table th:nth-child(4) { width: 112px; }
+  :root .transactions-container .transactions-table th:nth-child(5) { width: 104px; }
+  :root .transactions-container .transactions-table :is(th:last-child, td.tx-cell-actions) { width: 88px; padding-right: 8px; }
+  :root .transactions-table td.tx-cell-desc { min-width: 0; white-space: normal; }
+  :root .transactions-table td.tx-cell-desc > :is(.tx-desc-text, .tx-desc-stack) { display: inline-block; max-width: calc(100% - 52px); white-space: normal; overflow-wrap: anywhere; }
+  :root .transactions-table .tx-desc-stack > * { display: block; white-space: normal; overflow-wrap: anywhere; }
+  :root .transactions-table td.tx-cell-category .chip { max-width: 100%; }
+  :root .transactions-table td.tx-cell-account { max-width: none; white-space: normal; overflow-wrap: break-word; font-size: 13px; }
+  :root .transactions-table td.tx-cell-actions .table-actions { gap: 0; }
+}
