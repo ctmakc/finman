@@ -342,6 +342,7 @@
         return '<label class="fb-exit-opt"><input type="radio" name="fb-exit" value="' + o[0] + '"><span>' + esc(t(o[1], o[2])) + '</span></label>';
       }).join('') + '</div>' +
       '<textarea id="fb-exit-comment" class="form-control" rows="2" maxlength="2000" hidden placeholder="' + esc(t('fb.exit.more', 'A word on what we could do better (optional)')) + '"></textarea>' +
+      '<p class="fb-exit-note">' + esc(t('fb.exit.anon', 'We keep the answer without your name, email or account number.')) + '</p>' +
       '</fieldset>';
   }
   document.addEventListener('change', function (e) {

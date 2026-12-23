@@ -34,6 +34,14 @@ describe('who sent it', () => {
     expect(guest.description).toContain('from guest');
     expect(guest.email).toBe('');
   });
+  test('the exit answer is forwarded without the account number and email (23.12)', () => {
+    const fb = require('../routes/feedback');
+    const out = fb.forwardBody({ kind: 'exit', trigger: 'account_delete', answer: 'privacy', comment: null, page: '/settings' },
+      { viewport: '390x844' }, { id: 94, email: 'p@example.com' });
+    expect(out.email).toBe('');
+    expect(JSON.stringify(out)).not.toMatch(/p@example\.com|#94/);
+    expect(out.description).toContain('exit/account_delete · privacy · from someone deleting their account');
+  });
   test('POST answers whether it was a person or a guest; /admin shows the email', async () => {
     const a = await auth(ctx.request.post('/api/feedback').send({ kind: 'idea', comment: 'A field for item description' }), alice.token);
     expect(a.status).toBe(201);

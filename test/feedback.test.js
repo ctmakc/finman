@@ -145,7 +145,8 @@ describe('account deletion', () => {
     const carol = await mkUser('carol');
     const r = await post({ kind: 'exit', trigger: 'account_delete', answer: 'bank', comment: 'no Tangerine' }, carol.token);
     expect(r.status).toBe(201);
-    expect((await db.get('SELECT user_id FROM feedback WHERE id = ?', [r.body.id])).user_id).toBe(carol.id);
+    // no account number even before the deletion goes through (a wrong password leaves the row behind)
+    expect((await db.get('SELECT user_id FROM feedback WHERE id = ?', [r.body.id])).user_id).toBeNull();
     const del = await auth(ctx.request.delete('/api/auth/me').send({ confirm: 'DELETE', password: 'password123' }), carol.token);
     expect(del.status).toBe(200);
     const row = await db.get('SELECT user_id, answer, comment FROM feedback WHERE id = ?', [r.body.id]);

@@ -12,6 +12,8 @@
 // A comment that starts with "test" is a test: is_test=1, never forwarded.
 // Every forwarded message says who sent it (owner 05.12): «#<user id> <email>» from the
 // session, or «guest» when nobody is signed in. The team list on /admin shows the same.
+// The exit survey is the exception (23.12): the person is deleting the account, so the answer is
+// stored and forwarded with no account number and no email.
 // «Implemented» (status done + what was done + link): scripts/feedback-done.js or the
 // PATCH below, both through services/feedbackDone.js.
 const express = require('express');
@@ -67,10 +69,12 @@ function senderLabel(user) {
 
 function forwardBody(row, extra, user) {
   const stars = row.rating ? ` ★${row.rating}` : '';
-  const head = `[Finman ${row.kind}/${row.trigger}${stars}${row.answer ? ' · ' + row.answer : ''} · from ${senderLabel(user)}]`;
+  const leaving = row.kind === 'exit';
+  const from = leaving ? 'someone deleting their account' : senderLabel(user);
+  const head = `[Finman ${row.kind}/${row.trigger}${stars}${row.answer ? ' · ' + row.answer : ''} · from ${from}]`;
   return {
     description: `${head} ${row.comment || '(no comment)'}`.slice(0, 3900),
-    email: (user && user.email) || '',
+    email: (!leaving && user && user.email) || '',
     pageUrl: 'https://app.finman.money' + (String(row.page || '/').startsWith('/') ? row.page || '/' : '/' + row.page),
     viewport: clip(extra.viewport, 40) || '',
     lang: row.lang || '',
@@ -118,7 +122,7 @@ router.post('/', postLimiter, optionalAuth, async (req, res) => {
       if (dup) return res.json({ ok: true, id: dup.id, duplicate: true });
     }
     const row = {
-      user_id: userId,
+      user_id: kind === 'exit' ? null : userId,
       kind,
       trigger,
       rating,
