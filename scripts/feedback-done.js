@@ -5,7 +5,7 @@
 //   node scripts/feedback-done.js show <id>
 //   node scripts/feedback-done.js pending          done, sender not thanked yet
 //
-// On prod: ssh botferma "docker exec -w /app finman node scripts/feedback-done.js 9 --what '…' --url '…'"
+// On prod: docker exec -w /app finman node scripts/feedback-done.js 9 --what '…' --url '…'
 // Prints JSON: the message, who sent it (#id email | guest), what was done.
 'use strict';
 const fd = require('../services/feedbackDone');

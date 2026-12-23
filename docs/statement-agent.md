@@ -28,8 +28,7 @@ the last 4 digits of the account number are kept.
 1. The person's own key from My AI (OpenAI, Claude, Gemini, OpenRouter, DeepSeek, Mistral, Groq,
    xAI, any OpenAI-compatible URL): `services/userAi/providers.js` `generate`. A scanned PDF needs
    Gemini, Claude or ChatGPT; other providers get `AI_NO_PDF` and the person is asked for photos.
-2. Otherwise the instance AI, when configured (`STATEMENT_AI_PROVIDER=google` + `GEMINI_API_KEY`,
-   see `DEPLOY.md`): `lib/ai/provider.js` `generate`, `STATEMENT_AI_MODEL` for text pages and
+2. Otherwise the instance AI, when configured (`STATEMENT_AI_PROVIDER=google` + `GEMINI_API_KEY`): `lib/ai/provider.js` `generate`, `STATEMENT_AI_MODEL` for text pages and
    `STATEMENT_AI_VISION_MODEL` for scans and photos, 15 statements per person per day.
 3. No AI → CSV, OFX, QFX and QBO still import through the existing wizard without AI.
 

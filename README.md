@@ -35,8 +35,6 @@ docker exec finman /app/scripts/backup-db.sh
 # 15 3 * * * docker exec finman /app/scripts/backup-db.sh >> /var/log/finman-backup.log 2>&1
 ```
 
-See `DEPLOY.md` for the staging deploy and the production cutover procedure.
-
 One-liner build + deploy + smoke test:
 
 ```bash
@@ -94,7 +92,7 @@ development they auto-generate (with a warning).
 | `STRIPE_SECRET_KEY` | for billing | Stripe secret key for the subscription/billing flow. |
 | `STRIPE_WEBHOOK_SECRET` | for billing | Stripe webhook signing secret (`whsec_...`). |
 | `DEMO_MODE` | no | Marks a demo instance: `/api/health` returns `demo:true`, billing/AI replies carry `_meta.demo`. |
-| `DEMO_SEED_ON_EMPTY` | no | `1` = at boot, when the `users` table is empty, seed the demo household (user `demo`). For staging without a persistent DB; see DEPLOY.md. Never set on production. |
+| `DEMO_SEED_ON_EMPTY` | no | `1` = at boot, when the `users` table is empty, seed the demo household (user `demo`). For staging without a persistent DB. Never set on production. |
 | `DEMO_PASSWORD` | no | Password of the seeded `demo` / `demo-partner` accounts (default `finman-demo-2026`). |
 
 ### Demo data
@@ -226,7 +224,6 @@ docker-entrypoint.sh chown data volume -> setpriv to uid 1000 -> node server.js
 docker-compose.yml   `finman` service, 127.0.0.1:3011, persistent finman-data volume
 scripts/deploy.sh    build + compose up + /api/health smoke test
 scripts/backup-db.sh online SQLite backup to /app/data/backups (keeps 14)
-DEPLOY.md            staging deploy + production cutover / rollback
 ```
 
 ---
