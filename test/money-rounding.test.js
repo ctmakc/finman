@@ -25,7 +25,7 @@ describe('lib/money round', () => {
   test('negative amounts that are not on a half-cent boundary round normally', () => {
     expect(money.round(-12.344)).toBe(-12.34);
     expect(money.round(-12.346)).toBe(-12.35);
-    expect(money.round(-0.004)).toBe(-0);
+    expect(money.round(-0.004)).toBe(0); // not -0: Intl prints that as "-$0.00"
   });
 
   // BUG: round() adds +Number.EPSILON and uses Math.round, which rounds .5 toward
