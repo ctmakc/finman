@@ -169,7 +169,14 @@
     if (p === 'dashboard') return 'Home';
     return label || p;
   }
-  function kb() { return Array.isArray(window.FMHelpKB) ? window.FMHelpKB : []; }
+  // In the iOS / Android app an article's `app` block replaces the website version of the same fields.
+  function inApp() {
+    try { return document.documentElement.classList.contains('is-native'); } catch (_) { return false; }
+  }
+  function kb() {
+    const list = Array.isArray(window.FMHelpKB) ? window.FMHelpKB : [];
+    return inApp() ? list.map((a) => (a.app ? Object.assign({}, a, a.app) : a)) : list;
+  }
   function article(id) { return kb().find((a) => a.id === id) || null; }
 
   // ------------------------------------------------------------------ API (fetch goes through Finman Vault)

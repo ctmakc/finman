@@ -6,9 +6,10 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-function load() {
+function load({ app = false } = {}) {
   const window = { i18n: null };
-  const ctx = vm.createContext({ window, localStorage: { getItem: () => null }, console, Date, URLSearchParams });
+  const document = { readyState: 'loading', addEventListener() {}, documentElement: { classList: { contains: (c) => app && c === 'is-native' } } };
+  const ctx = vm.createContext({ window, document, localStorage: { getItem: () => null }, console, Date, URLSearchParams });
   for (const f of ['helper-kb.js', 'helper.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'js', f), 'utf8'), ctx, { filename: f });
   }
@@ -113,5 +114,35 @@ describe('help base', () => {
     expect(hits.length).toBeGreaterThan(0);
     expect(hits[0].score).toBeGreaterThanOrEqual(2);
     expect(hits[0].a.id).toBe(id);
+  });
+});
+
+// App Store 3.1.1 / Play payments policy: the app sells nothing, so its helper names no price and
+// no checkout, and never links to the Billing page that native.css hides.
+describe('inside the iOS / Android app', () => {
+  const A = load({ app: true }).FMHelper;
+  const PAY = /USD|\$\s?\d|stripe|checkout|upgrade|billing/i;
+
+  test.each([
+    ['How much does the Pro plan cost?', 'en'],
+    ['How do I upgrade?', 'en'],
+    ['Сколько стоит Finman?', 'ru'],
+    ['Скільки коштує Finman?', 'uk'],
+  ])('%s → free, no price, no link', async (q, l) => {
+    const hit = A.search(q, l)[0].a;
+    expect(hit.id).toBe('billing');
+    expect(hit.a[l]).not.toMatch(PAY);
+    expect(hit.action).toBeNull();
+  });
+
+  test('no article mentions a price or a checkout in the app', () => {
+    for (const a of KB.map((x) => (x.app ? { ...x, ...x.app } : x))) {
+      for (const l of ['en', 'uk', 'ru']) expect(`${a.id}: ${a.a[l]}`).not.toMatch(/Stripe|\d+ USD a month|USD на місяць|USD в месяц/);
+      if (a.action) expect(a.action.page).not.toBe('billing');
+    }
+  });
+
+  test('the website keeps the plans answer', () => {
+    expect(H.search('How do I upgrade?', 'en')[0].a.action.page).toBe('billing');
   });
 });
