@@ -187,3 +187,10 @@
   :root .transactions-table td.tx-cell-amount { font-size: 13px; letter-spacing: -0.02em; }
   :root .transactions-table td.tx-cell-actions .table-actions { gap: 0; }
 }
+/* 23.12: side menu + 3-4 stat cards (iPad 11" landscape, 13" portrait): long sums such as
+   CA$17,830.00 need the room the icon takes. */
+@media (min-width: 1024px) and (max-width: 1239px) {
+  :root :is(.budget-stats-overview, .stats-grid) .stat-card { padding-left: 14px; padding-right: 10px; }
+  :root :is(.budget-stats-overview, .stats-grid) .stat-card .stat-icon { display: none; }
+  :root :is(.budget-stats-overview, .stats-grid) .stat-card .stat-value { font-size: 18px; letter-spacing: -0.02em; }
+}
