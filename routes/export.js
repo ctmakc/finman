@@ -8,6 +8,8 @@ const Transaction = require('../models/transaction');
 const backupService = require('../services/backupService');
 const ledgerExport = require('../services/ledgerExport');
 const { AppError } = require('../middleware/error');
+const { parseCsv } = require('../services/csvImportService');
+const { csvText, unguardFormula } = require('../lib/csvSafe');
 
 const authenticate = passport.authenticate('jwt', { session: false });
 router.use(authenticate);
@@ -86,14 +88,13 @@ router.get('/transactions/csv', async (req, res) => {
     sql += ' ORDER BY t.date DESC';
     const transactions = await query(sql, params);
     const tagMap = await require('../models/tag').namesFor(transactions.map((t) => t.id));
-    const q = (v) => (v ? '"' + String(v).replace(/"/g, '""') + '"' : '');
+    const q = (v) => (v ? csvText(v) : '');
     // Note and the newer columns go last: our own CSV import reads the first five columns by position.
     const headers = ['Date', 'Description', 'Category', 'Amount', 'Type', 'Account', 'Currency', 'Note', 'Subcategory', 'Supplier', 'Tags'];
     const rows = transactions.map(t => [
-      t.date, '"' + (t.description || '').replace(/"/g, '""') + '"', t.category || '',
-      t.amount, t.type === 'income' ? 'Income' : 'Expense', t.account_name || '', t.currency || DEFAULT_CURRENCY,
-      t.note ? '"' + String(t.note).replace(/"/g, '""') + '"' : '',
-      q(t.subcategory), q(t.supplier), q((tagMap.get(t.id) || []).join(', '))
+      t.date, csvText(t.description), csvText(t.category),
+      t.amount, t.type === 'income' ? 'Income' : 'Expense', csvText(t.account_name), t.currency || DEFAULT_CURRENCY,
+      q(t.note), q(t.subcategory), q(t.supplier), q((tagMap.get(t.id) || []).join(', '))
     ]);
     const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -106,7 +107,7 @@ router.get('/accounts/csv', async (req, res) => {
   try {
     const accounts = await query('SELECT name, account_number, bank_name, balance, currency, account_type, created_at FROM accounts WHERE user_id = ? AND is_active = 1', [req.user.id]);
     const headers = ['Name', 'Number', 'Bank', 'Balance', 'Currency', 'Type', 'Created'];
-    const rows = accounts.map(a => ['"' + a.name + '"', a.account_number || '', a.bank_name || '', a.balance, a.currency || DEFAULT_CURRENCY, a.account_type || '', a.created_at]);
+    const rows = accounts.map(a => [csvText(a.name), csvText(a.account_number), csvText(a.bank_name), a.balance, a.currency || DEFAULT_CURRENCY, a.account_type || '', a.created_at]);
     const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename=accounts_' + new Date().toISOString().split('T')[0] + '.csv');
@@ -141,10 +142,10 @@ router.post('/transactions/csv', express.text({ type: 'text/csv', limit: '10mb' 
     const account = await Account.findById(accountId, req.user.id);
     if (!account) return res.status(404).json({ message: 'Account not found' });
 
-    const lines = String(req.body || '').replace(/^\ufeff/, '').split('\n').filter(l => l.trim()).slice(1);
+    // A real CSV parser: our own export quotes text cells, split(',') moved the columns on a comma.
+    const lines = parseCsv(String(req.body || ''), ',').slice(1);
     const rows = [];
-    for (const line of lines) {
-      const parts = line.split(',');
+    for (const parts of lines) {
       if (parts.length < 4) continue;
       const [date, description, category, amount, type] = parts;
       const num = parseFloat(amount);
@@ -153,8 +154,8 @@ router.post('/transactions/csv', express.text({ type: 'text/csv', limit: '10mb' 
         accountId: account.id,
         userId: req.user.id,
         date: date.trim(),
-        description: (description || '').replace(/"/g, ''),
-        category: (category || '').trim() || 'Other',
+        description: unguardFormula(description),
+        category: unguardFormula(category).trim() || 'Other',
         amount: num,
         // Type column: English, Russian or Ukrainian label (legacy exports).
         type: type && /income|доход|дохід/i.test(type) ? 'income' : 'expense'
