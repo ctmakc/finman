@@ -494,6 +494,27 @@
 :root .auth-hint { font-family: var(--fm-font-ui); font-size: 0.8rem; }
 :root .auth-error:not(:empty) { border: 0; border-radius: var(--fresh-ctl-r); background: var(--fm-negative-tint); }
 :root .auth-divider span { background: var(--fresh-plate); }
+/* Forgot password: extra forms in the sign-in card */
+:root .auth-link {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; min-height: 44px; margin-top: var(--space-2);
+  border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: 0.95rem; color: var(--fm-primary-strong);
+}
+:root .auth-link:hover { text-decoration: underline; }
+:root .auth-card.is-reset :is(.auth-tabs, .auth-social) { display: none; }
+:root .auth-form-title { margin: 0 0 var(--space-2); font-size: 1.25rem; font-weight: 650; letter-spacing: -0.02em; color: var(--fm-ink); }
+:root .auth-form-title:focus { outline: none; }
+:root .auth-form-lead { margin: 0 0 var(--space-4); color: var(--fm-ink-2); line-height: 1.5; }
+:root :is(.auth-form-lead, .auth-notice):empty { display: none; }
+:root .auth-notice {
+  margin: 0 0 var(--space-4); padding: 0.8rem 1rem;
+  border-radius: var(--fresh-ctl-r);
+  background: var(--fm-primary-tint); color: var(--fm-ink);
+  font-size: 0.95rem; line-height: 1.5; overflow-wrap: anywhere;
+}
+:root .auth-form [hidden] { display: none; }
+:root #forgot-fields .btn { margin-top: var(--space-4); }
 
 @media (max-width: 900px) {
   :root .auth-split .auth-visual { border-radius: 0 0 32px 32px; padding: var(--space-5) 0 0 var(--space-4); }

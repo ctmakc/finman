@@ -311,7 +311,8 @@ router.post('/rewrap', wrap(async (req, res) => {
     if (b.wrapped_pw == null) return bad(res, 400, 'VAULT_REWRAP_REQUIRED', 'wrapped_pw is required with a new password');
     const ok = vault.isAuthToken(b.current_auth_token) && await User.verifyPassword(u, b.current_auth_token);
     if (!ok) return bad(res, 400, 'wrong_password', 'Current password is incorrect');
-    newHash = await bcrypt.hash(b.auth_token, config.tokenBcryptRounds);
+    // Same password, new wrap (first opening after a password reset): other sign-ins stay valid.
+    if (b.auth_token !== b.current_auth_token) newHash = await bcrypt.hash(b.auth_token, config.tokenBcryptRounds);
   }
 
   await transaction(async () => {

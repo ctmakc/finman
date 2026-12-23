@@ -22,7 +22,7 @@
       rkTitle: 'Your recovery key',
       rkLead: 'This key is the only way back to your data if you forget your password. We cannot reset it for you: we never see your password or your key. Save it somewhere safe — a password manager or on paper.',
       rkCopy: 'Copy', rkDownload: 'Download as file', rkSaved: 'I saved my recovery key', rkContinue: 'Continue', rkCopied: 'Copied',
-      unlockTitle: 'Unlock your data', unlockLead: 'Your data is encrypted. Enter your password to open it on this device.',
+      unlockLeadReset: 'You have a new password, but your data is still locked with the old one. Enter the old password or use your recovery key. Is Finman set up on another phone or computer? Sign in there with the new password first: after that it opens your data here too.', unlockTitle: 'Unlock your data', unlockLead: 'Your data is encrypted. Enter your password to open it on this device.',
       unlockLeadSafe: 'Your data is encrypted. Enter your vault password to open it on this device.',
       neverSet: 'Never set a vault password?',
       neverLead: 'Then your records open only on the phone or computer where you first used Finman. To open them here:',
@@ -51,7 +51,7 @@
       rkTitle: 'Ваш ключ восстановления',
       rkLead: 'Этот ключ — единственный путь к данным, если вы забудете пароль. Восстановить его мы не сможем: ваш пароль и ключ к нам не попадают. Сохраните его в менеджер паролей или на бумаге.',
       rkCopy: 'Скопировать', rkDownload: 'Скачать файлом', rkSaved: 'Я сохранил ключ восстановления', rkContinue: 'Продолжить', rkCopied: 'Скопировано',
-      unlockTitle: 'Откройте свои данные', unlockLead: 'Ваши данные зашифрованы. Введите пароль, чтобы открыть их на этом устройстве.',
+      unlockLeadReset: 'У вас новый пароль, а данные пока закрыты старым. Введите старый пароль или ключ восстановления. Finman уже работал на другом телефоне или компьютере? Сначала войдите там с новым паролем: после этого он откроет данные и здесь.', unlockTitle: 'Откройте свои данные', unlockLead: 'Ваши данные зашифрованы. Введите пароль, чтобы открыть их на этом устройстве.',
       unlockLeadSafe: 'Ваши данные зашифрованы. Введите пароль сейфа, чтобы открыть их на этом устройстве.',
       neverSet: 'Не задавали пароль сейфа?',
       neverLead: 'Тогда записи открываются только на телефоне или компьютере, где вы начинали. Чтобы открыть их здесь:',
@@ -80,7 +80,7 @@
       rkTitle: 'Ваш ключ відновлення',
       rkLead: 'Цей ключ — єдиний шлях до даних, якщо ви забудете пароль. Відновити його ми не зможемо: ваш пароль і ключ до нас не потрапляють. Збережіть його в менеджері паролів або на папері.',
       rkCopy: 'Скопіювати', rkDownload: 'Завантажити файлом', rkSaved: 'Я зберіг ключ відновлення', rkContinue: 'Продовжити', rkCopied: 'Скопійовано',
-      unlockTitle: 'Відкрийте свої дані', unlockLead: 'Ваші дані зашифровані. Введіть пароль, щоб відкрити їх на цьому пристрої.',
+      unlockLeadReset: 'У вас новий пароль, а дані поки що закриті старим. Введіть старий пароль або ключ відновлення. Finman уже працював на іншому телефоні чи комп’ютері? Спочатку увійдіть там із новим паролем: після цього він відкриє дані й тут.', unlockTitle: 'Відкрийте свої дані', unlockLead: 'Ваші дані зашифровані. Введіть пароль, щоб відкрити їх на цьому пристрої.',
       unlockLeadSafe: 'Ваші дані зашифровані. Введіть пароль сейфа, щоб відкрити їх на цьому пристрої.',
       neverSet: 'Не задавали пароль сейфа?',
       neverLead: 'Тоді записи відкриваються лише на телефоні чи комп’ютері, де ви починали. Щоб відкрити їх тут:',
@@ -285,6 +285,15 @@
     return { password: await C.authToken(master), kdf_salt: salt, kdf_params: JSON.stringify(params) };
   }
 
+  // New password from the «Forgot password?» letter: same derivation as at sign-up. An account that
+  // already has a salt keeps it (services/passwordReset.js says why).
+  async function prepareReset(info, password) {
+    const salt = info.salt || C.newSalt();
+    const params = info.params || C.DEFAULT_PARAMS;
+    const master = await C.deriveMaster(password, salt, params);
+    return { password: await C.authToken(master), kdf_salt: salt, kdf_params: JSON.stringify(params) };
+  }
+
   // Смена пароля / удаление аккаунта: превращает введённые пароли в authToken
   // для пользователей fm1 и готовит новую обёртку ключа сейфа.
   async function passwordFields(current, next) {
@@ -470,18 +479,19 @@
     const uid = st.user.id;
     const dk = await deviceKey(uid);
     if (dk) return dk;
+    let afterReset = false; // signed in with a password that does not open the vault
     if (st.loginCtx && st.loginCtx.master && m.wrapped_pw) {
       try {
         const vk = await C.unwrap(await C.kekFromMaster(st.loginCtx.master), m.wrapped_pw, C.wrapAad(uid, 'pw'));
         await rememberDevice(uid, vk);
         return vk;
-      } catch (_) { /* fall through to the prompt */ }
+      } catch (_) { afterReset = m.hasPassword; }
     }
     let lastError = null;
     for (;;) {
       const ans = await askSecret({
         title: t('unlockTitle'),
-        lead: m.hasPassword ? t('unlockLead') : t('unlockLeadSafe'),
+        lead: afterReset ? t('unlockLeadReset') : m.hasPassword ? t('unlockLead') : t('unlockLeadSafe'),
         mode: m.hasPassword ? 'unlock-pw' : 'unlock-safe',
         error: lastError,
       });
@@ -506,6 +516,21 @@
         await new Promise((r) => setTimeout(r, 400));
       }
     }
+  }
+
+  // First opening after a password reset: the vault key is still wrapped by the old password.
+  // Wrap it with the password the person has just signed in with, so it opens on every device again.
+  async function rewrapAfterReset(vk) {
+    const m = st.meta;
+    const master = st.loginCtx && st.loginCtx.master;
+    if (!master || m.kdf !== 'fm1' || !m.hasPassword) return;
+    const aad = C.wrapAad(st.user.id, 'pw');
+    const kek = await C.kekFromMaster(master);
+    try { await C.unwrap(kek, m.wrapped_pw, aad); return; } catch (_) { /* old wrap: replace it */ }
+    const wrapped = await C.wrap(kek, vk, aad);
+    const auth = await C.authToken(master);
+    await apiJson('/api/vault/rewrap', { method: 'POST', json: { wrapped_pw: wrapped, auth_token: auth, current_auth_token: auth } });
+    m.wrapped_pw = wrapped;
   }
 
   // Google/Apple: забыли пароль сейфа → открыли ключом восстановления → новый пароль сейфа.
@@ -1083,11 +1108,14 @@
   }
 
   // app.js logout() removes the token right after calling this: keep it for the last save.
-  function onLogout() {
-    st.leaving = leave().finally(() => { st.leaving = null; });
+  // keepKey: the server ended the session (expired, or the password was changed or reset elsewhere),
+  // the person did not press «Sign out». The device key then stays: after a reset it can be the only
+  // way to the records. It opens nothing without a new sign-in: the cached copy of the vault goes.
+  function onLogout({ keepKey = false } = {}) {
+    st.leaving = leave(keepKey).finally(() => { st.leaving = null; });
     return st.leaving;
   }
-  async function leave() {
+  async function leave(sessionEnded) {
     st.loginCtx = null;
     const uid = st.user && st.user.id;
     st.logoutToken = token();
@@ -1101,8 +1129,8 @@
     // with this device key: deleting it on sign-out locked the records away for good (16 of 21
     // Google vaults on 14.12). It stays until «Open on other devices»; the cached copy goes, and
     // the records need a sign-in to the same account again to load.
-    let keepKey = false;
-    if (uid) { try { const p = await idbGet('protect:' + uid); keepKey = !!(p && p.password); } catch (_) { keepKey = false; } }
+    let keepKey = sessionEnded;
+    if (uid && !keepKey) { try { const p = await idbGet('protect:' + uid); keepKey = !!(p && p.password); } catch (_) { keepKey = false; } }
     if (uid) { if (!keepKey) await idbDel('dk:' + uid); if (!unsaved) await idbDel('blob:' + uid); }
     if (unsaved && typeof window.showNotification === 'function') window.showNotification(t('leftUnsaved'), 'warning');
     if (st.engine) { try { st.engine.close(); } catch (_) { /* ignore */ } }
@@ -1133,6 +1161,8 @@
         const vk = await obtainVaultKey();
         if (!vk) return false;
         st.vaultKey = vk;
+        // Not fatal: the data is open, the next password sign-in on this device tries again.
+        await rewrapAfterReset(vk).catch((e) => console.warn('Vault: could not save the new password wrap:', e.message));
         if (st.meta.state !== 'active') {
           await finishInterrupted(vk);
         } else {
@@ -1185,7 +1215,7 @@
   }
 
   window.FMVault = {
-    prepareLogin, prepareRegister, passwordFields, ensureReady, onLogout, syncNow, newRecoveryKey, status,
+    prepareLogin, prepareRegister, prepareReset, passwordFields, ensureReady, onLogout, syncNow, newRecoveryKey, status,
     protectionPending, protect, protectSlot,
     afterPasswordChange(wrapped) { if (st.meta && wrapped) st.meta.wrapped_pw = wrapped; },
     lock: async () => { await onLogout(); location.reload(); },

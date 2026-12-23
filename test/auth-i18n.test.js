@@ -13,7 +13,7 @@ const nativeJs = fs.readFileSync(path.join(PUBLIC, 'native.js'), 'utf8');
 const CYR = /[Ѐ-ӿ]/;
 
 describe('auth messages: dictionaries', () => {
-  const keys = Object.keys(en).filter((k) => /^auth\.(err|page)\./.test(k));
+  const keys = Object.keys(en).filter((k) => /^auth\.(err|page|reset)\./.test(k));
   test('every key exists in three languages; English has no Cyrillic', () => {
     expect(keys.length).toBeGreaterThan(35);
     for (const k of keys) {
@@ -23,13 +23,13 @@ describe('auth messages: dictionaries', () => {
     }
   });
   test('uk and ru error texts are translated', () => {
-    for (const k of keys.filter((x) => x.startsWith('auth.err.'))) {
+    for (const k of keys.filter((x) => /^auth\.(err|reset)\./.test(x))) {
       expect(uk[k]).toMatch(CYR);
       expect(ru[k]).toMatch(CYR);
     }
   });
   test('every key used in app.js and native.js is in the dictionary', () => {
-    const used = [...(appJs + nativeJs).matchAll(/'(auth\.(?:err|page)\.[A-Za-z0-9]+)'/g)].map((m) => m[1]);
+    const used = [...(appJs + nativeJs).matchAll(/'(auth\.(?:err|page|reset)\.[A-Za-z0-9]+)'/g)].map((m) => m[1]);
     expect(used.length).toBeGreaterThan(40);
     for (const k of used) expect(en).toHaveProperty([k]);
   });

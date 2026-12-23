@@ -227,6 +227,16 @@ const preloginLimiter = rateLimit({
   legacyHeaders: false,
 });
 app.use('/api/auth/prelogin', preloginLimiter);
+// «Forgot password?»: letters and link openings have their own budgets, so neither can lock sign-in.
+const resetLimiter = (max) => rateLimit({
+  windowMs: config.authRateLimits.windowMs,
+  max,
+  message: { error: true, code: 'RESET_RATE_LIMIT', message: 'Too many attempts. Please wait 15 minutes and try again.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api/auth/forgot-password', resetLimiter(config.authRateLimits.max));
+app.use('/api/auth/reset-password', resetLimiter(config.authRateLimits.max * 4));
 app.use('/api/auth/app/claim', appAuthLimiter);
 app.use('/api/auth/apple', appAuthLimiter);
 app.use('/api/auth/me', (req, res, next) => (req.method === 'DELETE' ? appAuthLimiter(req, res, next) : next()));
