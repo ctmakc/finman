@@ -1,0 +1,73 @@
+name: iOS UI check (simulator)
+
+# Builds the shell for the simulator, points it at a throwaway Finman server on the same
+# machine and walks it on an iPad and an iPhone. Nothing is uploaded, production is not touched.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['fix/ios-*', 'feat/native-*']
+    paths: ['mobile/uitest/**', '.github/workflows/ios-ui-check.yml']
+
+concurrency:
+  group: ios-ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  walk:
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: macos-26, device: 'iPad Air 11-inch' }
+          - { image: macos-26, device: 'iPad Pro 13-inch' }
+          - { image: macos-26, device: 'iPhone 17 Pro Max' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Server, app and simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | jq -r --arg d "${{ matrix.device }}" '[.devices|to_entries|sort_by(.key)|reverse[]|.value[]|select(.name|startswith($d))][0].udid')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"; xcrun simctl list devices available | grep "$UDID"
+          xcrun simctl boot "$UDID" &
+          brew install xcodegen > /tmp/brew.txt 2>&1 &
+          (npm ci --omit=dev --no-audit --no-fund > /tmp/npm.txt 2>&1) &
+          (cd mobile && npm ci --no-audit --no-fund > /tmp/npm-m.txt 2>&1 && npx cap sync ios > /tmp/cap.txt 2>&1) &
+          wait
+          # local CA + certificate the simulator trusts
+          mkdir -p /tmp/tls && cd /tmp/tls
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=Finman UI check CA" -addext "basicConstraints=critical,CA:TRUE" 2>/dev/null
+          openssl req -newkey rsa:2048 -nodes -keyout k.pem -out s.csr -subj "/CN=localhost" 2>/dev/null
+          printf 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > ext
+          openssl x509 -req -in s.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out c.pem -days 30 -extfile ext 2>/dev/null
+          xcrun simctl bootstatus "$UDID"
+          xcrun simctl keychain "$UDID" add-root-cert ca.pem
+          cd "$GITHUB_WORKSPACE" && mkdir -p data
+          export JWT_SECRET=$(openssl rand -hex 32) DATABASE_PATH="$PWD/data/ui.db" PORT=3055 NODE_ENV=development
+          nohup node server.js > /tmp/server.txt 2>&1 &
+          cd /tmp/tls && nohup node "$GITHUB_WORKSPACE/mobile/uitest/proxy.cjs" > /tmp/proxy.txt 2>&1 &
+          for i in $(seq 40); do curl -fsk https://localhost:3443/api/ready && break; sleep 1; done
+          CFG="$GITHUB_WORKSPACE/mobile/ios/App/App/capacitor.config.json"
+          jq '.server.url="https://localhost:3443"' "$CFG" > /tmp/cfg && cp /tmp/cfg "$CFG"
+      - name: Build and install
+        run: |
+          (xcodebuild -project mobile/ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination "id=$UDID" -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build > /tmp/build.txt 2>&1 || { tail -40 /tmp/build.txt; exit 1; }) & A=$!
+          (cd mobile/uitest && xcodegen -q && xcodebuild -project FinmanUITest.xcodeproj -scheme Walk -destination "id=$UDID" \
+            -derivedDataPath /tmp/du build-for-testing > /tmp/buildt.txt 2>&1 || { tail -40 /tmp/buildt.txt; exit 1; }) & B=$!
+          wait $A && wait $B
+          xcrun simctl install "$UDID" /tmp/dd/Build/Products/Debug-iphonesimulator/App.app
+      - name: Walk
+        run: |
+          cd mobile/uitest && xcodebuild -project FinmanUITest.xcodeproj -scheme Walk -destination "id=$UDID" -derivedDataPath /tmp/du \
+            test-without-building 2>&1 | grep -E "Test Case|error:|failed|passed|\*\*" | tail -30; exit ${PIPESTATUS[0]}
+      - if: always()
+        run: mkdir -p /tmp/finman-walk && cp /tmp/*.txt /tmp/finman-walk/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: walk-${{ matrix.device }}
+          path: /tmp/finman-walk
+          retention-days: 7

@@ -1,5 +1,8 @@
 Finman is a personal finance app (budgets, statement import, goals, debts, net worth, AI CFO). Every feature is free; there are no in-app purchases, subscriptions or ads in the app.
 
+IPAD
+Universal app for iPhone and iPad. On iPad it fills the screen in portrait and landscape: a side menu in landscape, a tab bar in portrait on the smaller models.
+
 SIGN IN
 Demo account: DEMO_EMAIL (password in the demo account fields). On the first screen tap the "Sign in" tab (the form opens on "Create account"), enter the email and password. The account already has sample accounts, transactions, budgets, goals, subscriptions and debts dated November 2026; use the month picker on a screen to see them if the current month is empty.
 You can also create a new account with any email, or use "Continue with Google" / "Sign in with Apple". A new account starts empty and offers "Explore with demo data".

@@ -1,0 +1,24 @@
+# UI walk of the built Finman app in the iOS simulator (XcodeGen spec).
+# The Host app is empty: XCUITest needs one; the tests drive money.finman.app by bundle id.
+name: FinmanUITest
+options:
+  bundleIdPrefix: money.finman.uitest
+  deploymentTarget: { iOS: "17.0" }
+settings:
+  CODE_SIGNING_ALLOWED: NO
+  GENERATE_INFOPLIST_FILE: YES
+  TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  Host:
+    type: application
+    platform: iOS
+    sources: [Host]
+  Walk:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: Host }]
+schemes:
+  Walk:
+    build: { targets: { Host: all, Walk: [test] } }
+    test: { targets: [Walk], gatherCoverageData: false }
