@@ -514,6 +514,7 @@
   font-size: 0.95rem; line-height: 1.5; overflow-wrap: anywhere;
 }
 :root .auth-form [hidden] { display: none; }
+:root #forgot-fields .btn { margin-top: var(--space-4); }
 
 @media (max-width: 900px) {
   :root .auth-split .auth-visual { border-radius: 0 0 32px 32px; padding: var(--space-5) 0 0 var(--space-4); }
