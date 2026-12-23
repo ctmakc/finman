@@ -50,3 +50,10 @@ ios/App/Pods/
 .shots/
 # Finman Vault: the engine bundle is committed (Docker installs without esbuild).
 !engine/dist/
+
+# Internal working notes: kept on the workstation, not in the public repo.
+/docs/JOURNAL.md
+/docs/DEBT.md
+/docs/PRD.md
+/mobile/store/PLAY-NIGHT-*.md
+/DEPLOY.md
