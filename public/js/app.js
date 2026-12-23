@@ -1086,6 +1086,7 @@ function renderLoginPage() {
         <p class="auth-footer">
           <i class="fas fa-lock" aria-hidden="true"></i>
           <span>${at('auth.page.encrypted')}</span>
+          <a href="https://finman.money/privacy/" target="_blank" rel="noopener">${at('privacy.policy')}</a>
         </p>
       </div>
     </div>
@@ -2045,6 +2046,12 @@ function renderSettingsPage() {
           <div class="form-group">
             <label for="settings-email" class="form-label">Email</label>
             <input type="email" id="settings-email" class="form-control" value="${escapeHtmlShell(user.email || '')}">
+            <p class="form-hint" id="settings-email-hint" hidden>${escapeHtmlShell(trShell('account.email.social', 'This is the address you sign in with through Google or Apple. It cannot be changed here.'))}</p>
+          </div>
+
+          <div class="form-group" id="settings-email-password-group" hidden>
+            <label for="settings-email-password" class="form-label">${escapeHtmlShell(trShell('account.email.password', 'Current password (needed to change the email)'))}</label>
+            <input type="password" id="settings-email-password" class="form-control" autocomplete="current-password">
           </div>
 
           <div class="form-group">
@@ -2056,7 +2063,7 @@ function renderSettingsPage() {
         </form>
       </div>
 
-      <div class="card">
+      <div class="card" id="password-card">
         <h2 class="card-title">Change password</h2>
 
         <form id="password-form" class="settings-form">
@@ -2162,6 +2169,15 @@ function renderSettingsPage() {
         </div>
       </div>
 
+      <div class="card" id="privacy-card">
+        <h2 class="card-title">${escapeHtmlShell(trShell('privacy.title', 'Privacy'))}</h2>
+        <p class="fm-feedback-text">${escapeHtmlShell(trShell('privacy.text', 'What Finman stores, who can see it and how long it is kept.'))}</p>
+        <div class="fm-link-grid">
+          <a class="btn btn-outline" href="https://finman.money/privacy/" target="_blank" rel="noopener"><i class="fas fa-shield-alt" aria-hidden="true"></i> ${escapeHtmlShell(trShell('privacy.policy', 'Privacy Policy'))}</a>
+          <a class="btn btn-outline" href="https://finman.money/delete-account/" target="_blank" rel="noopener"><i class="fas fa-trash-alt" aria-hidden="true"></i> ${escapeHtmlShell(trShell('privacy.deletion', 'What deletion removes'))}</a>
+        </div>
+      </div>
+
       <div class="card fm-danger-zone">
         <h2 class="card-title">${escapeHtmlShell(trShell('account.danger.title', 'Danger zone'))}</h2>
         <p class="fm-danger-text">${escapeHtmlShell(trShell('account.danger.text', 'Delete your Finman account and all of its data. This cannot be undone.'))}</p>
@@ -2172,6 +2188,7 @@ function renderSettingsPage() {
 
   document.getElementById('profile-form').addEventListener('submit', withBusyForm(handleProfileUpdate));
   document.getElementById('password-form').addEventListener('submit', withBusyForm(handlePasswordUpdate));
+  bindSignInMethod();
   const vaultRk = document.getElementById('vault-new-rk');
   if (vaultRk) vaultRk.addEventListener('click', () => window.FMVault.newRecoveryKey().catch((e) => showNotification(e.message, 'error')));
   const vaultLock = document.getElementById('vault-lock');
@@ -2211,6 +2228,39 @@ function renderSettingsPage() {
 // Account deletion (Settings -> Danger zone). Required by the App Store
 // (5.1.1(v)) and Google Play; the same flow runs on the website.
 // ---------------------------------------------------------------------------
+// Older cached profiles may not carry hasPassword, so ask the server once.
+async function loadHasPassword() {
+  if (!appState.user || typeof appState.user.hasPassword !== 'undefined') return;
+  try {
+    const r = await fetchWithAuth('/api/auth/me');
+    if (!r.ok) return;
+    const body = await r.json();
+    const u = body && (body.user || body.data || body);
+    if (u && typeof u.hasPassword !== 'undefined') appState.user.hasPassword = !!u.hasPassword;
+  } catch (e) { /* the server answers wrong_password if it is needed */ }
+}
+
+// Settings (23.12): somebody who signs in with Google or Apple only has no password, so the
+// password form had no right answer for them. With a password, a new email asks for it.
+async function bindSignInMethod() {
+  const email = document.getElementById('settings-email');
+  const group = document.getElementById('settings-email-password-group');
+  if (!email || !group) return;
+  const sync = () => {
+    const current = String((appState.user && appState.user.email) || '').toLowerCase();
+    group.hidden = email.readOnly || email.value.trim().toLowerCase() === current;
+  };
+  email.addEventListener('input', sync);
+  await loadHasPassword();
+  if (!email.isConnected || !appState.user || appState.user.hasPassword !== false) return;
+  email.readOnly = true;
+  document.getElementById('settings-email-hint').hidden = false;
+  sync();
+  document.getElementById('password-card').innerHTML = `
+        <h2 class="card-title">${escapeHtmlShell(trShell('account.social.title', 'Sign-in'))}</h2>
+        <p>${escapeHtmlShell(trShell('account.social.text', 'You sign in with Google or Apple. Finman has no password for this account, so there is nothing to change here.'))}</p>`;
+}
+
 // Settings -> Emails: server-side switches (GET/PUT /api/auth/email-prefs).
 async function bindEmailPrefs() {
   const weekly = document.getElementById('pref-weekly');
@@ -2250,18 +2300,8 @@ function trShell(key, fallback) {
 
 async function openDeleteAccountModal() {
   if (typeof UI === 'undefined' || !UI || typeof UI.modal !== 'function') return;
-  // hasPassword decides whether the server wants the password; older cached
-  // profiles may not carry it, so ask the server once.
-  if (appState.user && typeof appState.user.hasPassword === 'undefined') {
-    try {
-      const r = await fetchWithAuth('/api/auth/me');
-      if (r.ok) {
-        const body = await r.json();
-        const u = body && (body.user || body.data || body);
-        if (u && typeof u.hasPassword !== 'undefined') appState.user.hasPassword = !!u.hasPassword;
-      }
-    } catch (e) { /* the server answers wrong_password if it is needed */ }
-  }
+  // hasPassword decides whether the server wants the password.
+  await loadHasPassword();
   const needsPassword = !appState.user || appState.user.hasPassword !== false;
   const passwordField = needsPassword ? `
         <div class="form-group">
@@ -2275,7 +2315,8 @@ async function openDeleteAccountModal() {
     body: `
       <form id="delete-account-form" class="fm-delete-form" novalidate>
         <p>${escapeHtmlShell(trShell('account.delete.body', 'Everything in your Finman account is erased for good.'))}</p>
-        <p class="fm-delete-export">${escapeHtmlShell(trShell('account.delete.export', 'Want a copy first? Download a backup in Backups and data export.'))}</p>
+        <p class="fm-delete-export">${escapeHtmlShell(trShell('account.delete.export', 'Want a copy first? Download a backup in Backups and data export.'))}
+        <a href="https://finman.money/delete-account/" target="_blank" rel="noopener">${escapeHtmlShell(trShell('account.delete.what', 'What is deleted and what is kept'))}</a></p>
         ${window.FMFeedback ? window.FMFeedback.exitHtml() : ''}
         <div class="form-group">
           <label class="form-label" for="delete-account-confirm">${escapeHtmlShell(trShell('account.delete.typeLabel', 'Type DELETE to confirm'))}</label>

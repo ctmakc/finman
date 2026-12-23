@@ -98,6 +98,7 @@
 :root .fb-exit-opts { clear: both; display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 :root .fb-exit-opt { cursor: pointer; }
 :root .fb-exit textarea[hidden] { display: none; }
+:root .fb-exit-note { margin: 10px 0 0; color: var(--fm-ink-2); font-size: 0.85rem; line-height: 1.45; }
 @media (max-width: 480px) {
   :root .fb-exit-opt span { padding: 6px 10px; font-size: 0.84rem; }
 }

@@ -2450,6 +2450,7 @@ html[data-theme="dark"]  { color-scheme: dark; }
   color: var(--text-secondary);
   margin-top: 0.25rem;
 }
+.form-hint[hidden] { display: none; }
 
 /* Теги */
 .tags-header {

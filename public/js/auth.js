@@ -6,11 +6,24 @@ async function handleProfileUpdate(e) {
     
     const email = document.getElementById('settings-email').value;
     const fullName = document.getElementById('settings-fullname').value;
+    const pwInput = document.getElementById('settings-email-password');
+    const emailChanging = email.trim().toLowerCase() !== String((appState.user && appState.user.email) || '').toLowerCase();
+    if (emailChanging && pwInput && !pwInput.value) {
+      showNotification(t('account.email.passwordError'), 'error');
+      pwInput.focus();
+      return;
+    }
     
     try {
+      const payload = { email: email.trim(), fullName };
+      if (emailChanging && pwInput) {
+        payload.currentPassword = window.FMVault
+          ? (await window.FMVault.passwordFields(pwInput.value, null)).currentPassword
+          : pwInput.value;
+      }
       const response = await fetchWithAuth('/api/auth/me', {
         method: 'PUT',
-        body: JSON.stringify({ email, fullName })
+        body: JSON.stringify(payload)
       });
       
       if (!response.ok) {
@@ -27,6 +40,10 @@ async function handleProfileUpdate(e) {
         email: userData.email,
         fullName: userData.fullName
       };
+      if (pwInput) {
+        pwInput.value = '';
+        document.getElementById('settings-email-password-group').hidden = true;
+      }
       
       showNotification(t('auth.profile.updated'), 'success');
     } catch (error) {
