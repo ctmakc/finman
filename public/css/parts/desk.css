@@ -444,3 +444,12 @@ html:root { font-size: 15px; }
 }
 :root .sd-row:is([data-open-tx], [data-open-account]):focus-visible { outline: 2px solid var(--sd-money); outline-offset: -2px; }
 :root .sd-chip-account { display: inline-flex; align-items: center; gap: 8px; }
+/* 23.12: narrow windows with the rail (iPad 13" portrait, iPad 11" landscape): the side column is
+   wider and its form is one field per row, so inputs stay inside the card. */
+:root .sd-quick :is(label, input, select) { min-width: 0; max-width: 100%; }
+:root .sd-quick :is(input, select) { width: 100%; box-sizing: border-box; }
+@media (min-width: 1024px) and (max-width: 1239px) {
+  :root .sd-home { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+  :root .sd-quick { grid-template-columns: minmax(0, 1fr); }
+  :root .sd-home .dashboard-charts { grid-template-columns: minmax(0, 1fr); }
+}
