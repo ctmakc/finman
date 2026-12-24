@@ -395,7 +395,8 @@ test('after a refusal the page is loaded again even if a screen has written defa
   await b.vault.syncNow();
   const bike = idOf(await a.call('POST', '/api/networth/assets', asset('Bike from A')));
   await a.vault.syncNow();
-  await a.call('GET', '/api/widgets');
+  await sleep(1500);
+  clearTimeout(a.state.syncTimer); // nothing is waiting to be uploaded any more
   a.state.engine.dirty = true; // what a read that writes leaves behind
   a.net.dialog = false;
   await sleep(50);
