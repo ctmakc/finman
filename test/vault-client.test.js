@@ -63,6 +63,8 @@ function tab(device) {
     addEventListener() {},
     fetch: (u, init) => {
       if (net.offline) return Promise.reject(new TypeError('Failed to fetch'));
+      const download = !(init && init.method) && String(u).includes('/api/vault/blob');
+      if (download && net.slow) { const wait = net.slow; net.slow = null; return wait().then(() => fetch(new URL(u, home), init)); }
       const sent = fetch(new URL(u, home), init);
       // The server takes the upload, the tab is closed before it hears back.
       const upload = init && init.method === 'PUT' && String(u).includes('/api/vault/blob');
@@ -78,8 +80,9 @@ function tab(device) {
     setItem: (k, v) => device.local.set(k, String(v)),
     removeItem: (k) => device.local.delete(k),
   };
-  const document = { addEventListener() {}, getElementById: () => null, querySelector: () => null, visibilityState: 'visible' };
-  const location = { href: base + '/', origin: base, pathname: '/' };
+  const document = { addEventListener() {}, getElementById: () => null, querySelector: () => null,
+    querySelectorAll: (q) => (q === '.modal-backdrop' && net.dialog ? [{ offsetParent: {} }] : []), visibilityState: 'visible' };
+  const location = { href: base + '/', origin: base, pathname: '/', reload: () => { net.reloads = (net.reloads || 0) + 1; } };
   // eslint-disable-next-line no-new-func
   new Function('window', 'document', 'localStorage', 'indexedDB', 'location', 'navigator', SRC)(
     window, document, localStorage, idbFake(device.idb), location, {});
@@ -321,6 +324,101 @@ test('a queue stored without marks keeps what came before the first unnamed row'
   }, (y) => y.call('POST', '/api/networth/assets', asset('House from B')));
   expect(rows(t, 'transactions', 'description')).toContain('before');
   expect(t.state.engine.query("SELECT current_amount AS v FROM savings_goals WHERE name = 'Trip'")[0].v).toBe(20);
+});
+
+test('a list drawn before a conflict cannot change the rows of the other device', async () => {
+  const a = await signUp('screen@example.com', 'Screen-Pass-1224!');
+  const old = idOf(await a.t.call('POST', '/api/networth/assets', asset('Known to both')));
+  await a.t.vault.syncNow();
+  const other = newDevice();
+  other.local.set('token', a.device.local.get('token'));
+  const b = tab(other);
+  b.state.loginCtx = { kdf: 'fm1', master: a.master };
+  expect(await b.vault.ensureReady(await user(other))).toBe(true);
+  a.t.net.offline = true;
+  const bike = idOf(await a.t.call('POST', '/api/networth/assets', asset('Bike from A')));
+  await sleep(1500);
+  clearTimeout(a.t.state.syncTimer);
+  await b.call('POST', '/api/networth/assets', asset('House from B'));
+  await b.vault.syncNow();
+  a.t.net.offline = false;
+  a.t.net.dialog = true; // a form is open: the page is not reloaded under it
+  await a.t.vault.syncNow();
+  await sleep(50);
+  expect(a.t.net.reloads || 0).toBe(0);
+  const no = await ask(a.t, 'DELETE', '/api/networth/assets/' + bike);
+  expect([no.status, no.body.code]).toEqual([409, 'OLD_SCREEN']);
+  expect((await ask(a.t, 'PUT', '/api/networth/assets/' + old, asset('Known, edited'))).status).toBeLessThan(400);
+  expect(rows(a.t, 'manual_assets', 'name')).toEqual(['Bike from A', 'House from B', 'Known, edited']);
+  a.t.net.dialog = false;
+  await a.t.vault.syncNow();
+  await sleep(50);
+  expect(a.t.net.reloads).toBeGreaterThan(0);
+  const again = tab(a.device);
+  expect(await again.vault.ensureReady(await user(a.device))).toBe(true);
+  const now = again.state.engine.query("SELECT id AS v FROM manual_assets WHERE name = 'Bike from A'")[0].v;
+  expect((await ask(again, 'DELETE', '/api/networth/assets/' + now)).status).toBeLessThan(400);
+  expect(rows(again, 'manual_assets', 'name')).toEqual(['House from B', 'Known, edited']);
+});
+
+// Two open devices that both know the same empty vault.
+async function pair(email) {
+  const a = await signUp(email, 'Pair-Pass-1224!');
+  await a.t.vault.syncNow();
+  const other = newDevice();
+  other.local.set('token', a.device.local.get('token'));
+  const b = tab(other);
+  b.state.loginCtx = { kdf: 'fm1', master: a.master };
+  expect(await b.vault.ensureReady(await user(other))).toBe(true);
+  return [a.t, b];
+}
+
+test('a row added while the other version is downloading keeps its number off the rows of the other device', async () => {
+  const [a, b] = await pair('late@example.com');
+  a.net.dialog = true;
+  await b.call('POST', '/api/networth/assets', asset('House from B'));
+  await b.call('POST', '/api/networth/assets', asset('Boat from B'));
+  await b.vault.syncNow();
+  await a.call('POST', '/api/networth/assets', asset('Bike from A'));
+  let late;
+  a.net.slow = async () => { late = idOf(await a.call('POST', '/api/networth/assets', asset('Late from A'))); };
+  await a.vault.syncNow();
+  expect(late).toBe(2);
+  expect((await ask(a, 'DELETE', '/api/networth/assets/' + late)).status).toBe(409);
+  expect(rows(a, 'manual_assets', 'name')).toEqual(['Bike from A', 'Boat from B', 'House from B', 'Late from A']);
+});
+
+test('after two conflicts in a row the first numbers on the page are still guarded', async () => {
+  const [a, b] = await pair('twice@example.com');
+  a.net.dialog = true;
+  await b.call('POST', '/api/networth/assets', asset('House from B'));
+  await b.vault.syncNow();
+  const bike = idOf(await a.call('POST', '/api/networth/assets', asset('Bike from A')));
+  await a.vault.syncNow();
+  await b.call('POST', '/api/networth/assets', asset('Car from B'));
+  await b.vault.syncNow();
+  await a.call('POST', '/api/networth/assets', asset('After'));
+  await a.vault.syncNow();
+  expect((await ask(a, 'DELETE', '/api/networth/assets/' + bike)).status).toBe(409);
+  expect(rows(a, 'manual_assets', 'name')).toEqual(['After', 'Bike from A', 'Car from B', 'House from B']);
+});
+
+test('a conflict without rows made here does not reload the page', async () => {
+  const a = await signUp('calm@example.com', 'Calm-Pass-1224!');
+  const old = idOf(await a.t.call('POST', '/api/networth/assets', asset('Known to both')));
+  await a.t.vault.syncNow();
+  const other = newDevice();
+  other.local.set('token', a.device.local.get('token'));
+  const b = tab(other);
+  b.state.loginCtx = { kdf: 'fm1', master: a.master };
+  expect(await b.vault.ensureReady(await user(other))).toBe(true);
+  await b.call('POST', '/api/networth/assets', asset('House from B'));
+  await b.vault.syncNow();
+  await a.t.call('PUT', '/api/networth/assets/' + old, asset('Known, edited'));
+  await a.t.vault.syncNow();
+  await sleep(50);
+  expect(a.t.net.reloads || 0).toBe(0);
+  expect(rows(a.t, 'manual_assets', 'name')).toEqual(['House from B', 'Known, edited']);
 });
 
 test('an upload the page never heard back from is not applied twice', async () => {
