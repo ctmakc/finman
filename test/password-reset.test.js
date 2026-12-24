@@ -258,3 +258,28 @@ test('an encrypted vault survives the reset and opens with the new password afte
   const after = (await ctx.request.get('/api/vault/meta').set(B)).body;
   expect(Buffer.from(await C.unwrap(await C.kekFromMaster(master), after.wrapped_pw, C.wrapAad(u.id, 'pw')))).toEqual(Buffer.from(vk));
 });
+
+test('a reset disconnects AI apps: the old tokens of a script and of an MCP app answer 401', async () => {
+  const u = await register('apps@example.com', 'Apps-Pass-1223!');
+  const A = { Authorization: `Bearer ${u.token}` };
+  const made = await ctx.request.post('/api/v1/tokens').set(A).send({ name: 'script' });
+  const pat = made.body.data.token.token;
+  const oauth = require('../services/mcp/oauth');
+  const access = oauth.ACCESS_PREFIX + 'reset-test-token';
+  await db.run(`INSERT INTO oauth_tokens (token_hash, kind, client_id, user_id, scope, tv, family, expires_at) VALUES (?, 'access', 'c', ?, '', 0, 'fam', ?)`,
+    [crypto.createHash('sha256').update(access).digest('hex'), u.id, Math.floor(Date.now() / 1000) + 3600]);
+  const rpc = (t) => ctx.request.post('/mcp').set('Authorization', `Bearer ${t}`).set('Accept', 'application/json, text/event-stream')
+    .send({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  expect((await rpc(pat)).status).toBe(200);
+  expect((await rpc(access)).status).toBe(200);
+
+  await forgot('apps@example.com');
+  const derived = await C.authToken(await C.deriveMaster('Another-Pass-1223!', u.salt, FAST));
+  expect((await change(keyOf(letters()[0]), derived, { kdf_salt: u.salt })).status).toBe(200);
+
+  expect((await rpc(pat)).status).toBe(401);
+  expect((await rpc(access)).status).toBe(401);
+  for (const t of ['personal_access_tokens', 'oauth_tokens']) {
+    expect((await db.get(`SELECT COUNT(*) AS n FROM ${t} WHERE user_id = ?`, [u.id])).n).toBe(0);
+  }
+});
