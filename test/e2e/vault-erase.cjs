@@ -73,7 +73,7 @@ const signIn = async (p, password) => {
     const token = crypto.randomBytes(32).toString('hex');
     execSync(`${RESET_CMD} '${email}' ${crypto.createHash('sha256').update(token).digest('hex')}`, { stdio: 'inherit' });
     const p = await mk();
-    await p.goto(`${BASE}/?fm_qa=1#reset=${token}`);
+    await p.goto(`${BASE}/reset-password?fm_qa=1#reset=${token}`);
     await p.waitForSelector('#reset-password', { state: 'visible' });
     await p.fill('#reset-password', NEW); await p.click('#reset-submit');
     await p.waitForFunction(() => document.getElementById('login-notice').textContent);
