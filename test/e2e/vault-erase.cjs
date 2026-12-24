@@ -21,7 +21,7 @@ const inApp = (p) => p.waitForFunction(() => window.FMVault && FMVault.status().
 const saved = (p) => p.waitForFunction(() => { const s = FMVault.status(); return s.mode === 'vault' && !s.dirty && !s.pending; }, null, { timeout: 30000 })
   .catch(async (e) => { console.log('unsaved', await p.evaluate(() => JSON.stringify({ s: FMVault.status(), v: FMVault._state.version, f: FMVault._state.saveFails, ops: FMVault._state.pending.map((o) => o.method + ' ' + o.url), o: !!document.getElementById('fmv-overlay'), text: document.body.innerText.slice(0, 300) }))); throw e; });
 const api = (p, url, body) => p.evaluate(async ([u, b]) => (await window.fetchWithAuth(u, b ? { method: 'POST', body: JSON.stringify(b) } : {})).json(), [url, body]);
-const names = async (p) => { const j = await api(p, '/api/accounts'); return ([j, j.all, j.own, j.data].find(Array.isArray) || []).map((a) => a.name).sort(); };
+const names = async (p) => { const j = await api(p, '/api/accounts'); return ([j, j.all, j.own, j.data].find(Array.isArray) || []).filter((a) => !a.is_demo).map((a) => a.name).sort(); };
 async function shot(p, name) {
   for (const [w, h] of [[390, 844], [1440, 900]]) {
     await p.setViewportSize({ width: w, height: h });
@@ -111,15 +111,8 @@ const signIn = async (p, password) => {
     await saved(q);
     await q.context().close();
     await p.unroute('**/api/vault/blob');
-    p.on('console', (m) => { if (/Vault/.test(m.text())) console.log('console:', m.text().slice(0, 200)); });
-    const stored = () => p.evaluate(() => new Promise((res) => {
-      const q = indexedDB.open('finman-vault', 1);
-      q.onsuccess = () => { const s = q.result.transaction('kv').objectStore('kv'); const k = s.getAllKeys(); k.onsuccess = () => { const b = k.result.find((x) => x.startsWith('blob:')); const g = s.get(b); g.onsuccess = () => res(JSON.stringify({ v: g.result && g.result.version, dirty: g.result && g.result.dirty, ops: g.result && !!g.result.ops, inflight: g.result && g.result.inflight && g.result.inflight.to, meta: FMVault._state.version, pending: FMVault._state.pending.length })); }; };
-    }));
-    console.log('before reload', await stored(), await names(p));
     await p.reload();
     await inApp(p);
-    console.log('after reload', await stored(), await names(p));
     await saved(p);
     ok((await names(p)).join() === 'New start,Offline cash,Other device', 'the offline edit survived the reload');
 
