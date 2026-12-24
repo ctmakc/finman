@@ -644,6 +644,11 @@
     st.engine.query('INSERT OR IGNORE INTO vault_applied_ops (oid) VALUES (?)', [op.oid]);
     st.engine.query('DELETE FROM vault_applied_ops WHERE rowid <= (SELECT MAX(rowid) FROM vault_applied_ops) - 5000');
   }
+  function queueOp(op) {
+    if (!st.pending.length) op.base = st.synced; // what both devices know, see replayOps
+    st.pending.push(op);
+    st.engine.dirty = true;
+  }
   function wasApplied(op) {
     if (!op.oid) return false;
     try { return st.engine.query('SELECT 1 FROM vault_applied_ops WHERE oid = ?', [op.oid]).length > 0; } catch (_) { return false; } // no table yet
@@ -666,27 +671,53 @@
     transactionId: 'transactions', transaction_id: 'transactions', budgetId: 'budgets', budget_id: 'budgets',
   };
   const REF_LISTS = { tagIds: 'currency/tags', tag_ids: 'currency/tags', transactionIds: 'transactions', transaction_ids: 'transactions' };
-  // Requests that create exactly one row, and the collections where they may add one more unseen.
-  // Any other POST (an import, a payment, a shared expense) may create rows we cannot name.
-  const PLAIN_CREATE = { accounts: ['transactions'], transactions: [], goals: [], debts: [], budgets: [], recurring: [],
-    'networth/assets': [], 'calendar/events': [], 'currency/tags': [] };
+  // Requests that create one row and name it in the answer: later requests can follow it.
+  const PLAIN_CREATE = new Set(['accounts', 'transactions', 'goals', 'debts', 'budgets', 'recurring', 'networth/assets', 'calendar/events', 'currency/tags']);
   const PATH_ALIAS = { 'currency/transaction': 'transactions', 'bank-api/sync-transactions': 'accounts', reconcile: 'accounts' };
   const pathKey = (seg, i) => { const k = i === 3 ? seg[2] : seg[2] + '/' + seg[i - 1]; return PATH_ALIAS[k] || k; };
   const createKey = (url) => url.split('?')[0].split('/').slice(2).filter(Boolean).join('/');
+  const TABLE_OF = { accounts: 'accounts', transactions: 'transactions', categories: 'categories', budgets: 'budgets', debts: 'debts',
+    receipts: 'receipts', goals: 'savings_goals', recurring: 'recurring_payments', 'networth/assets': 'manual_assets',
+    'calendar/events': 'calendar_events', 'currency/tags': 'tags' };
+
+  // The last id given out in every table. SQLite never gives an AUTOINCREMENT id twice, so an id at
+  // or below this mark in the version both devices started from means the same row on both.
+  function lastIds() {
+    const out = {};
+    try { for (const r of st.engine.query('SELECT name, seq FROM sqlite_sequence')) out[r.name] = Number(r.seq); } catch (_) { /* nothing inserted yet */ }
+    return out;
+  }
+
+  // A queue stored by a version without marks: old is what lies below the first row it created. After
+  // a request that may create rows it does not name (an import, a payment) nothing is sure to be old.
+  function marksOf(ops) {
+    const out = {};
+    for (const t of Object.values(TABLE_OF)) out[t] = Infinity;
+    for (const op of ops) {
+      if (op.method !== 'POST') continue;
+      const key = createKey(op.url);
+      if (!PLAIN_CREATE.has(key) || !op.made) return {};
+      out[TABLE_OF[key]] = Math.min(out[TABLE_OF[key]], Number(op.made.id) - 1);
+      if (key === 'accounts') out.transactions = 0; // the opening balance is a transaction
+    }
+    return out;
+  }
 
   // Runs stored requests on the engine that now holds the server's version. A row created again
   // may get another id (the other device used that number): requests about it follow the new one.
-  // A request is sent only when every id in it is known to mean the same row: created in this very
-  // queue and followed, or older than everything the queue created. All others are dropped, so an
-  // offline change never lands on a row of the other device.
+  // A request is sent only when every id in it is known to mean the same row: already there in the
+  // version the queue was built on (ops[0].base), or created in this queue and followed. All others
+  // are dropped, so an offline change never lands on a row of the other device.
   async function replayOps(ops) {
+    st.synced = lastIds();
+    const had = ops.map(wasApplied); // the server copy holds these already, with everything before them
+    const h = had.lastIndexOf(true);
+    const base = (h < 0 ? ops[0] && ops[0].base : ops[h + 1] && ops[h + 1].top) || marksOf(ops.slice(h + 1));
     const moved = {}; // 'accounts:5' -> its id now, or null = was not created
-    const first = {}; // 'accounts' -> the lowest id this queue created there
-    const unseen = new Set(); // collections that may hold rows of this queue without a known id; '*' = any
     const done = [];
-    let had = 0;
-    for (const op of ops) {
-      if (wasApplied(op)) { had++; continue; } // the server copy holds it already
+    for (let i = h + 1; i < ops.length; i++) {
+      const op = ops[i];
+      const now = op.top || {};
       let lost = false;
       const to = (res, id) => {
         const k = res + ':' + id;
@@ -694,19 +725,21 @@
           if (moved[k] === null) { lost = true; return id; }
           return typeof id === 'string' ? String(moved[k]) : moved[k];
         }
-        if (unseen.has('*') || unseen.has(res) || (res in first && Number(id) >= first[res])) lost = true;
+        const table = TABLE_OF[res];
+        if (!table) return guess(id);
+        if (Number(id) > (base[table] || 0)) lost = true;
         return id;
       };
-      // An id of a collection we do not know: safe only below everything this queue created.
-      const guess = (id) => { if (unseen.size || Object.values(first).some((n) => Number(id) >= n)) lost = true; return id; };
+      // An id of a table we do not know: safe unless some table got a row with this number offline.
+      const guess = (id) => {
+        if (!op.top || Object.keys(now).some((n) => Number(id) > (base[n] || 0) && Number(id) <= now[n])) lost = true;
+        return id;
+      };
       const isId = (v) => (typeof v === 'number' && Number.isInteger(v)) || (typeof v === 'string' && /^\d+$/.test(v));
       const [path, query] = op.url.split('?');
       const seg = path.split('/');
-      for (let i = 3; i < seg.length; i++) {
-        if (!isId(seg[i])) continue;
-        const key = pathKey(seg, i);
-        seg[i] = i === 3 || key in PLAIN_CREATE ? to(key, seg[i]) : guess(seg[i]);
-      }
+      // seg = ['', 'api', 'accounts', '5']: the number after a name belongs to that name
+      for (let j = 3; j < seg.length; j++) if (isId(seg[j])) seg[j] = to(pathKey(seg, j), seg[j]);
       let body = op.body;
       if (body && typeof body === 'object' && !Array.isArray(body) && !(body instanceof Uint8Array)) {
         body = Object.assign({}, body);
@@ -719,7 +752,7 @@
           } else if (/(Id|_id)$/.test(f) && isId(v)) body[f] = guess(v);
         }
       }
-      const next = Object.assign({}, op, { url: seg.join('/') + (query != null ? '?' + query : ''), body });
+      const next = Object.assign({}, op, { url: seg.join('/') + (query != null ? '?' + query : ''), body, base: done.length ? undefined : st.synced, top: lastIds() });
       let made = null;
       if (!lost) {
         try {
@@ -727,16 +760,10 @@
           if (res.status < 400) { markApplied(next); made = madeBy(next, res); next.made = made || undefined; done.push(next); }
         } catch (_) { /* skip op */ }
       }
-      if (op.method === 'POST') {
-        const key = createKey(op.url);
-        if (key in PLAIN_CREATE && op.made) {
-          moved[key + ':' + op.made.id] = made ? made.id : null;
-          first[key] = Math.min(first[key] ?? Infinity, Number(op.made.id));
-          for (const res of PLAIN_CREATE[key]) unseen.add(res);
-        } else unseen.add('*');
-      }
+      const key = createKey(op.url);
+      if (op.method === 'POST' && op.made && PLAIN_CREATE.has(key)) moved[key + ':' + op.made.id] = made ? made.id : null;
     }
-    if (done.length + had < ops.length) console.warn('Finman Vault: ' + (ops.length - done.length - had) + ' unsent change(s) no longer applied');
+    if (done.length + h + 1 < ops.length) console.warn('Finman Vault: ' + (ops.length - done.length - h - 1) + ' unsent change(s) no longer applied');
     return done;
   }
 
@@ -760,6 +787,7 @@
       // The local copy holds everything that was sent plus anything written after it:
       // keep it on top of the new version and upload it again.
       const rest = ops.slice(sent.sent || 0);
+      if (rest.length) rest[0].base = rest[0].top; // everything before it is on the server now
       await idbSet('blob:' + uid, { gen: generation(), version: st.meta.version, blob: cached.blob, dirty: true, inflight: null,
         ops: rest.length ? await sealOps(vk, rest, uid) : null });
       return { bytes: await C.decryptVault(vk, cached.blob, uid), dirty: true, ops: rest };
@@ -1084,9 +1112,10 @@
   // engine when they run, so an older snapshot never lands after a newer one.
   // `inflight` marks an upload the server may already have taken (see loadBytes).
   let localQueue = Promise.resolve();
-  // `flight` = the mark of the upload that will carry exactly this blob.
-  function saveLocal(dirty, flight) {
+  // `flight` = the mark of the upload that will carry exactly this blob, `sent.ids` = its last ids.
+  function saveLocal(dirty, flight, sent) {
     const job = async () => {
+      if (sent) sent.ids = lastIds();
       const blob = await C.encryptVault(st.vaultKey, st.engine.export(), st.user.id);
       // What the upload about to start carries, to recognise it on the server after a reload.
       // Only its own save signs the mark: a save still queued from before makes another blob.
@@ -1147,11 +1176,14 @@
         const sent = st.pending.length;
         st.engine.dirty = false;
         const flight = st.inflight = { to: st.version + 1, sent };
-        const blob = await saveLocal(true, flight);
+        const carried = {};
+        const blob = await saveLocal(true, flight, carried);
         try {
           st.version = await putBlob(blob, st.version);
           st.inflight = null;
           st.pending.splice(0, sent);
+          st.synced = carried.ids;
+          if (st.pending.length) st.pending[0].base = st.synced;
           // Changes made while the upload was in flight are not in `blob`: store the
           // current state on top of the new version and upload it next.
           if (st.engine.dirty || st.pending.length) {
@@ -1183,6 +1215,7 @@
           const n = st.pending.length;
           const again = await replayOps(st.pending.slice(0, n));
           st.pending = again.concat(st.pending.slice(n));
+          if (st.pending.length) st.pending[0].base = st.synced;
         }
       }
       saveFailed(); // four conflicts in a row
@@ -1214,13 +1247,12 @@
         if (job.action !== 'remove_demo') continue;
         const before = demoCounts();
         if (before.demoAccounts > 0) {
-          const op = { method: 'DELETE', url: '/api/onboarding/demo', headers: {}, body: {}, files: [] };
+          const op = { method: 'DELETE', url: '/api/onboarding/demo', headers: {}, body: {}, files: [], top: lastIds() };
           const res = await st.engine.handle(op);
           if (res.status >= 400) throw new Error('remove_demo: HTTP ' + res.status);
           op.oid = newOpId();
           markApplied(op);
-          st.pending.push(op);
-          st.engine.dirty = true;
+          queueOp(op);
           await saveLocal(true);
           await syncNow();
           if (st.engine.dirty || st.pending.length) throw new Error('remove_demo: vault not synced yet');
@@ -1308,14 +1340,14 @@
     const method = String((init && init.method) || (input instanceof Request && input.method) || 'GET').toUpperCase();
     if (!st.engine.isLocal(method, path.pathname)) return origFetch(input, init);
     const op = await toEngineRequest(input, init);
+    if (method !== 'GET' && method !== 'HEAD') op.top = lastIds();
     const res = await st.engine.handle(op);
     if (method !== 'GET' && method !== 'HEAD') journalWrite(method, path.pathname, res);
     if (method !== 'GET' && method !== 'HEAD' && res.status < 400) {
       op.made = madeBy(op, res) || undefined;
       op.oid = newOpId();
       markApplied(op); // no await since the write: every export that has one has the other
-      st.pending.push(op);
-      st.engine.dirty = true;
+      queueOp(op);
       saveLocal(true).catch(() => {});
       scheduleSync();
     }
@@ -1408,6 +1440,7 @@
           else if (st.meta.legacyRows > 0) await lateImport();
         }
       }
+      if (!st.pending.length) st.synced = lastIds();
       st.mode = 'vault';
       st.loginCtx = null;
       if (st.meta && Array.isArray(st.meta.actions) && st.meta.actions.length) await runActions();
