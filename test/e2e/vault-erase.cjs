@@ -16,6 +16,7 @@ const OLD = 'old-Violet-7312', NEW = 'new-Harbour-9941';
 const ok = (cond, what) => { if (!cond) throw new Error('FAILED: ' + what); console.log('ok', what); };
 const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.webp': 'image/webp' };
 let requests = 0;
+const sentToAi = [];
 
 const inApp = (p) => p.waitForFunction(() => window.FMVault && FMVault.status().mode === 'vault' && !document.getElementById('fmv-overlay'), null, { timeout: 60000 });
 const saved = (p) => p.waitForFunction(() => { const s = FMVault.status(); return s.mode === 'vault' && !s.dirty && !s.pending; }, null, { timeout: 30000 })
@@ -42,9 +43,18 @@ const signIn = async (p, password) => {
   const mk = async () => {
     const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', locale: 'en-CA' });
     const p = await c.newPage();
+    p.setDefaultTimeout(90000);
     p.on('pageerror', (e) => console.log('pageerror:', e.message));
     await c.route('**/*', (r) => {
       const u = new URL(r.request().url());
+      // A stand-in for the person's own AI provider: keeps what the vault sends it.
+      if (u.hostname === 'ai.example.com') {
+        const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' };
+        if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers });
+        if (/chat\/completions/.test(u.pathname)) sentToAi.push(r.request().postData() || '');
+        const body = /models/.test(u.pathname) ? { data: [{ id: 'proof' }] } : { choices: [{ message: { role: 'assistant', content: 'noted' } }] };
+        return r.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify(body) });
+      }
       if (u.origin !== new URL(BASE).origin) return r.abort();
       if (u.pathname.startsWith('/api/')) {
         if (/^\/api\/t(\/|$)/.test(u.pathname)) return r.fulfill({ status: 204, body: '' });
@@ -68,6 +78,10 @@ const signIn = async (p, password) => {
     await api(first, '/api/accounts', { name: 'Old records', type: 'checking', currency: 'CAD', balance: 41 });
     await saved(first);
     ok((await names(first)).includes('Old records'), 'account with old records saved');
+    const made = await api(first, '/api/v1/tokens', { name: 'script' });
+    const pat = made.data.token.token;
+    const mcp = async () => (await fetch(BASE + '/mcp', { method: 'POST', headers: { Authorization: `Bearer ${pat}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).status;
+    ok(await mcp() === 200, 'an AI-app token works before the reset');
     await first.context().close();
 
     // Forgot the password; no key, no device.
@@ -79,6 +93,7 @@ const signIn = async (p, password) => {
     await p.fill('#reset-password', NEW); await p.click('#reset-submit');
     await p.waitForFunction(() => document.getElementById('login-notice').textContent);
     await shot(p, '1-reset-done');
+    ok(await mcp() === 401, 'the old AI-app token gets 401 after the reset');
     await signIn(p, NEW);
     await p.waitForSelector('.fmv-erase');
     await shot(p, '2-locked');
@@ -98,6 +113,20 @@ const signIn = async (p, password) => {
     await api(p, '/api/accounts', { name: 'New start', type: 'checking', currency: 'CAD', balance: 5, bankName: 'RBC' });
     await saved(p);
     ok((await names(p)).join() === 'New start', 'the new vault takes data');
+
+    if (process.env.CHAT) {
+      const acc = (await api(p, '/api/accounts', { name: 'Chat proof', type: 'checking', currency: 'CAD', balance: 500, bankName: 'RBC' })).id;
+      const tx = (description, amount, date) => api(p, '/api/transactions', { accountId: acc, amount, type: 'expense', description, category: 'Shopping', date });
+      await tx('ZENITH OPTICAL', 317.45, '2026-03-04');
+      for (let i = 1; i <= 18; i += 1) await tx(`TEST GROCER ${i}`, 10 + i, `2026-12-${String(i).padStart(2, '0')}`);
+      await api(p, '/api/ai/my/keys', { provider: 'custom', key: 'proof-key-not-real-0000', model: 'proof', base_url: 'https://ai.example.com/v1' });
+      const reply = JSON.stringify(await api(p, '/api/ai/chat', { message: 'How much did I pay at Zenith Optical, and on what date?' }));
+      const prompt = sentToAi.join('');
+      ok(/TRANSACTIONS MATCHING/.test(prompt) && /ZENITH OPTICAL/.test(prompt) && /317\.45/.test(prompt) && /2026-03-04/.test(prompt),
+        'the chat model gets the purchase older than the last 15 operations (reply ' + reply.slice(0, 120) + ')');
+      await p.evaluate(async (id) => { await window.fetchWithAuth(`/api/accounts/${id}`, { method: 'DELETE' }); }, acc);
+      await saved(p);
+    }
 
     // Offline edit on this device, another device saves meanwhile, reload.
     await p.route('**/api/vault/blob', (r) => (r.request().method() === 'PUT' ? r.abort() : r.fallback()));
@@ -129,6 +158,10 @@ const signIn = async (p, password) => {
     await p.selectOption('#biw-target', value);
     await p.waitForFunction(() => { const b = document.getElementById('biw-commit'); return b && !b.disabled; });
     ok(true, 'after the choice the rows can be imported');
+    if (process.env.CLEANUP) {
+      const del = await p.evaluate(async (pw) => (await window.fetchWithAuth('/api/auth/me', { method: 'DELETE', body: JSON.stringify({ confirm: 'DELETE', password: (await window.FMVault.passwordFields(pw, null)).currentPassword }) })).status, NEW);
+      console.log('test account deleted, status', del);
+    }
     console.log('ALL OK', email, 'api requests', requests);
   } catch (e) {
     console.log(e.message.slice(0, 400), 'account', email, 'api requests', requests);
