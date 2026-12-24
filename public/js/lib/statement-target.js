@@ -58,5 +58,24 @@
     return '__new';
   }
 
-  return { pick: pick, words: words };
+  // A CSV or OFX file (debt D7): the person has not chosen an account. '' means «ask them»:
+  // the first account of the list is never taken just for being first.
+  // file: { currency, institution, account_last4 }.
+  function pickForFile(file, accounts) {
+    var fits = accounts.filter(function (a) { return !file.currency || !a.currency || a.currency === file.currency; });
+    if (!accounts.length || !fits.length) return '__new';
+    var num = file.account_last4;
+    var byNumber = num ? fits.filter(function (a) { return last4(a) === String(num); }) : [];
+    if (byNumber.length === 1) return String(byNumber[0].id);
+    var bank = words(file.institution);
+    if (!bank.length) return accounts.length === 1 ? String(accounts[0].id) : '';
+    var named = function (a) { return words(a.bank_name).concat(words(a.name)); };
+    var same = fits.filter(function (a) { return named(a).some(function (x) { return bank.indexOf(x) >= 0; }); });
+    if (same.length) return same.length === 1 ? String(same[0].id) : '';
+    var unnamed = fits.filter(function (a) { return !words(a.bank_name).length; });
+    if (!unnamed.length) return '__new';
+    return accounts.length === 1 ? String(unnamed[0].id) : '';
+  }
+
+  return { pick: pick, pickForFile: pickForFile, words: words };
 });
