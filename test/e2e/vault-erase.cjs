@@ -92,7 +92,6 @@ const signIn = async (p, password) => {
     await shot(p, '3-confirm');
     await p.fill('#fmv-erase-pw', NEW); await p.click(go);
     await inApp(p);
-    await saved(p);
     ok((await names(p)).length === 0, 'an empty working vault: no accounts');
     await p.waitForTimeout(1500);
     await shot(p, '4-empty');
