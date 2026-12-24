@@ -970,7 +970,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
     m.body.innerHTML = `
       ${stepHeader(2)}
       <div class="bank-preview-head">
-        <div class="bank-preview-file"><i class="fas fa-file-alt"></i> <strong>${bankEsc(p.fileName || state.file.name)}</strong></div>
+        <div class="bank-preview-file"><i class="fas fa-file-alt"></i> <strong>${bankEsc(p.fileName || state.file.name)}</strong>${state.accountId === '' ? '' : ` → <strong>${bankEsc(account ? account.name : 'New account')}</strong>`}</div>
         <div class="bank-preview-format">${presetLine}</div>
       </div>
       <div class="form-group">
