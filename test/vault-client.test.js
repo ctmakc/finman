@@ -223,6 +223,106 @@ test('an offline edit of an older row still survives next to offline creations',
   expect(rows(t, 'manual_assets', 'name')).toEqual(['House from B', 'New bike', 'Old car, sold']);
 });
 
+// A goal, a debt and an account both devices know; goal and debt payments make rows without a name.
+const money = async (x) => ({
+  acc: idOf(await x.call('POST', '/api/accounts', { name: 'Shared', currency: 'CAD', balance: 1000 })),
+  goal: idOf(await x.call('POST', '/api/goals', { name: 'Trip', targetAmount: 500, currency: 'CAD' })),
+});
+const expense = (accountId, description) => ({ accountId, amount: 7, type: 'expense', description, category: 'Food', date: '2026-12-20' });
+
+test('spending on a known account survives after a goal payment and a new account made offline', async () => {
+  const t = await awayAndBack('goal@example.com', async (x) => {
+    const m = await money(x);
+    m.tx = idOf(await x.call('POST', '/api/transactions', expense(m.acc, 'old tea')));
+    return m;
+  }, async (x, m) => {
+    await x.call('POST', '/api/goals/' + m.goal + '/contribute', { amount: 20 });
+    await x.call('POST', '/api/transactions', expense(m.acc, 'coffee after the goal'));
+    await x.call('POST', '/api/accounts', { name: 'Offline cash', currency: 'CAD', balance: 5 });
+    await x.call('PUT', '/api/transactions/' + m.tx, expense(m.acc, 'old tea, corrected'));
+  }, (y, m) => y.call('POST', '/api/transactions', expense(m.acc, 'from B')));
+  const seen = rows(t, 'transactions', 'description');
+  for (const d of ['coffee after the goal', 'from B', 'old tea, corrected']) expect(seen).toContain(d);
+  expect(seen).not.toContain('old tea');
+  expect(t.state.engine.query('SELECT current_amount AS v FROM savings_goals')[0].v).toBe(20);
+});
+
+test('with both tabs open a conflict keeps the later spending and spares the rows of the other device', async () => {
+  const a = await signUp('both@example.com', 'Both-Pass-1224!');
+  const m = await money(a.t);
+  await a.t.vault.syncNow();
+  const other = newDevice();
+  other.local.set('token', a.device.local.get('token'));
+  const b = tab(other);
+  b.state.loginCtx = { kdf: 'fm1', master: a.master };
+  expect(await b.vault.ensureReady(await user(other))).toBe(true);
+  await b.call('POST', '/api/networth/assets', asset('House from B'));
+  await b.vault.syncNow();
+  await a.t.call('POST', '/api/goals/' + m.goal + '/contribute', { amount: 20 });
+  await a.t.call('POST', '/api/transactions', expense(m.acc, 'first'));
+  const bike = idOf(await a.t.call('POST', '/api/networth/assets', asset('Bike')));
+  await a.t.call('DELETE', '/api/networth/assets/' + bike);
+  await a.t.vault.syncNow();
+  // A second round: the marks moved on with the saved version.
+  await b.vault.syncNow();
+  await a.t.call('POST', '/api/transactions', expense(m.acc, 'second'));
+  await a.t.vault.syncNow();
+  expect(rows(a.t, 'transactions', 'description')).toEqual(expect.arrayContaining(['first', 'second']));
+  expect(rows(a.t, 'manual_assets', 'name')).toEqual(['House from B']);
+});
+
+const ask = async (t, method, url, body) => {
+  const r = await t.window.fetch(url, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer x' }, body: body && JSON.stringify(body) });
+  return { status: r.status, body: await r.json().catch(() => null) };
+};
+
+test('a shared expense never lands on a member added by the other device', async () => {
+  let sent;
+  const t = await awayAndBack('members@example.com', async (x) => idOf(await x.call('POST', '/api/split/groups', { name: 'Flat', currency: 'CAD' })), async (x, g) => {
+    const alice = idOf((await ask(x, 'POST', `/api/split/groups/${g}/members`, { name: 'Alice' })).body);
+    const old = x.state.engine.query('SELECT MIN(id) AS v FROM split_members')[0].v;
+    sent = [
+      await ask(x, 'POST', `/api/split/groups/${g}/expenses`, { paid_by: alice, description: 'by Alice', amount: 30 }),
+      await ask(x, 'POST', `/api/split/groups/${g}/expenses`, { paid_by: old, description: 'for Alice', amount: 30, split_type: 'custom', shares: [{ member_id: alice, amount: 30 }] }),
+      await ask(x, 'POST', `/api/split/groups/${g}/expenses`, { paid_by: old, description: 'known payer', amount: 9 }),
+    ].map((r) => r.status);
+  }, (y, g) => ask(y, 'POST', `/api/split/groups/${g}/members`, { name: 'Bob' }));
+  expect(Math.max(...sent)).toBeLessThan(400);
+  const bob = t.state.engine.query("SELECT id AS v FROM split_members WHERE name = 'Bob'")[0].v;
+  expect(t.state.engine.query('SELECT description AS v FROM split_expenses WHERE paid_by = ?', [bob])).toEqual([]);
+  expect(rows(t, 'split_expenses', 'description')).not.toContain('for Alice');
+});
+
+test('a known subscription can be deleted offline whatever numbers other new rows get; a new purchase stays cleared', async () => {
+  const t = await awayAndBack('subs@example.com', async (x) => {
+    const acc = idOf(await x.call('POST', '/api/accounts', { name: 'Shared', currency: 'CAD', balance: 100 }));
+    const r = await ask(x, 'POST', '/api/subscriptions', { name: 'Old sub', amount: 5, currency: 'CAD', billing_cycle: 'monthly', start_date: '2026-12-01' });
+    expect(r.status).toBeLessThan(400);
+    return acc;
+  }, async (x, acc) => {
+    await x.call('POST', '/api/goals', { name: 'First goal', targetAmount: 5, currency: 'CAD' });
+    const sub = x.state.engine.query('SELECT id AS v FROM subscriptions')[0].v;
+    expect((await ask(x, 'DELETE', '/api/subscriptions/' + sub)).status).toBeLessThan(400);
+    const tx = idOf(await x.call('POST', '/api/transactions', expense(acc, 'checked')));
+    expect((await ask(x, 'POST', `/api/reconcile/${acc}/clear`, { txIds: [tx] })).status).toBeLessThan(400);
+  }, (y, acc) => y.call('POST', '/api/transactions', expense(acc, 'from B')));
+  expect(rows(t, 'subscriptions', 'name')).toEqual([]);
+  expect(t.state.engine.query('SELECT description AS d, cleared AS c FROM transactions WHERE cleared = 1')).toEqual([{ d: 'checked', c: 1 }]);
+});
+
+test('a queue stored without marks keeps what came before the first unnamed row', async () => {
+  const t = await awayAndBack('oldqueue@example.com', money, async (x, m) => {
+    await x.call('POST', '/api/transactions', expense(m.acc, 'before'));
+    await x.call('POST', '/api/goals/' + m.goal + '/contribute', { amount: 20 });
+    for (const op of x.state.pending) { delete op.base; delete op.top; }
+    await x.call('POST', '/api/goals', { name: 'Last', targetAmount: 1, currency: 'CAD' });
+    for (const op of x.state.pending) { delete op.base; delete op.top; }
+    await x.vault.syncNow();
+  }, (y) => y.call('POST', '/api/networth/assets', asset('House from B')));
+  expect(rows(t, 'transactions', 'description')).toContain('before');
+  expect(t.state.engine.query("SELECT current_amount AS v FROM savings_goals WHERE name = 'Trip'")[0].v).toBe(20);
+});
+
 test('an upload the page never heard back from is not applied twice', async () => {
   const a = await signUp('deaf@example.com', 'Deaf-Pass-1223!');
   await a.t.vault.syncNow();
