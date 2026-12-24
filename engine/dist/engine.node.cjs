@@ -23965,6 +23965,95 @@ var require_userAi = __commonJS({
   }
 });
 
+// lib/chatSearch.js
+var require_chatSearch = __commonJS({
+  "lib/chatSearch.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var STOP = new Set("the and for what when where which who how much many did does was were have has had buy bought spend spent pay paid cost last this that month year week ago from with about your you can could tell show find all any total money purchase purchases transaction transactions expense expenses income \u043A\u043E\u0433\u0434\u0430 \u0433\u0434\u0435 \u0447\u0442\u043E \u043A\u0430\u043A \u043A\u0430\u043A\u043E\u0439 \u043A\u0430\u043A\u0430\u044F \u043A\u0430\u043A\u0438\u0435 \u0441\u043A\u043E\u043B\u044C\u043A\u043E \u043A\u0443\u043F\u0438\u043B \u043A\u0443\u043F\u0438\u043B\u0430 \u043A\u0443\u043F\u0438\u043B\u0438 \u043F\u043E\u043A\u0443\u043F\u0430\u043B \u043F\u043E\u043A\u0443\u043F\u0430\u043B\u0430 \u043F\u043E\u043A\u0443\u043F\u043A\u0438 \u043F\u043E\u043A\u0443\u043F\u043A\u0430 \u043F\u043E\u0442\u0440\u0430\u0442\u0438\u043B \u043F\u043E\u0442\u0440\u0430\u0442\u0438\u043B\u0430 \u043F\u043E\u0442\u0440\u0430\u0442\u0438\u043B\u0438 \u0442\u0440\u0430\u0442\u0438\u043B \u043F\u043B\u0430\u0442\u0438\u043B \u043F\u043B\u0430\u0442\u0438\u043B\u0430 \u0437\u0430\u043F\u043B\u0430\u0442\u0438\u043B \u0437\u0430\u043F\u043B\u0430\u0442\u0438\u043B\u0430 \u0441\u0442\u043E\u0438\u043B \u0441\u0442\u043E\u0438\u043B\u0430 \u0441\u0442\u043E\u0438\u043B\u043E \u043C\u043E\u0439 \u043C\u043E\u044F \u043C\u043E\u0438 \u043C\u043D\u0435 \u043C\u0435\u043D\u044F \u0431\u044B\u043B \u0431\u044B\u043B\u0430 \u0431\u044B\u043B\u043E \u0431\u044B\u043B\u0438 \u044D\u0442\u043E \u044D\u0442\u043E\u0442 \u044D\u0442\u0430 \u044D\u0442\u0438 \u0435\u0441\u043B\u0438 \u0434\u043B\u044F \u0438\u043B\u0438 \u043F\u0440\u0438 \u043F\u0440\u043E \u0432\u0441\u0435 \u0432\u0441\u0435\u0433\u043E \u0434\u0435\u043D\u044C\u0433\u0438 \u0440\u0430\u0441\u0445\u043E\u0434\u044B \u0442\u0440\u0430\u0442\u044B \u0440\u0430\u0441\u0445\u043E\u0434 \u0434\u043E\u0445\u043E\u0434 \u0434\u043E\u0445\u043E\u0434\u044B \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0438 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u044F \u0440\u0430\u0437 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0439 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u044F\u044F \u043F\u0440\u043E\u0448\u043B\u044B\u0439 \u043F\u0440\u043E\u0448\u043B\u043E\u043C \u043C\u0435\u0441\u044F\u0446 \u043C\u0435\u0441\u044F\u0446\u0435 \u0433\u043E\u0434 \u0433\u043E\u0434\u0443 \u043D\u0435\u0434\u0435\u043B\u044F \u043A\u043E\u043B\u0438 \u0434\u0435 \u0449\u043E \u044F\u043A \u044F\u043A\u0438\u0439 \u044F\u043A\u0430 \u044F\u043A\u0456 \u0441\u043A\u0456\u043B\u044C\u043A\u0438 \u043A\u0443\u043F\u0438\u0432 \u043F\u0440\u0438\u0434\u0431\u0430\u0432 \u043F\u0440\u0438\u0434\u0431\u0430\u043B\u0430 \u0432\u0438\u0442\u0440\u0430\u0442\u0438\u0432 \u0432\u0438\u0442\u0440\u0430\u0442\u0438\u043B\u0430 \u043F\u043B\u0430\u0442\u0438\u0432 \u0441\u043F\u043B\u0430\u0442\u0438\u0432 \u0441\u043F\u043B\u0430\u0442\u0438\u043B\u0430 \u043A\u043E\u0448\u0442\u0443\u0432\u0430\u0432 \u043A\u043E\u0448\u0442\u0443\u0432\u0430\u043B\u0430 \u043C\u0456\u0439 \u043C\u043E\u044F \u043C\u043E\u0457 \u043C\u0435\u043D\u0456 \u0431\u0443\u0432 \u0431\u0443\u043B\u0430 \u0431\u0443\u043B\u043E \u0431\u0443\u043B\u0438 \u0446\u0435\u0439 \u0446\u044F \u0446\u0456 \u0434\u043B\u044F \u0430\u0431\u043E \u043F\u0440\u043E \u0432\u0441\u0456 \u0433\u0440\u043E\u0448\u0456 \u0432\u0438\u0442\u0440\u0430\u0442\u0438 \u0434\u043E\u0445\u0456\u0434 \u043E\u0441\u0442\u0430\u043D\u043D\u0456\u0439 \u043C\u0438\u043D\u0443\u043B\u043E\u043C\u0443 \u043C\u0456\u0441\u044F\u0446\u044C \u043C\u0456\u0441\u044F\u0446\u0456 \u0440\u0456\u043A \u0440\u043E\u0446\u0456".split(/\s+/));
+    var MONTHS = [
+      ["january", "jan", "\u044F\u043D\u0432\u0430\u0440", "\u0441\u0456\u0447\u0435\u043D\u044C", "\u0441\u0456\u0447\u043D\u0456", "\u0441\u0456\u0447\u043D\u044F"],
+      ["february", "feb", "\u0444\u0435\u0432\u0440\u0430\u043B", "\u043B\u044E\u0442\u0438\u0439", "\u043B\u044E\u0442\u043E\u043C\u0443", "\u043B\u044E\u0442\u043E\u0433\u043E"],
+      ["march", "mar", "\u043C\u0430\u0440\u0442", "\u0431\u0435\u0440\u0435\u0437"],
+      ["april", "apr", "\u0430\u043F\u0440\u0435\u043B", "\u043A\u0432\u0456\u0442"],
+      ["may", "\u043C\u0430\u0439", "\u043C\u0430\u0435", "\u043C\u0430\u044F", "\u0442\u0440\u0430\u0432"],
+      ["june", "jun", "\u0438\u044E\u043D", "\u0447\u0435\u0440\u0432"],
+      ["july", "jul", "\u0438\u044E\u043B", "\u043B\u0438\u043F"],
+      ["august", "aug", "\u0430\u0432\u0433\u0443\u0441\u0442", "\u0441\u0435\u0440\u043F"],
+      ["september", "sept", "sep", "\u0441\u0435\u043D\u0442\u044F\u0431\u0440", "\u0432\u0435\u0440\u0435\u0441"],
+      ["october", "oct", "\u043E\u043A\u0442\u044F\u0431\u0440", "\u0436\u043E\u0432\u0442"],
+      ["november", "nov", "\u043D\u043E\u044F\u0431\u0440", "\u043B\u0438\u0441\u0442\u043E\u043F\u0430\u0434"],
+      ["december", "dec", "\u0434\u0435\u043A\u0430\u0431\u0440", "\u0433\u0440\u0443\u0434"]
+    ];
+    var monthOf = (w) => MONTHS.findIndex((names) => names.some((n) => /^[a-z]+$/.test(n) || n.length <= 3 ? w === n : w.startsWith(n)));
+    var words = (text) => String(text || "").toLowerCase().replace(/ё/g, "\u0435").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    function stem(w) {
+      if (/[а-яіїєґ]/.test(w)) return w.length >= 6 ? w.slice(0, -2) : w.length === 5 ? w.slice(0, -1) : w;
+      return w.length >= 5 ? w.replace(/(es|s)$/, "") : w;
+    }
+    function parse(question) {
+      const text = String(question || "");
+      const amounts = [];
+      const years = [];
+      const bare = text.replace(/\d{1,3}(?:[ ,]\d{3})+(?:\.\d{1,2})?|\d+(?:[.,]\d{1,2})?/g, (m) => {
+        const n = Number(m.replace(/[ ,](?=\d{3})/g, "").replace(",", "."));
+        if (/^20\d\d$/.test(m)) years.push(m);
+        else if (n >= 5) amounts.push(n);
+        return " ";
+      });
+      const terms = [];
+      const months = [];
+      for (const w of words(bare)) {
+        const m = monthOf(w);
+        if (m >= 0 && (w !== "may" || /\bin may\b/i.test(text))) months.push(m + 1);
+        else if (w.length >= 2 && !STOP.has(w) && (w.length >= 3 || /^(tv|pc)$/.test(w))) terms.push(stem(w));
+      }
+      return { terms: [...new Set(terms)], amounts, months, years };
+    }
+    function search(question, rows, limit = 30) {
+      const q = parse(question);
+      const when = (r) => (!q.months.length || q.months.includes(Number(String(r.date).slice(5, 7)))) && (!q.years.length || q.years.includes(String(r.date).slice(0, 4)));
+      const dated = q.months.length || q.years.length ? rows.filter(when) : rows;
+      const scored = [];
+      if (q.terms.length || q.amounts.length) {
+        for (const r of dated) {
+          const hay = words([r.description, r.supplier, r.category, r.subcategory, r.note].join(" "));
+          let score = 0;
+          for (const t of q.terms) if (hay.some((w) => t.length >= 4 ? w.startsWith(t) : w === t)) score += 1;
+          const abs = Math.abs(Number(r.amount));
+          for (const a of q.amounts) if (Math.abs(abs - a) < (Number.isInteger(a) ? 1 : 5e-3)) score += 1;
+          if (score) scored.push({ r, score });
+        }
+      }
+      let found;
+      if (scored.length) {
+        const best = Math.max(...scored.map((x) => x.score));
+        found = scored.filter((x) => x.score === best).map((x) => x.r);
+      } else if ((q.months.length || q.years.length) && dated.length) {
+        found = dated;
+      } else return null;
+      const totals = {};
+      for (const r of found) {
+        const k = `${r.type === "income" ? "income" : "expense"} ${r.currency || ""}`.trim();
+        totals[k] = Math.round(((totals[k] || 0) + Math.abs(Number(r.amount) || 0)) * 100) / 100;
+      }
+      return { count: found.length, totals, rows: found.slice(0, limit) };
+    }
+    function toPrompt(result, searched) {
+      if (!result) return "";
+      const lines = [
+        `=== TRANSACTIONS MATCHING THIS QUESTION (searched all ${searched} transactions of the user) ===`,
+        `Matched: ${result.count}. Totals: ${Object.entries(result.totals).map(([k, v]) => `${k} ${v}`).join(", ")}.` + (result.count > result.rows.length ? ` The ${result.rows.length} newest are listed.` : "")
+      ];
+      for (const t of result.rows) {
+        lines.push(`- ${String(t.date).slice(0, 10)} ${t.type === "income" ? "+" : "-"}${Math.abs(t.amount)} ${t.currency || ""} ${t.category || "uncat"} "${t.description || ""}"${t.supplier ? ` (${t.supplier})` : ""}${t.note ? ` note: ${t.note}` : ""}`);
+      }
+      return lines.join("\n");
+    }
+    module2.exports = { parse, search, toPrompt };
+  }
+});
+
 // models/aiConversation.js
 var require_aiConversation = __commonJS({
   "models/aiConversation.js"(exports2, module2) {
@@ -24789,6 +24878,7 @@ var require_aiService = __commonJS({
     init_globals();
     var { query, get, run } = require_database();
     var money = require_money();
+    var chatSearch = require_chatSearch();
     var provider = require_aiProvider();
     var { AppError } = require_error();
     var AiConversation = require_aiConversation();
@@ -25096,6 +25186,23 @@ ${t}` : text;
         return text;
       }
     }
+    async function withFound(userId, message, text) {
+      try {
+        const rows = await query(
+          `SELECT t.date, t.type, t.amount, a.currency AS currency, t.description, t.category, t.subcategory, t.supplier, t.note
+         FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id
+        WHERE t.user_id = ? AND t.type IN ('income', 'expense') ORDER BY t.date DESC, t.id DESC`,
+          [userId]
+        );
+        const found = chatSearch.toPrompt(chatSearch.search(message, rows), rows.length);
+        return found ? `${text}
+
+${found}` : text;
+      } catch (err) {
+        logger.warn({ err: err && err.message, userId }, "aiService: transaction search skipped");
+        return text;
+      }
+    }
     function buildSystemPrompt(contextText) {
       return [
         insights.GROUNDING_SYSTEM,
@@ -25172,7 +25279,7 @@ ${t}` : text;
       }
       await AiConversation.addMessage(conversation.id, "user", String(message));
       const context = await buildFinancialContext(userId);
-      const system = buildSystemPrompt(await withTips(userId, context.text));
+      const system = buildSystemPrompt(await withFound(userId, String(message), await withTips(userId, context.text)));
       const history = await AiConversation.getMessages(conversation.id);
       const promptMessages = history.slice(-HISTORY_MESSAGE_LIMIT).filter((m) => m.role === "user" || m.role === "assistant").map((m) => ({ role: m.role, content: m.content }));
       const result = await provider.chat({
@@ -25216,7 +25323,7 @@ ${t}` : text;
       onStart({ conversationId: conversation.id });
       await AiConversation.addMessage(conversation.id, "user", String(message));
       const context = await buildFinancialContext(userId);
-      const system = buildSystemPrompt(await withTips(userId, context.text));
+      const system = buildSystemPrompt(await withFound(userId, String(message), await withTips(userId, context.text)));
       const history = await AiConversation.getMessages(conversation.id);
       const promptMessages = history.slice(-HISTORY_MESSAGE_LIMIT).filter((m) => m.role === "user" || m.role === "assistant").map((m) => ({ role: m.role, content: m.content }));
       if (aborted()) return { conversationId: conversation.id, aborted: true };
@@ -29626,7 +29733,7 @@ var require_routes = __commonJS({
 var require_schema = __commonJS({
   "engine/schema.sql"(exports2, module2) {
     module2.exports = `-- engine/schema.sql \u2014 GENERATED by engine/build.js from db/database.js initDatabase() + migrations/.
--- Do not edit. 81 tables, 41 migrations.
+-- Do not edit. 82 tables, 43 migrations.
 CREATE TABLE IF NOT EXISTS users (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           username TEXT UNIQUE NOT NULL,
@@ -29635,7 +29742,7 @@ CREATE TABLE IF NOT EXISTS users (
           full_name TEXT,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
           updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        , subscription_tier TEXT DEFAULT 'free', stripe_customer_id TEXT, stripe_subscription_id TEXT, google_id TEXT, avatar_url TEXT, org_id INTEGER REFERENCES organizations(id), timezone TEXT DEFAULT 'America/Toronto', ai_opt_in INTEGER NOT NULL DEFAULT 0, token_version INTEGER NOT NULL DEFAULT 0, lifecycle_opt_out INTEGER NOT NULL DEFAULT 0, email_verified_at DATETIME, email_verify_hash TEXT, email_verify_sent_at DATETIME, ref_code TEXT, referred_by INTEGER, apple_id TEXT, apple_refresh_token_enc TEXT, kdf TEXT NOT NULL DEFAULT 'legacy', kdf_salt TEXT, kdf_params TEXT, vault_state TEXT NOT NULL DEFAULT 'none', weekly_note_opt_out INTEGER NOT NULL DEFAULT 0);
+        , subscription_tier TEXT DEFAULT 'free', stripe_customer_id TEXT, stripe_subscription_id TEXT, google_id TEXT, avatar_url TEXT, org_id INTEGER REFERENCES organizations(id), timezone TEXT DEFAULT 'America/Toronto', ai_opt_in INTEGER NOT NULL DEFAULT 0, token_version INTEGER NOT NULL DEFAULT 0, lifecycle_opt_out INTEGER NOT NULL DEFAULT 0, email_verified_at DATETIME, email_verify_hash TEXT, email_verify_sent_at DATETIME, ref_code TEXT, referred_by INTEGER, apple_id TEXT, apple_refresh_token_enc TEXT, kdf TEXT NOT NULL DEFAULT 'legacy', kdf_salt TEXT, kdf_params TEXT, vault_state TEXT NOT NULL DEFAULT 'none', weekly_note_opt_out INTEGER NOT NULL DEFAULT 0, vault_generation INTEGER NOT NULL DEFAULT 0);
 ;;
 CREATE TABLE IF NOT EXISTS accounts (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -30703,6 +30810,16 @@ CREATE TABLE IF NOT EXISTS family_space_former (
         PRIMARY KEY (space_id, user_id)
       );
 ;;
+CREATE TABLE IF NOT EXISTS password_resets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash TEXT UNIQUE,
+        token_version INTEGER NOT NULL DEFAULT 0,
+        expires_at TEXT NOT NULL,
+        used_at TEXT,
+        created_at TEXT NOT NULL
+      );
+;;
 CREATE TABLE IF NOT EXISTS onboarding_progress (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL,
@@ -30832,6 +30949,8 @@ CREATE INDEX IF NOT EXISTS idx_family_space_members_space ON family_space_member
 ;;
 CREATE INDEX IF NOT EXISTS idx_family_space_invites_space ON family_space_invites (space_id);
 ;;
+CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets (user_id, created_at);
+;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('001_users_subscription');
 ;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('002_ai_conversations');
@@ -30913,6 +31032,10 @@ INSERT OR IGNORE INTO schema_migrations (name) VALUES ('041_family_spaces');
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('042_family_ledgers');
 ;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('043_family_key_rotation');
+;;
+INSERT OR IGNORE INTO schema_migrations (name) VALUES ('044_password_resets');
+;;
+INSERT OR IGNORE INTO schema_migrations (name) VALUES ('045_vault_generation');
 `;
   }
 });
@@ -32225,6 +32348,45 @@ var require_family_key_rotation = __commonJS({
   }
 });
 
+// migrations/044_password_resets.js
+var require_password_resets = __commonJS({
+  "migrations/044_password_resets.js"(exports2, module2) {
+    init_globals();
+    module2.exports = {
+      name: "044_password_resets",
+      async up(db2) {
+        await db2.run(`
+      CREATE TABLE IF NOT EXISTS password_resets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash TEXT UNIQUE,
+        token_version INTEGER NOT NULL DEFAULT 0,
+        expires_at TEXT NOT NULL,
+        used_at TEXT,
+        created_at TEXT NOT NULL
+      )
+    `);
+        await db2.run("CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets (user_id, created_at)");
+      }
+    };
+  }
+});
+
+// migrations/045_vault_generation.js
+var require_vault_generation = __commonJS({
+  "migrations/045_vault_generation.js"(exports2, module2) {
+    init_globals();
+    module2.exports = {
+      name: "045_vault_generation",
+      async up(db2, { columnExists }) {
+        if (!await columnExists(db2, "users", "vault_generation")) {
+          await db2.run("ALTER TABLE users ADD COLUMN vault_generation INTEGER NOT NULL DEFAULT 0");
+        }
+      }
+    };
+  }
+});
+
 // finman-virtual:migrations
 var require_migrations = __commonJS({
   "finman-virtual:migrations"(exports2, module2) {
@@ -32270,7 +32432,9 @@ var require_migrations = __commonJS({
       { file: "040_receipt_attach.js", mod: require_receipt_attach() },
       { file: "041_family_spaces.js", mod: require_family_spaces() },
       { file: "042_family_ledgers.js", mod: require_family_ledgers() },
-      { file: "043_family_key_rotation.js", mod: require_family_key_rotation() }
+      { file: "043_family_key_rotation.js", mod: require_family_key_rotation() },
+      { file: "044_password_resets.js", mod: require_password_resets() },
+      { file: "045_vault_generation.js", mod: require_vault_generation() }
     ];
   }
 });
