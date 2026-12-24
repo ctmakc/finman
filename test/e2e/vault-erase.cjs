@@ -18,7 +18,8 @@ const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
 let requests = 0;
 
 const inApp = (p) => p.waitForFunction(() => window.FMVault && FMVault.status().mode === 'vault' && !document.getElementById('fmv-overlay'), null, { timeout: 60000 });
-const saved = (p) => p.waitForFunction(() => { const s = FMVault.status(); return !s.dirty && !s.pending; }, null, { timeout: 30000 });
+const saved = (p) => p.waitForFunction(() => { const s = FMVault.status(); return s.mode === 'vault' && !s.dirty && !s.pending; }, null, { timeout: 30000 })
+  .catch(async (e) => { console.log('unsaved', await p.evaluate(() => JSON.stringify({ s: FMVault.status(), v: FMVault._state.version, f: FMVault._state.saveFails, ops: FMVault._state.pending.map((o) => o.method + ' ' + o.url), o: !!document.getElementById('fmv-overlay'), text: document.body.innerText.slice(0, 300) }))); throw e; });
 const api = (p, url, body) => p.evaluate(async ([u, b]) => (await window.fetchWithAuth(u, b ? { method: 'POST', body: JSON.stringify(b) } : {})).json(), [url, body]);
 const names = async (p) => { const j = await api(p, '/api/accounts'); return ([j, j.all, j.own, j.data].find(Array.isArray) || []).map((a) => a.name).sort(); };
 async function shot(p, name) {
