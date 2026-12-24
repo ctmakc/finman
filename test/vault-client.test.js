@@ -59,9 +59,10 @@ function tab(device) {
       if (net.offline) return Promise.reject(new TypeError('Failed to fetch'));
       const sent = fetch(new URL(u, base), init);
       // The server takes the upload, the tab is closed before it hears back.
-      if (net.deaf && init && init.method === 'PUT' && String(u).includes('/api/vault/blob')) {
-        return sent.then(() => new Promise(() => {}));
-      }
+      const upload = init && init.method === 'PUT' && String(u).includes('/api/vault/blob');
+      if (net.deaf && upload) return sent.then(() => new Promise(() => {}));
+      // The server takes the upload, the answer is lost on the way back.
+      if (net.lose && upload) { net.lose = false; return sent.then(() => { throw new TypeError('Failed to fetch'); }); }
       return sent;
     },
   };
@@ -161,6 +162,47 @@ test('an upload the page never heard back from is not applied twice', async () =
   expect(await again.vault.ensureReady(await user(a.device))).toBe(true);
   await again.vault.syncNow();
   expect(await names(again)).toEqual(['First', 'While in flight']);
+});
+
+// Device A: the server takes its upload, then device B saves on top before A learns about it.
+async function otherDeviceSavesOnTop(email, password, lost) {
+  const a = await signUp(email, password);
+  const made = await a.t.call('POST', '/api/accounts', { name: 'Shared', currency: 'CAD', balance: 100 });
+  await a.t.vault.syncNow();
+  a.t.net[lost] = true;
+  await a.t.call('POST', '/api/accounts', { name: 'Sent but unheard', currency: 'CAD', balance: 5 });
+  await a.t.call('POST', '/api/transactions', { accountId: made.id, amount: 3, type: 'expense', description: 'unheard coffee', category: 'Food', date: '2026-12-20' });
+  clearTimeout(a.t.state.syncTimer);
+  a.t.vault.syncNow().catch(() => {});
+  await sleep(700);
+
+  const other = newDevice();
+  other.local.set('token', a.device.local.get('token'));
+  const b = tab(other);
+  b.state.loginCtx = { kdf: 'fm1', master: a.master };
+  expect(await b.vault.ensureReady(await user(other))).toBe(true);
+  await b.call('POST', '/api/accounts', { name: 'From B', currency: 'CAD', balance: 1 });
+  await b.vault.syncNow();
+  return a;
+}
+async function expectOnce(t) {
+  expect(await names(t)).toEqual(['From B', 'Sent but unheard', 'Shared']);
+  expect((await listTx(t)).filter((x) => x.description === 'unheard coffee')).toHaveLength(1);
+}
+
+test('an unheard upload is not applied twice after another device saved on top and the page reloaded', async () => {
+  const a = await otherDeviceSavesOnTop('deaf2@example.com', 'Deaf-Pass-1224!', 'deaf');
+  const again = tab(a.device);
+  expect(await again.vault.ensureReady(await user(a.device))).toBe(true);
+  await again.vault.syncNow();
+  await expectOnce(again);
+});
+
+test('an upload whose answer was lost is not applied twice in the same tab', async () => {
+  const a = await otherDeviceSavesOnTop('lost@example.com', 'Lost-Pass-1224!', 'lose');
+  clearTimeout(a.t.state.syncTimer);
+  await a.t.vault.syncNow();
+  await expectOnce(a.t);
 });
 
 test('after a reset without a key the person erases the vault and gets an empty working one', async () => {
