@@ -273,8 +273,9 @@
     return out;
   }
 
-  async function openEngine(bytes) {
+  async function openEngine(bytes, beforeSwap) {
     const { SQL, FE } = await engineLib();
+    if (beforeSwap) beforeSwap(); // no await from here to the swap: the last look at the old data
     if (st.engine) { try { st.engine.close(); } catch (_) { /* ignore */ } }
     st.engine = await FE.open({ SQL, bytes, user: engineUser(st.user), serverFetch: (u, i) => api(u, i) });
     return st.engine;
@@ -741,7 +742,10 @@
   function reloadOldScreen(refused) {
     if (!st.shown || !st.engine || st.engine.dirty || st.pending.length || st.syncing) return;
     const el = document.activeElement;
-    const busy = document.querySelector('.modal-backdrop') || (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || ''));
+    const seen = (x) => x && (x.offsetParent !== null || x.getClientRects().length > 0);
+    const typed = (x) => /^(text|number|date|email|search|tel|url|textarea)$/.test(x.type || '') && x.value !== x.defaultValue && seen(x);
+    const busy = Array.from(document.querySelectorAll('.modal-backdrop')).some(seen)
+      || Array.from(document.querySelectorAll('input, textarea')).some(typed) || (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || ''));
     if (busy && !refused) return; // the person is filling something in: the guard stays until they finish
     location.reload();
   }
@@ -1245,8 +1249,8 @@
             return;
           }
           // Другое устройство сохранило раньше: берём его версию и повторяем свои запросы.
-          const from = (st.pending[0] && st.pending[0].base) || {};
-          const upTo = lastIds();
+          const from = Object.assign({}, (st.pending[0] && st.pending[0].base) || st.synced);
+          let upTo = {};
           // The version moves only together with the data: otherwise a failed download here would let
           // the next save overwrite what the other device wrote.
           try {
@@ -1254,11 +1258,13 @@
             const r = await api('/api/vault/blob');
             if (!r.ok) throw new Error('HTTP ' + r.status);
             const remote = new Uint8Array(await r.arrayBuffer());
-            await openEngine(await C.decryptVault(st.vaultKey, remote, st.user.id));
+            await openEngine(await C.decryptVault(st.vaultKey, remote, st.user.id), () => { upTo = lastIds(); });
             st.version = Number(r.headers.get('X-Vault-Version')) || meta.version;
             st.meta.version = st.version;
           } catch (_) { saveFailed(); return; }
-          if (st.shown) for (const k of Object.keys(st.shown.from)) if (k in from) from[k] = Math.min(from[k], st.shown.from[k]);
+          // Still the page of an earlier conflict: it may show the numbers of both.
+          if (st.shown) for (const k of Object.keys(from)) from[k] = Math.min(from[k], st.shown.from[k] || 0);
+          if (st.shown) for (const k of Object.keys(st.shown.to)) upTo[k] = Math.max(upTo[k] || 0, st.shown.to[k]);
           if (Object.keys(upTo).some((k) => upTo[k] > (from[k] || 0))) st.shown = { from, to: upTo };
           const n = st.pending.length;
           const again = await replayOps(st.pending.slice(0, n));

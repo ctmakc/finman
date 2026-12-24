@@ -63,6 +63,8 @@ function tab(device) {
     addEventListener() {},
     fetch: (u, init) => {
       if (net.offline) return Promise.reject(new TypeError('Failed to fetch'));
+      const download = !(init && init.method) && String(u).includes('/api/vault/blob');
+      if (download && net.slow) { const wait = net.slow; net.slow = null; return wait().then(() => fetch(new URL(u, home), init)); }
       const sent = fetch(new URL(u, home), init);
       // The server takes the upload, the tab is closed before it hears back.
       const upload = init && init.method === 'PUT' && String(u).includes('/api/vault/blob');
@@ -78,7 +80,8 @@ function tab(device) {
     setItem: (k, v) => device.local.set(k, String(v)),
     removeItem: (k) => device.local.delete(k),
   };
-  const document = { addEventListener() {}, getElementById: () => null, querySelector: (q) => (q === '.modal-backdrop' && net.dialog ? {} : null), visibilityState: 'visible' };
+  const document = { addEventListener() {}, getElementById: () => null, querySelector: () => null,
+    querySelectorAll: (q) => (q === '.modal-backdrop' && net.dialog ? [{ offsetParent: {} }] : []), visibilityState: 'visible' };
   const location = { href: base + '/', origin: base, pathname: '/', reload: () => { net.reloads = (net.reloads || 0) + 1; } };
   // eslint-disable-next-line no-new-func
   new Function('window', 'document', 'localStorage', 'indexedDB', 'location', 'navigator', SRC)(
@@ -358,7 +361,49 @@ test('a list drawn before a conflict cannot change the rows of the other device'
   expect(rows(again, 'manual_assets', 'name')).toEqual(['House from B', 'Known, edited']);
 });
 
-test('a conflict without rows made here does not reload the page', async () => {
+// Two open devices that both know the same empty vault.
+async function pair(email) {
+  const a = await signUp(email, 'Pair-Pass-1224!');
+  await a.t.vault.syncNow();
+  const other = newDevice();
+  other.local.set('token', a.device.local.get('token'));
+  const b = tab(other);
+  b.state.loginCtx = { kdf: 'fm1', master: a.master };
+  expect(await b.vault.ensureReady(await user(other))).toBe(true);
+  return [a.t, b];
+}
+
+test('a row added while the other version is downloading keeps its number off the rows of the other device', async () => {
+  const [a, b] = await pair('late@example.com');
+  a.net.dialog = true;
+  await b.call('POST', '/api/networth/assets', asset('House from B'));
+  await b.call('POST', '/api/networth/assets', asset('Boat from B'));
+  await b.vault.syncNow();
+  await a.call('POST', '/api/networth/assets', asset('Bike from A'));
+  let late;
+  a.net.slow = async () => { late = idOf(await a.call('POST', '/api/networth/assets', asset('Late from A'))); };
+  await a.vault.syncNow();
+  expect(late).toBe(2);
+  expect((await ask(a, 'DELETE', '/api/networth/assets/' + late)).status).toBe(409);
+  expect(rows(a, 'manual_assets', 'name')).toEqual(['Bike from A', 'Boat from B', 'House from B', 'Late from A']);
+});
+
+test('after two conflicts in a row the first numbers on the page are still guarded', async () => {
+  const [a, b] = await pair('twice@example.com');
+  a.net.dialog = true;
+  await b.call('POST', '/api/networth/assets', asset('House from B'));
+  await b.vault.syncNow();
+  const bike = idOf(await a.call('POST', '/api/networth/assets', asset('Bike from A')));
+  await a.vault.syncNow();
+  await b.call('POST', '/api/networth/assets', asset('Car from B'));
+  await b.vault.syncNow();
+  await a.call('POST', '/api/networth/assets', asset('After'));
+  await a.vault.syncNow();
+  expect((await ask(a, 'DELETE', '/api/networth/assets/' + bike)).status).toBe(409);
+  expect(rows(a, 'manual_assets', 'name')).toEqual(['After', 'Bike from A', 'Car from B', 'House from B']);
+});
+
+test('a conflict without rows made here does not reload the page\', async () => {
   const a = await signUp('calm@example.com', 'Calm-Pass-1224!');
   const old = idOf(await a.t.call('POST', '/api/networth/assets', asset('Known to both')));
   await a.t.vault.syncNow();
