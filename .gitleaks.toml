@@ -1,0 +1,23 @@
+# Default gitleaks rules plus exact values listed below (decision of 24.12.2026). No folders, no rules switched off.
+# Do not extend the list without a separate decision.
+# public/js/vault/invoice-pdf.js:23772: identifier inside the bundled PDF library
+# test/e2e/invoice-link.cjs:32: dummy text of a test
+# test/engine.test.js:272: dummy key in a test
+# test/regression-billing-tier.test.js:23: dummy key in a test
+# test/user-ai-baseurl.test.js:163: dummy key in the masking test
+# test/user-ai-baseurl.test.js:169: dummy key in the masking test
+# test/user-ai.test.js:104: deliberately wrong key in a test
+[extend]
+useDefault = true
+[allowlist]
+description = "exact public or dummy values, see the comments above"
+regexTarget = "match"
+regexes = [
+  '''^API key not valid: AIzaSyD-1234567890abcdefghijklmnopqrstu'$''',
+  '''^API key provided: sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789\.'$''',
+  '''^SECRET = 'Rent-SECRET-Payee-7781'$''',
+  '''^apIfBE=o\.swap8IfBE=o\.isLE=void $''',
+  '''^key: 'wrong-key-1234567890'$''',
+  '''^key_plain: 'sk-legacy-plain-key-1234'$''',
+  '''^sk_test_regression$''',
+]
