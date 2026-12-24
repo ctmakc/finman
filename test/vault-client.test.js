@@ -205,6 +205,15 @@ test('an upload whose answer was lost is not applied twice in the same tab', asy
   await expectOnce(a.t);
 });
 
+test('a request that waited for the vault goes out with the session token of that moment', async () => {
+  const a = await signUp('stale@example.com', 'Stale-Pass-1224!');
+  const again = tab(a.device);
+  // Made under the lock screen with a token that is replaced before the vault opens.
+  const early = again.window.fetch('/api/feedback/mine?trigger=day3', { headers: { Authorization: 'Bearer replaced-meanwhile' } });
+  expect(await again.vault.ensureReady(await user(a.device))).toBe(true);
+  expect((await early).status).toBe(200);
+});
+
 test('after a reset without a key the person erases the vault and gets an empty working one', async () => {
   const a = await signUp('erase@example.com', 'Before-Pass-1223!');
   await a.t.call('POST', '/api/accounts', { name: 'Old account', currency: 'CAD', balance: 100 });

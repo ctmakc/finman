@@ -1263,6 +1263,13 @@
       // открытия сейфа) ушёл бы на сервер, а запись — открытым текстом.
       if (SERVER_ONLY.test(path.pathname) || !token()) return origFetch(input, init);
       await st.readyPromise;
+      // The session token may have been renewed while this request waited («start with an empty
+      // vault» does that): sent with the old one it would get a 401 and sign the person out.
+      const now = token();
+      if (now && init && init.headers) {
+        const headers = new Headers(init.headers);
+        if (headers.has('Authorization')) { headers.set('Authorization', 'Bearer ' + now); init = Object.assign({}, init, { headers }); }
+      }
       if (st.mode !== 'vault') return origFetch(input, init);
     }
     const method = String((init && init.method) || (input instanceof Request && input.method) || 'GET').toUpperCase();
