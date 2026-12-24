@@ -155,6 +155,74 @@ test('an offline edit survives a reload although another device saved a newer ve
   expect(coffee[0].accountId ?? coffee[0].account_id).toBe(cash.id);
 });
 
+// Device A works offline (`away`), device B saves its own changes (`meanwhile`), A comes back.
+async function awayAndBack(email, setup, away, meanwhile) {
+  const a = await signUp(email, 'Away-Pass-1224!');
+  const base = await setup(a.t);
+  await a.t.vault.syncNow();
+  const other = newDevice();
+  other.local.set('token', a.device.local.get('token'));
+  const b = tab(other);
+  b.state.loginCtx = { kdf: 'fm1', master: a.master };
+  expect(await b.vault.ensureReady(await user(other))).toBe(true);
+  a.t.net.offline = true;
+  await away(a.t, base);
+  await sleep(1800);
+  clearTimeout(a.t.state.syncTimer);
+  await meanwhile(b, base);
+  await b.vault.syncNow();
+  const again = tab(a.device);
+  expect(await again.vault.ensureReady(await user(a.device))).toBe(true);
+  await again.vault.syncNow();
+  return again;
+}
+const idOf = (r) => r.id ?? r.data?.id ?? Object.values(r).find((v) => v && typeof v === 'object' && v.id != null).id;
+const asset = (name) => ({ name, type: 'other', value: 100, currency: 'CAD' });
+const rows = (t, table, col) => t.state.engine.query(`SELECT ${col} AS v FROM ${table} ORDER BY ${col}`).map((x) => x.v);
+
+test('an offline delete of an offline asset does not delete the asset of the other device', async () => {
+  const t = await awayAndBack('asset@example.com', async () => null, async (x) => {
+    const bike = idOf(await x.call('POST', '/api/networth/assets', asset('Offline bike')));
+    await x.call('DELETE', '/api/networth/assets/' + bike);
+    const boat = idOf(await x.call('POST', '/api/networth/assets', asset('Offline boat')));
+    await x.call('PUT', '/api/networth/assets/' + boat, asset('Offline boat, repainted'));
+  }, (y) => y.call('POST', '/api/networth/assets', asset('House from B')));
+  expect(rows(t, 'manual_assets', 'name')).toEqual(['House from B', 'Offline boat, repainted']);
+});
+
+test('offline tags follow their new numbers and never touch the tags of the other device', async () => {
+  const t = await awayAndBack('tags@example.com', async (x) => {
+    const acc = idOf(await x.call('POST', '/api/accounts', { name: 'Shared', currency: 'CAD', balance: 100 }));
+    return idOf(await x.call('POST', '/api/transactions', { accountId: acc, amount: 4, type: 'expense', description: 'tea', category: 'Food', date: '2026-12-20' }));
+  }, async (x, tx) => {
+    const tag = idOf(await x.call('POST', '/api/currency/tags', { name: 'Offline tag', color: '#112233' }));
+    await x.call('PUT', '/api/currency/transaction/' + tx + '/tags', { tagIds: [tag] });
+  }, (y) => y.call('POST', '/api/currency/tags', { name: 'Tag from B', color: '#445566' }));
+  const linked = t.state.engine.query('SELECT t.name AS v FROM transaction_tags x JOIN tags t ON t.id = x.tag_id').map((x) => x.v);
+  expect(linked).toEqual(['Offline tag']);
+});
+
+test('after a request that may create unnamed rows, edits by number are dropped, rows of the other device stay', async () => {
+  const t = await awayAndBack('group@example.com', async () => null, async (x) => {
+    const g = idOf(await x.call('POST', '/api/split/groups', { name: 'Offline trip', currency: 'CAD' }));
+    await x.call('DELETE', '/api/split/groups/' + g);
+  }, (y) => y.call('POST', '/api/split/groups', { name: 'Trip from B', currency: 'CAD' }));
+  expect(rows(t, 'split_groups', 'name')).toContain('Trip from B');
+});
+
+test('an offline edit of an older row still survives next to offline creations', async () => {
+  const t = await awayAndBack('older@example.com', async (x) => {
+    const id = idOf(await x.call('POST', '/api/networth/assets', asset('Old car')));
+    await x.call('POST', '/api/accounts', { name: 'Shared', currency: 'CAD', balance: 1 });
+    return id;
+  }, async (x, id) => {
+    await x.call('POST', '/api/accounts', { name: 'Offline cash', currency: 'CAD', balance: 5 });
+    await x.call('POST', '/api/networth/assets', asset('New bike'));
+    await x.call('PUT', '/api/networth/assets/' + id, asset('Old car, sold'));
+  }, (y) => y.call('POST', '/api/networth/assets', asset('House from B')));
+  expect(rows(t, 'manual_assets', 'name')).toEqual(['House from B', 'New bike', 'Old car, sold']);
+});
+
 test('an upload the page never heard back from is not applied twice', async () => {
   const a = await signUp('deaf@example.com', 'Deaf-Pass-1223!');
   await a.t.vault.syncNow();
