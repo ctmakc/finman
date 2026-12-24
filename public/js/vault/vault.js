@@ -669,8 +669,9 @@
     from_account_id: 'accounts', to_account_id: 'accounts', categoryId: 'categories', category_id: 'categories',
     goalId: 'goals', goal_id: 'goals', debtId: 'debts', debt_id: 'debts', receiptId: 'receipts', receipt_id: 'receipts',
     transactionId: 'transactions', transaction_id: 'transactions', budgetId: 'budgets', budget_id: 'budgets',
+    paid_by: 'split/members', from_member: 'split/members', to_member: 'split/members', member_id: 'split/members',
   };
-  const REF_LISTS = { tagIds: 'currency/tags', tag_ids: 'currency/tags', transactionIds: 'transactions', transaction_ids: 'transactions' };
+  const REF_LISTS = { tagIds: 'currency/tags', tag_ids: 'currency/tags', transactionIds: 'transactions', transaction_ids: 'transactions', txIds: 'transactions' };
   // Requests that create one row and name it in the answer: later requests can follow it.
   const PLAIN_CREATE = new Set(['accounts', 'transactions', 'goals', 'debts', 'budgets', 'recurring', 'networth/assets', 'calendar/events', 'currency/tags']);
   const PATH_ALIAS = { 'currency/transaction': 'transactions', 'bank-api/sync-transactions': 'accounts', reconcile: 'accounts' };
@@ -678,7 +679,11 @@
   const createKey = (url) => url.split('?')[0].split('/').slice(2).filter(Boolean).join('/');
   const TABLE_OF = { accounts: 'accounts', transactions: 'transactions', categories: 'categories', budgets: 'budgets', debts: 'debts',
     receipts: 'receipts', goals: 'savings_goals', recurring: 'recurring_payments', 'networth/assets': 'manual_assets',
-    'calendar/events': 'calendar_events', 'currency/tags': 'tags' };
+    'calendar/events': 'calendar_events', 'currency/tags': 'tags', subscriptions: 'subscriptions', rules: 'category_rules',
+    reports: 'reports', widgets: 'dashboard_widgets', statements: 'statement_tasks', invoices: 'invoices',
+    'invoices/profiles': 'invoice_profiles', 'invoices/payments': 'invoice_payments',
+    'investments/portfolios': 'investment_portfolios', 'investments/investments': 'investments',
+    'split/groups': 'split_groups', 'split/members': 'split_members', 'split/expenses': 'split_expenses' };
 
   // The last id given out in every table. SQLite never gives an AUTOINCREMENT id twice, so an id at
   // or below this mark in the version both devices started from means the same row on both.
@@ -688,8 +693,9 @@
     return out;
   }
 
-  // A queue stored by a version without marks: old is what lies below the first row it created. After
-  // a request that may create rows it does not name (an import, a payment) nothing is sure to be old.
+  // Marks for a request stored by a version without them, from the requests before it: old is what
+  // lies below the first row they created. After one that may create rows it does not name (an
+  // import, a payment) nothing is sure to be old.
   function marksOf(ops) {
     const out = {};
     for (const t of Object.values(TABLE_OF)) out[t] = Infinity;
@@ -712,11 +718,12 @@
     st.synced = lastIds();
     const had = ops.map(wasApplied); // the server copy holds these already, with everything before them
     const h = had.lastIndexOf(true);
-    const base = (h < 0 ? ops[0] && ops[0].base : ops[h + 1] && ops[h + 1].top) || marksOf(ops.slice(h + 1));
+    const known = h < 0 ? ops[0] && ops[0].base : ops[h + 1] && ops[h + 1].top;
     const moved = {}; // 'accounts:5' -> its id now, or null = was not created
     const done = [];
     for (let i = h + 1; i < ops.length; i++) {
       const op = ops[i];
+      const base = known || marksOf(ops.slice(h + 1, i));
       const now = op.top || {};
       let lost = false;
       const to = (res, id) => {
@@ -740,6 +747,13 @@
       const seg = path.split('/');
       // seg = ['', 'api', 'accounts', '5']: the number after a name belongs to that name
       for (let j = 3; j < seg.length; j++) if (isId(seg[j])) seg[j] = to(pathKey(seg, j), seg[j]);
+      // Rows inside a request ({ shares: [{ member_id: 3 }] }).
+      const inner = (row) => {
+        if (!row || typeof row !== 'object' || Array.isArray(row) || row instanceof Uint8Array) return row;
+        const out = Object.assign({}, row);
+        for (const [f, v] of Object.entries(out)) if (REF_FIELDS[f] && v != null && v !== '') out[f] = to(REF_FIELDS[f], v);
+        return out;
+      };
       let body = op.body;
       if (body && typeof body === 'object' && !Array.isArray(body) && !(body instanceof Uint8Array)) {
         body = Object.assign({}, body);
@@ -750,6 +764,7 @@
             const res = REF_LISTS[f] || (f === 'ids' ? seg[2] : null);
             body[f] = v.map((x) => (res ? to(res, x) : guess(x)));
           } else if (/(Id|_id)$/.test(f) && isId(v)) body[f] = guess(v);
+          else if (Array.isArray(v)) body[f] = v.map(inner);
         }
       }
       const next = Object.assign({}, op, { url: seg.join('/') + (query != null ? '?' + query : ''), body, base: done.length ? undefined : st.synced, top: lastIds() });

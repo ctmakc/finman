@@ -271,6 +271,58 @@ test('with both tabs open a conflict keeps the later spending and spares the row
   expect(rows(a.t, 'manual_assets', 'name')).toEqual(['House from B']);
 });
 
+const ask = async (t, method, url, body) => {
+  const r = await t.window.fetch(url, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer x' }, body: body && JSON.stringify(body) });
+  return { status: r.status, body: await r.json().catch(() => null) };
+};
+
+test('a shared expense never lands on a member added by the other device', async () => {
+  let sent;
+  const t = await awayAndBack('members@example.com', async (x) => idOf(await x.call('POST', '/api/split/groups', { name: 'Flat', currency: 'CAD' })), async (x, g) => {
+    const alice = idOf((await ask(x, 'POST', `/api/split/groups/${g}/members`, { name: 'Alice' })).body);
+    const old = x.state.engine.query('SELECT MIN(id) AS v FROM split_members')[0].v;
+    sent = [
+      await ask(x, 'POST', `/api/split/groups/${g}/expenses`, { paid_by: alice, description: 'by Alice', amount: 30 }),
+      await ask(x, 'POST', `/api/split/groups/${g}/expenses`, { paid_by: old, description: 'for Alice', amount: 30, split_type: 'custom', shares: [{ member_id: alice, amount: 30 }] }),
+      await ask(x, 'POST', `/api/split/groups/${g}/expenses`, { paid_by: old, description: 'known payer', amount: 9 }),
+    ].map((r) => r.status);
+  }, (y, g) => ask(y, 'POST', `/api/split/groups/${g}/members`, { name: 'Bob' }));
+  expect(Math.max(...sent)).toBeLessThan(400);
+  const bob = t.state.engine.query("SELECT id AS v FROM split_members WHERE name = 'Bob'")[0].v;
+  expect(t.state.engine.query('SELECT description AS v FROM split_expenses WHERE paid_by = ?', [bob])).toEqual([]);
+  expect(rows(t, 'split_expenses', 'description')).not.toContain('for Alice');
+});
+
+test('a known subscription can be deleted offline whatever numbers other new rows get; a new purchase stays cleared', async () => {
+  const t = await awayAndBack('subs@example.com', async (x) => {
+    const acc = idOf(await x.call('POST', '/api/accounts', { name: 'Shared', currency: 'CAD', balance: 100 }));
+    const r = await ask(x, 'POST', '/api/subscriptions', { name: 'Old sub', amount: 5, currency: 'CAD', billing_cycle: 'monthly', start_date: '2026-12-01' });
+    expect(r.status).toBeLessThan(400);
+    return acc;
+  }, async (x, acc) => {
+    await x.call('POST', '/api/goals', { name: 'First goal', targetAmount: 5, currency: 'CAD' });
+    const sub = x.state.engine.query('SELECT id AS v FROM subscriptions')[0].v;
+    expect((await ask(x, 'DELETE', '/api/subscriptions/' + sub)).status).toBeLessThan(400);
+    const tx = idOf(await x.call('POST', '/api/transactions', expense(acc, 'checked')));
+    expect((await ask(x, 'POST', `/api/reconcile/${acc}/clear`, { txIds: [tx] })).status).toBeLessThan(400);
+  }, (y, acc) => y.call('POST', '/api/transactions', expense(acc, 'from B')));
+  expect(rows(t, 'subscriptions', 'name')).toEqual([]);
+  expect(t.state.engine.query('SELECT description AS d, cleared AS c FROM transactions WHERE cleared = 1')).toEqual([{ d: 'checked', c: 1 }]);
+});
+
+test('a queue stored without marks keeps what came before the first unnamed row', async () => {
+  const t = await awayAndBack('oldqueue@example.com', money, async (x, m) => {
+    await x.call('POST', '/api/transactions', expense(m.acc, 'before'));
+    await x.call('POST', '/api/goals/' + m.goal + '/contribute', { amount: 20 });
+    for (const op of x.state.pending) { delete op.base; delete op.top; }
+    await x.call('POST', '/api/goals', { name: 'Last', targetAmount: 1, currency: 'CAD' });
+    for (const op of x.state.pending) { delete op.base; delete op.top; }
+    await x.vault.syncNow();
+  }, (y) => y.call('POST', '/api/networth/assets', asset('House from B')));
+  expect(rows(t, 'transactions', 'description')).toContain('before');
+  expect(t.state.engine.query("SELECT current_amount AS v FROM savings_goals WHERE name = 'Trip'")[0].v).toBe(20);
+});
+
 test('an upload the page never heard back from is not applied twice', async () => {
   const a = await signUp('deaf@example.com', 'Deaf-Pass-1223!');
   await a.t.vault.syncNow();
