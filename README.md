@@ -2,8 +2,8 @@
 
 Self-hosted personal finance manager: accounts, transactions, budgets, savings
 goals, debts, family/shared finances, investments, subscriptions, net-worth
-tracking, CSV import, receipt OCR, and real bank API sync (Monobank / Revolut /
-Tinkoff). Node/Express + SQLite + a vanilla-JS frontend (no build step), with an
+tracking, CSV/OFX import with bank presets, receipt OCR, and Monobank API sync.
+Node/Express + SQLite + a vanilla-JS frontend (no build step), with an
 optional AI assistant and Stripe-based subscription tiers.
 
 ---
@@ -192,17 +192,13 @@ clear error or `503`) until configured — they never break the rest of the app.
 | Financial calendar, dashboard widgets, reports | Ready | — |
 | CSV import | Ready | — |
 | Receipt OCR (tesseract.js) | Ready | Offline fallback; see Receipt vision below. |
-| Manual bank sync (Monobank / Revolut / Tinkoff) | Ready | Per-user bank token entered in-app (encrypted with `ENCRYPTION_KEY`). |
+| Manual bank sync (Monobank) | Ready | Per-user bank token entered in-app (encrypted with `ENCRYPTION_KEY`). |
 | **Scheduled bank auto-sync** | Gated | `SYNC_ENABLED=true` + per-user bank tokens. |
 | **AI CFO (chat, streaming, plan, what-if, categorize, insights)** | Gated | Any configured provider (see AI vars). Returns `503 AI_NOT_CONFIGURED` otherwise. The `pro` tier is required only when billing (`STRIPE_SECRET_KEY`) is configured; without billing every authenticated user gets AI. |
 | **Insights block (digest, alerts, monthly story, weekly brief)** | Ready | `GET /api/ai/digest`, `/alerts`, `/insights/monthly` (cached in `ai_insights`), `/insights/weekly`. Digest and alerts are deterministic; stories fall back to deterministic text without a provider. |
 | **Receipt vision** | Gated | Uses the AI provider's vision (google / gemini-oauth / openai) first, tesseract.js fallback. |
 | **Billing / subscription tiers** | Gated | `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET`. |
 | **Anomaly detection** | Gated | Authenticated; functionality depends on the F7 feature stream. |
-
-> Note: AI, billing, sync, and anomaly endpoints may be wired as stubs in this
-> branch and are filled in by their respective feature streams. The keys above
-> are what they require once implemented.
 
 ---
 
