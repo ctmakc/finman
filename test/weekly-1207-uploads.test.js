@@ -94,7 +94,7 @@ describe('import wizard targets', () => {
   });
 
   test('with only demo accounts the wizard starts on «New account» and CSV can go on', () => {
-    expect(src).toMatch(/accountId: accounts\[0\] \? accounts\[0\]\.id : '__new'/);
+    expect(src).toMatch(/accountId: accounts\.length > 1 \? '' : accounts\[0\] \? accounts\[0\]\.id : '__new'/);
     expect(src).toMatch(/<option value="__new" \$\{state\.accountId === '__new' \? 'selected' : ''\}>New account<\/option>/);
     expect(src).toMatch(/id="biw-next" \$\{state\.file \? '' : 'disabled'\}/);
     expect(src).toMatch(/target = await bankCreateImportAccount\(p\)/);
