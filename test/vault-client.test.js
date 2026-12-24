@@ -1,0 +1,201 @@
+/** @jest-environment node */
+// The browser vault itself (public/js/vault/vault.js) against the real server: unsent offline
+// changes survive a reload although another device saved meanwhile (debt D9), and a person who
+// cannot open the vault after a password reset starts with an empty one.
+const fs = require('fs');
+const path = require('path');
+const C = require('../public/js/vault/crypto');
+const { makeApp } = require('./helpers/app');
+
+jest.setTimeout(120000);
+const FAST = { alg: 'argon2id', m: 19456, t: 2, p: 1, len: 32 };
+const SRC = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'vault', 'vault.js'), 'utf8');
+let ctx, server, base, SQL, FE;
+
+beforeAll(async () => {
+  SQL = await require('sql.js')();
+  const lib = require('../engine/dist/engine.node.cjs');
+  FE = lib.FinmanEngine || lib;
+});
+beforeEach(async () => {
+  ctx = await makeApp();
+  server = await new Promise((r) => { const s = ctx.app.listen(0, () => r(s)); });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+afterEach(async () => { await new Promise((r) => server.close(r)); await ctx.close(); });
+
+// Just enough IndexedDB for the vault's key-value store; `store` outlives a «reload».
+function idbFake(store) {
+  const req = (result) => ({ result });
+  const db = {
+    close() {},
+    createObjectStore() {},
+    transaction() {
+      const tx = {
+        objectStore: () => ({
+          get: (k) => req(store.get(k)),
+          put: (v, k) => { store.set(k, v); return req(k); },
+          delete: (k) => { store.delete(k); return req(); },
+        }),
+      };
+      setImmediate(() => tx.oncomplete && tx.oncomplete());
+      return tx;
+    },
+  };
+  return { open() { const r = { result: db }; setImmediate(() => r.onsuccess()); return r; } };
+}
+
+// One browser tab: its own window, sharing `device` (IndexedDB + localStorage) with its reloads.
+function tab(device) {
+  const net = { offline: false };
+  const window = {
+    crypto: globalThis.crypto,
+    FMCrypto: C,
+    FinmanEngine: FE,
+    initSqlJs: async () => SQL,
+    indexedDB: {},
+    addEventListener() {},
+    fetch: (u, init) => {
+      if (net.offline) return Promise.reject(new TypeError('Failed to fetch'));
+      const sent = fetch(new URL(u, base), init);
+      // The server takes the upload, the tab is closed before it hears back.
+      if (net.deaf && init && init.method === 'PUT' && String(u).includes('/api/vault/blob')) {
+        return sent.then(() => new Promise(() => {}));
+      }
+      return sent;
+    },
+  };
+  window.window = window;
+  const localStorage = {
+    getItem: (k) => (device.local.has(k) ? device.local.get(k) : null),
+    setItem: (k, v) => device.local.set(k, String(v)),
+    removeItem: (k) => device.local.delete(k),
+  };
+  const document = { addEventListener() {}, getElementById: () => null, querySelector: () => null, visibilityState: 'visible' };
+  const location = { href: base + '/', origin: base, pathname: '/' };
+  // eslint-disable-next-line no-new-func
+  new Function('window', 'document', 'localStorage', 'indexedDB', 'location', 'navigator', SRC)(
+    window, document, localStorage, idbFake(device.idb), location, {});
+  const vault = window.FMVault;
+  const call = async (method, url, body) => {
+    const r = await window.fetch(url, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + localStorage.getItem('token') }, body: body && JSON.stringify(body) });
+    return r.json();
+  };
+  return { vault, net, window, call, state: vault._state };
+}
+const newDevice = () => ({ idb: new Map(), local: new Map() });
+const me = async (device) => (await (await fetch(base + '/api/auth/me', { headers: { Authorization: 'Bearer ' + device.local.get('token') } })).json());
+const user = async (device) => { const j = await me(device); return j.user || j; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const accountsOf = async (t) => { const j = await t.call('GET', '/api/accounts'); return [j, j.own, j.all, j.accounts, j.data].find(Array.isArray) || []; };
+const names = async (t) => (await accountsOf(t)).map((a) => a.name).sort();
+const listTx = async (t) => { const j = await t.call('GET', '/api/transactions?limit=100'); return j.transactions || j.data || j; };
+
+async function signUp(email, password) {
+  const salt = C.newSalt();
+  const master = await C.deriveMaster(password, salt, FAST);
+  const r = await ctx.request.post('/api/auth/register').send({ email, password: await C.authToken(master), kdf_salt: salt, kdf_params: JSON.stringify(FAST) });
+  expect(r.status).toBe(200);
+  const device = newDevice();
+  device.local.set('token', r.body.token);
+  const t = tab(device);
+  t.state.loginCtx = { kdf: 'fm1', master, salt, params: FAST };
+  expect(await t.vault.ensureReady(r.body.user)).toBe(true);
+  return { device, t, master, salt, user: r.body.user };
+}
+
+test('an offline edit survives a reload although another device saved a newer version', async () => {
+  const a = await signUp('offline@example.com', 'Offline-Pass-1223!');
+  await a.t.call('POST', '/api/accounts', { name: 'Shared', currency: 'CAD', balance: 100 });
+  await a.t.vault.syncNow();
+
+  // A second device signs in and works from the same version.
+  const other = newDevice();
+  other.local.set('token', a.device.local.get('token'));
+  const b = tab(other);
+  b.state.loginCtx = { kdf: 'fm1', master: a.master };
+  expect(await b.vault.ensureReady(await user(other))).toBe(true);
+
+  // Device A goes offline, makes an account and a purchase on it, and the tab is closed.
+  a.t.net.offline = true;
+  const made = await a.t.call('POST', '/api/accounts', { name: 'Offline cash', currency: 'CAD', balance: 50 });
+  await a.t.call('POST', '/api/transactions', { accountId: made.id, amount: 7, type: 'expense', description: 'offline coffee', category: 'Food', date: '2026-12-20' });
+  await sleep(1800); // the debounced upload fails
+  clearTimeout(a.t.state.syncTimer);
+
+  // Meanwhile device B makes its own account (it takes the same number) and uploads.
+  await b.call('POST', '/api/accounts', { name: 'From the other device', currency: 'CAD', balance: 1 });
+  await b.vault.syncNow();
+
+  // Reload of device A, online again.
+  const again = tab(a.device);
+  expect(await again.vault.ensureReady(await user(a.device))).toBe(true);
+  await again.vault.syncNow();
+  expect(await names(again)).toEqual(['From the other device', 'Offline cash', 'Shared']);
+
+  // The server copy has it all, and the purchase sits on the account it was made on.
+  const fresh = newDevice();
+  fresh.local.set('token', a.device.local.get('token'));
+  const c = tab(fresh);
+  c.state.loginCtx = { kdf: 'fm1', master: a.master };
+  await c.vault.ensureReady(await user(fresh));
+  const accounts = await accountsOf(c);
+  const cash = accounts.find((x) => x.name === 'Offline cash');
+  const coffee = (await listTx(c)).filter((x) => x.description === 'offline coffee');
+  expect(coffee).toHaveLength(1);
+  expect(coffee[0].accountId ?? coffee[0].account_id).toBe(cash.id);
+});
+
+test('an upload the page never heard back from is not applied twice', async () => {
+  const a = await signUp('deaf@example.com', 'Deaf-Pass-1223!');
+  await a.t.vault.syncNow();
+  a.t.net.deaf = true;
+  await a.t.call('POST', '/api/accounts', { name: 'First', currency: 'CAD', balance: 1 });
+  a.t.vault.syncNow(); // at once: the save queued by the request itself is still running
+  await sleep(1500);
+  await a.t.call('POST', '/api/accounts', { name: 'While in flight', currency: 'CAD', balance: 2 });
+  await sleep(500);
+  clearTimeout(a.t.state.syncTimer);
+
+  const again = tab(a.device);
+  expect(await again.vault.ensureReady(await user(a.device))).toBe(true);
+  await again.vault.syncNow();
+  expect(await names(again)).toEqual(['First', 'While in flight']);
+});
+
+test('after a reset without a key the person erases the vault and gets an empty working one', async () => {
+  const a = await signUp('erase@example.com', 'Before-Pass-1223!');
+  await a.t.call('POST', '/api/accounts', { name: 'Old account', currency: 'CAD', balance: 100 });
+  await a.t.vault.syncNow();
+  const db = require('../db/database');
+  const uid = a.user.id;
+  await db.run(`INSERT INTO personal_access_tokens (user_id, name, token_hash) VALUES (?, 'x', 'h-erase')`, [uid]);
+  await db.run(`INSERT INTO invoice_links (token, user_id, invoice_id) VALUES ('tok-erase', ?, 1)`, [uid]);
+
+  const url = (body) => ctx.request.post('/api/vault/erase').set('Authorization', `Bearer ${a.device.local.get('token')}`).send(body);
+  const auth = await C.authToken(a.master);
+  const wrong = await C.authToken(await C.deriveMaster('not-the-password', a.salt, FAST));
+  expect((await url({ auth_token: auth })).body.code).toBe('CONFIRM_REQUIRED');
+  expect((await url({ confirm: 'ERASE', auth_token: wrong })).body.code).toBe('wrong_password');
+  expect((await url({ confirm: 'ERASE' })).status).toBe(400);
+  expect((await db.get('SELECT COUNT(*) AS n FROM user_vaults WHERE user_id = ?', [uid])).n).toBe(1);
+
+  const done = await url({ confirm: 'ERASE', auth_token: auth });
+  expect(done.status).toBe(200);
+  for (const t of ['user_vaults', 'personal_access_tokens', 'invoice_links']) {
+    expect((await db.get(`SELECT COUNT(*) AS n FROM ${t} WHERE user_id = ?`, [uid])).n).toBe(0);
+  }
+  // The session that asked goes on with its new token; the old one is over.
+  expect((await ctx.request.get('/api/auth/me').set('Authorization', `Bearer ${a.device.local.get('token')}`)).status).toBe(401);
+  a.device.local.set('token', done.body.token);
+
+  // The same browser still holds the key and the copy of the erased vault: both are dropped.
+  const next = tab(a.device);
+  next.state.loginCtx = { kdf: 'fm1', master: a.master };
+  expect(await next.vault.ensureReady(await user(a.device))).toBe(true);
+  expect(await names(next)).toEqual([]);
+  await next.call('POST', '/api/accounts', { name: 'New start', currency: 'CAD', balance: 5 });
+  await next.vault.syncNow();
+  expect(await names(next)).toEqual(['New start']);
+  expect((await db.get('SELECT vault_state FROM users WHERE id = ?', [uid])).vault_state).toBe('active');
+});

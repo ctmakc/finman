@@ -223,7 +223,7 @@ async function syncBankTransactions(accountId, startDate, endDate) {
 async function bankCreateImportAccount(preview) {
   const ofx = preview && preview.kind === 'ofx' && preview.accounts && preview.accounts[0];
   let name = 'Imported account';
-  if (preview && preview.preset && preview.preset.name) name = preview.preset.name.replace(/\s*\(.*\)\s*$/, '');
+  if (preview && preview.preset && preview.preset.name && !ofx) name = preview.preset.name.replace(/\s*\(.*\)\s*$/, '');
   else if (ofx) name = (/CREDIT/.test(String(ofx.accountType || '')) ? 'Credit card' : 'Bank account') + (ofx.accountId ? ' ····' + String(ofx.accountId).slice(-4) : '');
   const cur = (preview && preview.accountCurrency) || (ofx && ofx.currency) || appState.baseCurrency || 'CAD';
   const res = await fetchWithAuth('/api/accounts', {
@@ -740,7 +740,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
   const presets = presetsData.presets || [];
   let accounts = bankImportTargets();
 
-  const state = { file: file || null, preview: null, accountId: accounts[0] ? accounts[0].id : '__new', presetId: presetId || '', options: {}, selected: new Set(), updateBalance: true, task: null, error: null, categories: {} };
+  const state = { file: file || null, preview: null, accountId: accounts.length > 1 ? '' : accounts[0] ? accounts[0].id : '__new', presetId: presetId || '', options: {}, selected: new Set(), updateBalance: true, task: null, error: null, categories: {} };
 
   const m = bankModal('bank-import-wizard', bank ? `Import ${bankEsc(bank.name)} statement` : 'Import a bank statement', '', { size: 'lg', sticky: true });
 
@@ -769,6 +769,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
         <div class="form-group">
           <label for="biw-account" class="form-label">Import into account</label>
           <select id="biw-account" class="form-control">
+            ${accounts.length > 1 ? `<option value="" ${state.accountId === '' ? 'selected' : ''}>Match from the file</option>` : ''}
             ${accounts.map((a) => `<option value="${bankEsc(a.id)}" ${String(a.id) === String(state.accountId) ? 'selected' : ''}>${bankEsc(a.name)} (${bankEsc(a.currency)})</option>`).join('')}
             <option value="__new" ${state.accountId === '__new' ? 'selected' : ''}>New account</option>
           </select>
@@ -834,7 +835,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
     drop.addEventListener('drop', (e) => setFile(e.dataTransfer.files && e.dataTransfer.files[0]));
     document.getElementById('biw-account').addEventListener('change', (e) => {
       state.accountId = e.target.value;
-      state.picked = true;
+      state.picked = e.target.value !== '';
     });
     document.getElementById('biw-preset').addEventListener('change', (e) => {
       state.presetId = e.target.value;
@@ -850,6 +851,18 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
     });
   };
 
+  // What a CSV / OFX file says about its bank: the recognised layout, the card the wizard was
+  // opened from, the account number inside an OFX file.
+  const fileFacts = (p) => {
+    const ofx = p.kind === 'ofx' && p.accounts && p.accounts[0];
+    const row = p.rows.find((r) => r.currency);
+    return {
+      currency: (ofx && ofx.currency) || (row && row.currency) || '',
+      institution: bank ? bank.name : p.kind === 'csv' && p.preset ? p.preset.name.replace(/\s*\(.*\)\s*$/, '') : '',
+      account_last4: ofx && ofx.accountId ? String(ofx.accountId).slice(-4) : ''
+    };
+  };
+
   const runPreview = async (busyBtn) => {
     if (!state.file) return;
     const label = busyBtn ? busyBtn.textContent : '';
@@ -858,7 +871,15 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
       busyBtn.textContent = 'Reading…';
     }
     try {
-      state.preview = await previewStatementFile(state.file, { accountId: state.accountId === '__new' ? null : state.accountId, presetId: state.presetId || undefined, ...state.options });
+      const read = () => previewStatementFile(state.file, { accountId: state.accountId === '__new' ? null : state.accountId, presetId: state.presetId || undefined, ...state.options });
+      state.preview = await read();
+      if (!state.picked) {
+        const target = FMStatementTarget.pickForFile(fileFacts(state.preview), accounts);
+        if (target !== String(state.accountId)) {
+          state.accountId = target;
+          state.preview = await read(); // duplicates are counted against the account
+        }
+      }
       state.selected = new Set(state.preview.rows.filter((r) => !r.error && !r.skipped && !r.duplicate).map((r) => r.index));
       renderStep2();
     } catch (error) {
@@ -949,8 +970,17 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
     m.body.innerHTML = `
       ${stepHeader(2)}
       <div class="bank-preview-head">
-        <div class="bank-preview-file"><i class="fas fa-file-alt"></i> <strong>${bankEsc(p.fileName || state.file.name)}</strong> → <strong>${bankEsc(account ? account.name : 'New account')}</strong></div>
+        <div class="bank-preview-file"><i class="fas fa-file-alt"></i> <strong>${bankEsc(p.fileName || state.file.name)}</strong>${state.accountId === '' ? '' : ` → <strong>${bankEsc(account ? account.name : 'New account')}</strong>`}</div>
         <div class="bank-preview-format">${presetLine}</div>
+      </div>
+      <div class="form-group">
+        <label for="biw-target" class="form-label">Import into account</label>
+        <select id="biw-target" class="form-control">
+          ${state.accountId === '' ? '<option value="" selected>Choose the account…</option>' : ''}
+          ${accounts.map((a) => `<option value="${bankEsc(a.id)}" ${String(a.id) === String(state.accountId) ? 'selected' : ''}>${bankEsc(a.name)} (${bankEsc(a.currency)})</option>`).join('')}
+          <option value="__new" ${state.accountId === '__new' ? 'selected' : ''}>New account</option>
+        </select>
+        ${state.accountId === '' ? '<p class="form-hint" role="status">The file does not say which of your accounts it is. Choose one to import.</p>' : ''}
       </div>
       ${verifiedNote}
       ${currencyNote}
@@ -986,7 +1016,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
         ${s.errors ? `<span class="bank-status bank-status-error">${s.errors} error${s.errors === 1 ? '' : 's'}</span>` : ''}
         <span class="bank-summary-net">Selected <strong>${chosen.length}</strong> · net ${bankMoney(net, currency)}</span>`;
       const commitBtn = document.getElementById('biw-commit');
-      commitBtn.disabled = chosen.length === 0;
+      commitBtn.disabled = chosen.length === 0 || state.accountId === '';
       commitBtn.textContent = chosen.length ? `Import ${chosen.length} row${chosen.length === 1 ? '' : 's'}` : 'Nothing to import';
     };
     updateSummary();
@@ -1014,6 +1044,11 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
       state.updateBalance = e.target.checked;
     });
     document.getElementById('biw-back').addEventListener('click', renderStep1);
+    document.getElementById('biw-target').addEventListener('change', async (e) => {
+      state.accountId = e.target.value;
+      state.picked = true;
+      await runPreview(null);
+    });
 
     const reparse = document.getElementById('biw-reparse');
     if (reparse) {
@@ -1060,6 +1095,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
       btn.textContent = 'Importing…';
       try {
         let target = account;
+        if (state.accountId === '') return;
         if (state.accountId === '__new' || !target) {
           target = await bankCreateImportAccount(p);
           state.accountId = String(target.id);

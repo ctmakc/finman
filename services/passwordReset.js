@@ -23,6 +23,7 @@ const { get, run, transaction } = require('../db/database');
 const config = require('../config/config');
 const User = require('../models/user');
 const vault = require('./vault');
+const appAccess = require('./appAccess');
 const emailService = require('./emailService');
 const emailVerify = require('./emailVerify');
 const logger = require('../lib/logger');
@@ -154,6 +155,8 @@ async function resetPassword({ token, password, kdfSalt, kdfParams } = {}) {
         ${derived ? `, kdf = 'fm1', kdf_salt = ?, kdf_params = ?` : ''} WHERE id = ?`,
       derived ? [hash, salt, params, user.id] : [hash, user.id]
     );
+    // Whoever got into the account may have connected an AI app or made a token: those go too.
+    await appAccess.revokeAll(user.id);
   });
   logger.info({ userId: user.id }, '[password-reset] password changed');
   return user;

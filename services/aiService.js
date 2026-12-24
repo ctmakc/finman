@@ -10,6 +10,7 @@
 
 const { query, get, run } = require('../db/database');
 const money = require('../lib/money');
+const chatSearch = require('../lib/chatSearch');
 const provider = require('../lib/ai/provider');
 const { AppError } = require('../middleware/error');
 const AiConversation = require('../models/aiConversation');
@@ -373,6 +374,21 @@ async function withTips(userId, text) {
   }
 }
 
+// Rows the question is about, from the whole history (lib/chatSearch.js).
+async function withFound(userId, message, text) {
+  try {
+    const rows = await query(
+      `SELECT t.date, t.type, t.amount, a.currency AS currency, t.description, t.category, t.subcategory, t.supplier, t.note
+         FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id
+        WHERE t.user_id = ? AND t.type IN ('income', 'expense') ORDER BY t.date DESC, t.id DESC`, [userId]);
+    const found = chatSearch.toPrompt(chatSearch.search(message, rows), rows.length);
+    return found ? `${text}\n\n${found}` : text;
+  } catch (err) {
+    logger.warn({ err: err && err.message, userId }, 'aiService: transaction search skipped');
+    return text;
+  }
+}
+
 function buildSystemPrompt(contextText) {
   return [
     insights.GROUNDING_SYSTEM,
@@ -482,7 +498,7 @@ async function chat(userId, conversationId, message) {
 
   // Собираем свежий контекст + историю переписки.
   const context = await buildFinancialContext(userId);
-  const system = buildSystemPrompt(await withTips(userId, context.text));
+  const system = buildSystemPrompt(await withFound(userId, String(message), await withTips(userId, context.text)));
 
   const history = await AiConversation.getMessages(conversation.id);
   const promptMessages = history
@@ -558,7 +574,7 @@ async function chatStream(userId, conversationId, message, callbacks = {}) {
   await AiConversation.addMessage(conversation.id, 'user', String(message));
 
   const context = await buildFinancialContext(userId);
-  const system = buildSystemPrompt(await withTips(userId, context.text));
+  const system = buildSystemPrompt(await withFound(userId, String(message), await withTips(userId, context.text)));
 
   const history = await AiConversation.getMessages(conversation.id);
   const promptMessages = history

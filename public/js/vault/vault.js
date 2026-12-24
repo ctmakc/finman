@@ -16,6 +16,7 @@
   // ---------------------------------------------------------------- strings
   const S = {
     en: {
+      eraseLink: "I can't open it: start with an empty vault", eraseTitle: "Start with an empty vault?", eraseLead: "Your old records will be deleted for good: accounts, transactions, budgets, invoices and their public links, receipt photos. Nobody can bring them back. Your sign-in and plan stay. Connected AI apps are disconnected and you leave your shared family.", eraseBut: "If there is any chance you still have the recovery key, the old password, or a phone or computer where Finman opens, go back and use it.", eraseCheck: "I understand that my old records will be deleted for good", eraseGo: "Delete and start over", eraseBack: "Go back", eraseWrong: "That is not the current password of this account.", eraseFail: "That did not work. Nothing was deleted. Please try again.",
       migTitle: 'Encrypting your data',
       migLead: 'From now on your Finman data is encrypted on this device. Our servers keep only ciphertext — nobody at Finman can read your accounts, transactions or notes.',
       stExport: 'Getting your data', stBuild: 'Building your encrypted vault', stUpload: 'Saving the encrypted copy', stPurge: 'Erasing the readable copy from our server',
@@ -45,6 +46,7 @@
       working: 'Working…',
     },
     ru: {
+      eraseLink: "Не могу открыть: начать с пустого сейфа", eraseTitle: "Начать с пустого сейфа?", eraseLead: "Старые записи будут удалены навсегда: счета, операции, бюджеты, инвойсы и их публичные ссылки, фото чеков. Вернуть их не сможет никто. Вход и тариф останутся. Подключённые AI-приложения отключатся, из общей семьи вы выйдете.", eraseBut: "Если есть шанс, что у вас остался ключ восстановления, старый пароль или телефон или компьютер, где Finman открывается, вернитесь и используйте их.", eraseCheck: "Я понимаю, что старые записи будут удалены навсегда", eraseGo: "Удалить и начать заново", eraseBack: "Назад", eraseWrong: "Это не текущий пароль этого аккаунта.", eraseFail: "Не получилось. Ничего не удалено. Попробуйте ещё раз.",
       migTitle: 'Шифруем ваши данные',
       migLead: 'Теперь данные Finman шифруются на этом устройстве. На нашем сервере остаётся только шифротекст: в Finman никто не может прочитать ваши счета, транзакции и заметки.',
       stExport: 'Получаем ваши данные', stBuild: 'Собираем зашифрованный сейф', stUpload: 'Сохраняем зашифрованную копию', stPurge: 'Стираем читаемую копию с сервера',
@@ -74,6 +76,7 @@
       working: 'Секунду…',
     },
     uk: {
+      eraseLink: "Не можу відкрити: почати з порожнього сейфа", eraseTitle: "Почати з порожнього сейфа?", eraseLead: "Старі записи буде видалено назавжди: рахунки, операції, бюджети, інвойси та їхні публічні посилання, фото чеків. Повернути їх не зможе ніхто. Вхід і тариф залишаться. Підключені AI-застосунки від’єднаються, зі спільної сім’ї ви вийдете.", eraseBut: "Якщо є шанс, що у вас лишився ключ відновлення, старий пароль або телефон чи комп’ютер, де Finman відкривається, поверніться і скористайтеся ними.", eraseCheck: "Я розумію, що старі записи буде видалено назавжди", eraseGo: "Видалити й почати спочатку", eraseBack: "Назад", eraseWrong: "Це не поточний пароль цього акаунта.", eraseFail: "Не вийшло. Нічого не видалено. Спробуйте ще раз.",
       migTitle: 'Шифруємо ваші дані',
       migLead: 'Відтепер дані Finman шифруються на цьому пристрої. На нашому сервері лишається тільки шифротекст: у Finman ніхто не може прочитати ваші рахунки, транзакції й нотатки.',
       stExport: 'Отримуємо ваші дані', stBuild: 'Збираємо зашифрований сейф', stUpload: 'Зберігаємо зашифровану копію', stPurge: 'Стираємо читабельну копію з сервера',
@@ -206,11 +209,21 @@
 
   // Ключ устройства: неизвлекаемый AES-ключ в IndexedDB, им завёрнут ключ сейфа —
   // перезагрузка страницы не требует пароля. Сервер его не видит; «Выйти» стирает.
+  // How many times this vault was erased and started over (users.vault_generation).
+  const generation = () => Number((st.meta && st.meta.generation) || 0);
+  // The key or the copy on this device belongs to a vault erased from another one: useless now.
+  async function dropStale(userId) {
+    for (const k of ['dk:', 'blob:', 'protect:']) {
+      const rec = await idbGet(k + userId);
+      if (rec && Number(rec.gen || 0) !== generation()) await idbDel(k + userId);
+    }
+  }
+
   async function rememberDevice(userId, vaultKey) {
     const dk = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
     const iv = C.randomBytes(12);
     const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, dk, vaultKey));
-    await idbSet('dk:' + userId, { dk, iv, ct });
+    await idbSet('dk:' + userId, { dk, iv, ct, gen: generation() });
   }
   async function deviceKey(userId) {
     const rec = await idbGet('dk:' + userId);
@@ -345,7 +358,7 @@
     overlay(`<h2>${esc(t('migTitle'))}</h2><p>${esc(t('migLead'))}</p>${steps(active, done)}`);
   }
 
-  function askSecret({ title, lead, mode, error }) {
+  function askSecret({ title, lead, mode, error, canErase }) {
     // mode: 'unlock-pw' | 'unlock-safe' | 'set-safe' | 'mig-pw'
     return new Promise((resolve) => {
       const isSet = mode === 'set-safe';
@@ -377,8 +390,11 @@
           <button type="submit" class="btn btn-primary fmv-wide">${esc(isSet ? t('create') : t('unlock'))}</button>
           ${mode === 'unlock-safe' && hasPasskey() ? `<button type="button" class="btn btn-outline fmv-wide fmv-pk"><i class="fas fa-fingerprint" aria-hidden="true"></i> ${esc(t('pkUse'))}</button>` : ''}
           ${canRk ? `<button type="button" class="btn btn-link fmv-toggle">${esc(t('useRk'))}</button>` : ''}
+          ${canErase ? `<button type="button" class="btn btn-link fmv-erase">${esc(t('eraseLink'))}</button>` : ''}
           <button type="button" class="btn btn-link fmv-signout">${esc(t('signOut'))}</button>
         </form>`);
+      const erase = host.querySelector('.fmv-erase');
+      if (erase) erase.onclick = () => resolve({ erase: true });
       const nv = host.querySelector('.fmv-never');
       if (nv) nv.addEventListener('toggle', () => { if (nv.open) journal('vault_never_set_opened', {}); }, { once: true });
       const form = host.querySelector('form');
@@ -474,9 +490,63 @@
     }
   }
 
+  // «Start with an empty vault» (23.12): for a person who is signed in and cannot open the old
+  // records. Asks for the current password and a ticked box; true = erased, false = went back.
+  function askErase() {
+    journal('vault_erase_shown', {});
+    return new Promise((resolve) => {
+      const host = overlay(`
+        <h2>${esc(t('eraseTitle'))}</h2><p>${esc(t('eraseLead'))}</p><p><strong>${esc(t('eraseBut'))}</strong></p>
+        <form class="fmv-form" novalidate>
+          <label class="form-label" for="fmv-erase-pw">${esc(t('pw'))}</label>
+          <input id="fmv-erase-pw" type="password" class="form-control" autocomplete="current-password" required>
+          <label class="fmv-check"><input type="checkbox" id="fmv-erase-ok"> ${esc(t('eraseCheck'))}</label>
+          <p class="auth-error fmv-err" role="alert" hidden></p>
+          <button type="submit" class="btn btn-danger fmv-wide" disabled>${esc(t('eraseGo'))}</button>
+          <button type="button" class="btn btn-outline fmv-wide fmv-back">${esc(t('eraseBack'))}</button>
+        </form>`);
+      const form = host.querySelector('form');
+      const pw = host.querySelector('#fmv-erase-pw');
+      const ok = host.querySelector('#fmv-erase-ok');
+      const go = form.querySelector('button[type=submit]');
+      const err = host.querySelector('.fmv-err');
+      let busy = false;
+      const sync = () => { go.disabled = busy || !ok.checked || !pw.value; };
+      ok.onchange = sync; ok.oninput = sync; pw.oninput = sync;
+      host.querySelector('.fmv-back').onclick = () => resolve(false);
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        if (busy || !ok.checked || !pw.value) return;
+        busy = true; err.hidden = true; go.textContent = t('working'); sync();
+        try {
+          await eraseVault(pw.value);
+          resolve(true);
+        } catch (ex) {
+          busy = false; go.textContent = t('eraseGo'); sync();
+          err.textContent = t(ex.code === 'wrong_password' ? 'eraseWrong' : 'eraseFail'); err.hidden = false;
+        }
+      };
+    });
+  }
+
+  async function eraseVault(password) {
+    const m = st.meta;
+    const uid = st.user.id;
+    const master = await C.deriveMaster(password, m.salt, m.params);
+    const res = await apiJson('/api/vault/erase', { method: 'POST', json: { confirm: 'ERASE', auth_token: await C.authToken(master) } });
+    if (res.token) { try { localStorage.setItem('token', res.token); } catch (_) { /* ignore */ } }
+    await Promise.all(['blob:', 'dk:', 'protect:'].map((k) => idbDel(k + uid)));
+    // An empty vault stays empty: the example household is not loaded into it.
+    try { localStorage.setItem('fm_firstrun_skip:' + uid + '_auto', '1'); } catch (_) { /* ignore */ }
+    st.loginCtx = { kdf: 'fm1', master, salt: m.salt, params: m.params }; // migrate() builds the new vault with it
+    journal('vault_erased', {});
+  }
+
+  const ERASED = 'erased';
   async function obtainVaultKey() {
     const m = st.meta;
     const uid = st.user.id;
+    await dropStale(uid);
     const dk = await deviceKey(uid);
     if (dk) return dk;
     let afterReset = false; // signed in with a password that does not open the vault
@@ -494,8 +564,14 @@
         lead: afterReset ? t('unlockLeadReset') : m.hasPassword ? t('unlockLead') : t('unlockLeadSafe'),
         mode: m.hasPassword ? 'unlock-pw' : 'unlock-safe',
         error: lastError,
+        // Only where the records stay shut: after a reset, or after an attempt that did not open them.
+        canErase: m.kdf === 'fm1' && m.hasPassword && (afterReset || Boolean(lastError)),
       });
       if (ans.signOut) { signOutNow(); return null; }
+      if (ans.erase) {
+        if (await askErase()) return ERASED;
+        continue;
+      }
       try {
         let vk;
         if (ans.passkey) {
@@ -542,31 +618,110 @@
     st.meta.wrapped_pw = wrapped;
   }
 
+  // ---------------------------------------------------------------- unsent requests (debt D9)
+  // The local copy alone cannot be merged with a newer version from another device, so the
+  // requests the server has not taken yet are stored beside it, encrypted, and replayed.
+  const OPS_FILE = 'pending-ops';
+  async function sealOps(vk, ops, uid) {
+    const json = JSON.stringify(ops, (k, v) => (v instanceof Uint8Array ? { __u8: C.b64(v) } : v));
+    return C.encryptFile(vk, new TextEncoder().encode(json), uid, OPS_FILE);
+  }
+  async function openOps(vk, sealed, uid) {
+    if (!sealed) return [];
+    try {
+      const json = new TextDecoder().decode(await C.decryptFile(vk, sealed, uid, OPS_FILE));
+      return JSON.parse(json, (k, v) => (v && typeof v.__u8 === 'string' ? C.unb64(v.__u8) : v));
+    } catch (e) { console.warn('Finman Vault: could not read the unsent changes', e.message); return []; }
+  }
+
+  // The id a request created («accounts» 5), so later requests that point at it can follow it.
+  function madeBy(op, res) {
+    if (op.method !== 'POST' || typeof res.body !== 'string') return null;
+    try {
+      const j = JSON.parse(res.body);
+      const row = j.id != null ? j : (j.data && j.data.id != null) ? j.data
+        : Object.values(j).find((v) => v && typeof v === 'object' && v.id != null);
+      return row ? { res: op.url.split('?')[0].split('/')[2], id: row.id } : null;
+    } catch (_) { return null; }
+  }
+  const REF_FIELDS = {
+    accountId: 'accounts', account_id: 'accounts', fromAccountId: 'accounts', toAccountId: 'accounts',
+    from_account_id: 'accounts', to_account_id: 'accounts', categoryId: 'categories', category_id: 'categories',
+    goalId: 'goals', goal_id: 'goals', debtId: 'debts', debt_id: 'debts', receiptId: 'receipts', receipt_id: 'receipts',
+    transactionId: 'transactions', transaction_id: 'transactions', budgetId: 'budgets', budget_id: 'budgets',
+  };
+  // Runs stored requests on the engine that now holds the server's version. A row created again
+  // may get another id (the other device used that number): requests about it follow the new one,
+  // and are dropped when it could not be created, so they never land on the other device's row.
+  async function replayOps(ops) {
+    const moved = {}; // 'accounts:5' -> new id, or null = was not created
+    const done = [];
+    for (const op of ops) {
+      let lost = false;
+      const to = (res, id) => {
+        const k = res + ':' + id;
+        if (!(k in moved)) return id;
+        if (moved[k] === null) { lost = true; return id; }
+        return typeof id === 'string' ? String(moved[k]) : moved[k];
+      };
+      const [path, query] = op.url.split('?');
+      const seg = path.split('/');
+      if (/^\d+$/.test(seg[3] || '')) seg[3] = to(seg[2], seg[3]);
+      let body = op.body;
+      if (body && typeof body === 'object' && !Array.isArray(body) && !(body instanceof Uint8Array)) {
+        body = Object.assign({}, body);
+        for (const [f, res] of Object.entries(REF_FIELDS)) if (body[f] != null && body[f] !== '') body[f] = to(res, body[f]);
+      }
+      const next = Object.assign({}, op, { url: seg.join('/') + (query != null ? '?' + query : ''), body });
+      let made = null;
+      if (!lost) {
+        try {
+          const res = await st.engine.handle(next);
+          if (res.status < 400) { made = madeBy(next, res); next.made = made || undefined; done.push(next); }
+        } catch (_) { /* skip op */ }
+      }
+      if (op.made) {
+        const k = op.made.res + ':' + op.made.id;
+        if (!made) moved[k] = null;
+        else if (String(made.id) !== String(op.made.id)) moved[k] = made.id;
+      }
+    }
+    if (done.length < ops.length) console.warn('Finman Vault: ' + (ops.length - done.length) + ' unsent change(s) no longer applied');
+    return done;
+  }
+
   async function loadBytes(vk) {
     const uid = st.user.id;
     const cached = await idbGet('blob:' + uid);
+    const ops = cached && cached.dirty ? await openOps(vk, cached.ops, uid) : [];
     // Local copy of the same version: use it; if it was saved locally but never reached
     // the server (tab closed within the debounce), upload it now.
     if (cached && cached.blob && cached.version === st.meta.version) {
-      return { bytes: await C.decryptVault(vk, cached.blob, uid), dirty: !!cached.dirty };
+      return { bytes: await C.decryptVault(vk, cached.blob, uid), dirty: !!cached.dirty, ops };
     }
     const r = await api('/api/vault/blob');
     if (!r.ok) throw new Error('Could not download the vault (HTTP ' + r.status + ')');
     const blob = new Uint8Array(await r.arrayBuffer());
     st.meta.version = Number(r.headers.get('X-Vault-Version')) || st.meta.version;
-    if (cached && cached.blob && cached.dirty && cached.inflight && cached.inflight.to === st.meta.version) {
+    const sent = cached && cached.inflight;
+    if (cached && cached.blob && cached.dirty && sent && sent.to === st.meta.version
+        && (!sent.sha || sent.sha === await shaHex(blob))) {
       // Our own upload reached the server, but the tab closed before it heard back.
       // The local copy holds everything that was sent plus anything written after it:
       // keep it on top of the new version and upload it again.
-      await idbSet('blob:' + uid, { version: st.meta.version, blob: cached.blob, dirty: true, inflight: null });
-      return { bytes: await C.decryptVault(vk, cached.blob, uid), dirty: true };
+      const rest = ops.slice(sent.sent || 0);
+      await idbSet('blob:' + uid, { gen: generation(), version: st.meta.version, blob: cached.blob, dirty: true, inflight: null,
+        ops: rest.length ? await sealOps(vk, rest, uid) : null });
+      return { bytes: await C.decryptVault(vk, cached.blob, uid), dirty: true, ops: rest };
     }
     if (cached && cached.dirty && cached.version < st.meta.version) {
-      // Another device saved a newer version meanwhile; its copy wins (v1: no merge).
+      // Another device saved a newer version meanwhile: the unsent requests go on top of it.
+      // The stored copy stays as it is until the replayed result is saved.
+      if (ops.length) return { bytes: await C.decryptVault(vk, blob, uid), dirty: true, ops: [], replay: ops };
       console.warn('Finman Vault: a newer version from another device replaced unsent local changes');
     }
-    await idbSet('blob:' + uid, { version: st.meta.version, blob, dirty: false });
-    return { bytes: await C.decryptVault(vk, blob, uid), dirty: false };
+    await idbSet('blob:' + uid, { gen: generation(), version: st.meta.version, blob, dirty: false });
+    return { bytes: await C.decryptVault(vk, blob, uid), dirty: false, ops: [] };
   }
 
   // ---------------------------------------------------------------- migration
@@ -645,11 +800,11 @@
     if (setup && setup.token) { try { localStorage.setItem('token', setup.token); } catch (_) { /* ignore */ } }
     st.vaultKey = vk;
     st.version = (setup && setup.version) || 1;
-    await idbSet('blob:' + uid, { version: st.version, blob, dirty: false });
+    await idbSet('blob:' + uid, { gen: generation(), version: st.version, blob, dirty: false });
     await rememberDevice(uid, vk);
     // The recovery key (and, for Google/Apple, the vault password) come later, when the person
     // chooses «Protect your data» in First steps — the key made here is never shown.
-    await idbSet('protect:' + uid, { password: quiet, recovery: true, at: Date.now() });
+    await idbSet('protect:' + uid, { password: quiet, recovery: true, at: Date.now(), gen: generation() });
     journal('vault_quiet_setup', { quiet: quiet ? 1 : 0 });
     progress(3, 3);
     if (setup && setup.state === 'active') await clearApiCache(); // a new account: nothing to delete on the server
@@ -663,6 +818,7 @@
   // Those bytes stand in for the vault password: KDF → KEK → wrapped_pw, nothing new on the server.
   const hasPasskey = () => !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
   const hexOf = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
+  const shaHex = async (bytes) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (x) => x.toString(16).padStart(2, '0')).join('');
   async function sha(text) { return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))); }
   async function passkeyGet(ids) {
     const salt = await sha('finman-vault-prf:v1:' + st.user.id);
@@ -715,7 +871,7 @@
   async function protect() {
     if (!st.vaultKey) throw new Error('Vault is locked');
     const uid = st.user.id;
-    const p = (await idbGet('protect:' + uid)) || { password: false, recovery: true };
+    const p = (await idbGet('protect:' + uid)) || { password: false, recovery: true, gen: generation() };
     if (p.password) {
       let secret = null;
       let way = hasPasskey() ? await askProtectWay() : 'password';
@@ -790,7 +946,7 @@
     const wrapped_rc = await C.wrap(await C.kekFromRecovery(rk.bytes), vk, C.wrapAad(uid, 'rc'));
     await apiJson('/api/vault/rewrap', { method: 'POST', json: { wrapped_rc } });
     st.version = v;
-    await idbSet('blob:' + uid, { version: v, blob, dirty: false });
+    await idbSet('blob:' + uid, { gen: generation(), version: v, blob, dirty: false });
     await showRecoveryKey(rk.text);
     showMigration(3, 3);
     await purge(counts);
@@ -817,7 +973,7 @@
     showMigration(2, 3);
     st.version = await putBlob(blob, st.version);
     st.engine.dirty = false;
-    await idbSet('blob:' + st.user.id, { version: st.version, blob, dirty: false });
+    await idbSet('blob:' + st.user.id, { gen: generation(), version: st.version, blob, dirty: false });
     await apiJson('/api/vault/purge-legacy', { method: 'POST', json: { counts, scope: Object.keys(counts) } });
     if (moved.invoices && Object.keys(moved.invoices).length) {
       await apiJson('/api/invoice-links/rekey', { method: 'POST', json: { map: moved.invoices } }).catch(() => {});
@@ -878,10 +1034,15 @@
   // engine when they run, so an older snapshot never lands after a newer one.
   // `inflight` marks an upload the server may already have taken (see loadBytes).
   let localQueue = Promise.resolve();
-  function saveLocal(dirty) {
+  // `flight` = the mark of the upload that will carry exactly this blob.
+  function saveLocal(dirty, flight) {
     const job = async () => {
       const blob = await C.encryptVault(st.vaultKey, st.engine.export(), st.user.id);
-      await idbSet('blob:' + st.user.id, { version: st.version, blob, dirty, inflight: st.inflight || null });
+      // What the upload about to start carries, to recognise it on the server after a reload.
+      // Only its own save signs the mark: a save still queued from before makes another blob.
+      if (flight) flight.sha = await shaHex(blob);
+      const ops = dirty && st.pending.length ? await sealOps(st.vaultKey, st.pending, st.user.id) : null;
+      await idbSet('blob:' + st.user.id, { gen: generation(), version: st.version, blob, dirty, inflight: st.inflight && st.inflight.sha ? st.inflight : null, ops });
       return blob;
     };
     const p = localQueue.then(job, job);
@@ -889,7 +1050,7 @@
     return p;
   }
   function saveLocalBlob(blob, dirty) {
-    const job = () => idbSet('blob:' + st.user.id, { version: st.version, blob, dirty, inflight: null });
+    const job = () => idbSet('blob:' + st.user.id, { gen: generation(), version: st.version, blob, dirty, inflight: null });
     const p = localQueue.then(job, job);
     localQueue = p.catch(() => {});
     return p;
@@ -935,8 +1096,8 @@
       for (let attempt = 0; attempt < 4; attempt++) {
         const sent = st.pending.length;
         st.engine.dirty = false;
-        st.inflight = { to: st.version + 1 };
-        const blob = await saveLocal(true);
+        const flight = st.inflight = { to: st.version + 1, sent };
+        const blob = await saveLocal(true, flight);
         try {
           st.version = await putBlob(blob, st.version);
           st.inflight = null;
@@ -969,7 +1130,9 @@
             st.version = Number(r.headers.get('X-Vault-Version')) || meta.version;
             st.meta.version = st.version;
           } catch (_) { saveFailed(); return; }
-          for (const op of st.pending) { try { await st.engine.handle(op); } catch (_) { /* skip op */ } }
+          const n = st.pending.length;
+          const again = await replayOps(st.pending.slice(0, n));
+          st.pending = again.concat(st.pending.slice(n));
         }
       }
       saveFailed(); // four conflicts in a row
@@ -1089,6 +1252,7 @@
     const res = await st.engine.handle(op);
     if (method !== 'GET' && method !== 'HEAD') journalWrite(method, path.pathname, res);
     if (method !== 'GET' && method !== 'HEAD' && res.status < 400) {
+      op.made = madeBy(op, res) || undefined;
       st.pending.push(op);
       st.engine.dirty = true;
       saveLocal(true).catch(() => {});
@@ -1154,12 +1318,16 @@
       throw e;
     }
     try {
+      let vk = null;
+      if (st.meta.version) {
+        vk = await obtainVaultKey();
+        if (!vk) return false;
+        if (vk === ERASED) st.meta = await apiJson('/api/vault/meta');
+      }
       if (!st.meta.version) {
         const ok = await migrate();
         if (!ok) return false;
       } else {
-        const vk = await obtainVaultKey();
-        if (!vk) return false;
         st.vaultKey = vk;
         // Not fatal: the data is open, the next password sign-in on this device tries again.
         await rewrapAfterReset(vk).catch((e) => console.warn('Vault: could not save the new password wrap:', e.message));
@@ -1169,7 +1337,13 @@
           const loaded = await loadBytes(vk);
           st.version = st.meta.version;
           await openEngine(loaded.bytes);
-          if (loaded.dirty) { st.engine.dirty = true; scheduleSync(); }
+          st.pending = loaded.ops;
+          if (loaded.replay) {
+            st.pending = await replayOps(loaded.replay);
+            st.engine.dirty = true;
+            await saveLocal(true);
+            scheduleSync();
+          } else if (loaded.dirty) { st.engine.dirty = true; scheduleSync(); }
           else if (st.meta.legacyRows > 0) await lateImport();
         }
       }

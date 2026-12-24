@@ -7,6 +7,7 @@
 //   GET  /legacy-export  the user's plaintext rows (migration source, before purge)
 //   POST /purge-legacy   delete the plaintext rows when the client's counts match ours
 //   POST /rewrap         new wrapped_pw (password change) and/or new wrapped_rc
+//   POST /erase          delete a vault the person cannot open (password + confirm: ERASE)
 //
 // Body parsers for /setup (JSON 25 MB) and PUT /blob (raw 25 MB) are mounted in
 // server.js before the global 10 MB JSON parser.
@@ -16,11 +17,13 @@ const express = require('express');
 const passport = require('passport');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const rateLimit = require('express-rate-limit');
 const { query, get, run, transaction } = require('../db/database');
 const config = require('../config/config');
 const User = require('../models/user');
 const tracker = require('../services/tracker');
 const vault = require('../services/vault');
+const vaultErase = require('../services/vaultErase');
 const logger = require('../lib/logger');
 const { VAULT_TABLES, paramsFor } = require('../lib/vaultTables');
 
@@ -77,6 +80,7 @@ router.get('/meta', wrap(async (req, res) => {
     salt: u.kdf_salt || null,
     params: u.kdf_params ? JSON.parse(u.kdf_params) : null,
     hasPassword: methods.password,
+    generation: Number(u.vault_generation || 0),
     legacyRows: vault.sum(counts),
     actions: await pendingActions(u.id),
   });
@@ -333,6 +337,32 @@ router.post('/rewrap', wrap(async (req, res) => {
     out.token = signToken(await get('SELECT id, token_version FROM users WHERE id = ?', [uid]));
   }
   return res.json(out);
+}));
+
+// «Start with an empty vault». A stolen session is not enough: the current password is asked
+// again, as the derived token (vault accounts with a sign-in password only).
+const eraseLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: (req) => 'u' + req.user.id,
+  validate: false,
+  message: { error: true, code: 'TOO_MANY', message: 'Too many attempts. Please wait 15 minutes.' },
+});
+
+router.post('/erase', eraseLimiter, wrap(async (req, res) => {
+  const b = req.body || {};
+  const uid = req.user.id;
+  const u = await fullUser(uid);
+  if (!u) return bad(res, 404, 'NOT_FOUND', 'User not found');
+  if (b.confirm !== 'ERASE') return bad(res, 400, 'CONFIRM_REQUIRED', 'confirm must be ERASE');
+  if (u.kdf !== 'fm1') return bad(res, 400, 'NOT_SUPPORTED', 'Not available for this account');
+  const ok = vault.isAuthToken(b.auth_token) && await User.verifyPassword(u, b.auth_token);
+  // 400, never 401: the client treats 401 as an expired session.
+  if (!ok) return bad(res, 400, 'wrong_password', 'Current password is incorrect');
+  if (!(await vault.vaultRow(uid))) return bad(res, 409, 'NO_VAULT', 'No vault to erase');
+  await vaultErase.erase(uid);
+  logger.info({ userId: uid }, '[vault] erased at the person\'s request');
+  tracker.track('vault_erased', { userId: uid, req, test: tracker.isTestEmail(u.email) });
+  return res.json({ ok: true, token: signToken(await get('SELECT id, token_version FROM users WHERE id = ?', [uid])) });
 }));
 
 module.exports = router;
