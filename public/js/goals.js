@@ -181,7 +181,9 @@ async function contributeToGoal(form) {
 async function deleteGoal(id) {
   if (!confirm(t('goals.confirmDelete'))) return;
   try {
-    await fetchWithAuth('/api/goals/' + Number(id), { method: 'DELETE' });
+    const res = await fetchWithAuth('/api/goals/' + Number(id), { method: 'DELETE' });
+    if (res.status === 409) return; // the vault has said why and reloads the page
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     showNotification(t('msg.deleted'), 'success');
     renderGoalsPage();
   } catch (e) { showNotification(t('msg.error'), 'error'); }

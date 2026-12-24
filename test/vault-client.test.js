@@ -388,6 +388,30 @@ test('a row added while the other version is downloading keeps its number off th
   expect(rows(a, 'manual_assets', 'name')).toEqual(['Bike from A', 'Boat from B', 'House from B', 'Late from A']);
 });
 
+test('after a refusal the page is loaded again even if a screen has written defaults meanwhile', async () => {
+  const [a, b] = await pair('promised@example.com');
+  a.net.dialog = true;
+  await b.call('POST', '/api/networth/assets', asset('House from B'));
+  await b.vault.syncNow();
+  const bike = idOf(await a.call('POST', '/api/networth/assets', asset('Bike from A')));
+  await a.vault.syncNow();
+  await sleep(1500);
+  clearTimeout(a.state.syncTimer); // nothing is waiting to be uploaded any more
+  a.state.engine.dirty = true; // what a read that writes leaves behind
+  a.net.dialog = false;
+  await sleep(50);
+  expect(a.net.reloads || 0).toBe(0);
+  a.net.offline = true;
+  expect((await ask(a, 'DELETE', '/api/networth/assets/' + bike)).status).toBe(409);
+  await sleep(3000);
+  expect(a.net.reloads || 0).toBe(0); // nothing could be stored: no reload, no loop
+  a.net.offline = false;
+  expect((await ask(a, 'DELETE', '/api/networth/assets/' + bike)).status).toBe(409);
+  await sleep(3500);
+  expect(a.net.reloads).toBeGreaterThan(0);
+  expect(rows(a, 'manual_assets', 'name')).toEqual(['Bike from A', 'House from B']);
+}, 30000);
+
 test('after two conflicts in a row the first numbers on the page are still guarded', async () => {
   const [a, b] = await pair('twice@example.com');
   a.net.dialog = true;

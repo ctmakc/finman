@@ -739,8 +739,14 @@
     mapIds(op, (res, id) => { if (!TABLE_OF[res]) return guess(id); if (within(TABLE_OF[res], id)) hit = true; return id; }, guess);
     return hit;
   }
-  function reloadOldScreen(refused) {
-    if (!st.shown || !st.engine || st.engine.dirty || st.pending.length || st.syncing) return;
+  function reloadOldScreen(refused, stored) {
+    if (!st.shown || !st.engine) return;
+    if (st.engine.dirty || st.pending.length || st.syncing) {
+      // Some reads write defaults into the vault, and nothing uploads those by itself. After a
+      // refusal the reload was promised: store once, then reload. Without a connection it waits.
+      if (refused && !stored) syncNow().then(() => reloadOldScreen(true, true)).catch(() => {});
+      return;
+    }
     const el = document.activeElement;
     const seen = (x) => x && (x.offsetParent !== null || x.getClientRects().length > 0);
     const typed = (x) => /^(text|number|date|email|search|tel|url|textarea)$/.test(x.type || '') && x.value !== x.defaultValue && seen(x);
@@ -1397,6 +1403,8 @@
     if (method !== 'GET' && method !== 'HEAD') {
       if (st.shown && pointsAtOldScreen(op)) {
         setTimeout(() => reloadOldScreen(true), 2500);
+        // Said here once: several screens do not show the text of a refusal.
+        if (typeof window.showNotification === 'function') window.showNotification(t('oldScreen'), 'warning');
         return new Response(JSON.stringify({ message: t('oldScreen'), code: 'OLD_SCREEN' }), { status: 409, headers: { 'content-type': 'application/json' } });
       }
       op.top = lastIds();
