@@ -36,7 +36,7 @@ async function scenario(name, email, holdResponse) {
   await p.click('.auth-tab[data-tab="register"]');
   await p.fill('#register-email', email); await p.fill('#register-password', PW);
   await p.click('#register-form button[type=submit]');
-  await p.waitForSelector('#fmv-rktext', { timeout: 90000 }); await p.check('#fmv-saved'); await p.click('.fmv-go');
+  await p.waitForFunction(() => window.FMVault && window.FMVault.status().mode === 'vault', null, { timeout: 90000 });
   await p.waitForSelector('#main-content', { timeout: 60000 }); await p.waitForTimeout(1500);
   await p.evaluate(async () => { const h = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + localStorage.getItem('token') };
     await fetch('/api/accounts', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Race', currency: 'CAD', balance: 100 }) }); });
