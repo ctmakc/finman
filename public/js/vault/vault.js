@@ -634,6 +634,21 @@
     } catch (e) { console.warn('Finman Vault: could not read the unsent changes', e.message); return []; }
   }
 
+  // Which requests a copy of the vault already holds is written inside the vault itself, so it
+  // travels with every upload and with every save another device builds on it. An upload the
+  // page never heard back from is then not applied a second time, however far the server moved.
+  const newOpId = () => C.b64(crypto.getRandomValues(new Uint8Array(12)));
+  function markApplied(op) {
+    if (!op.oid) return;
+    st.engine.query('CREATE TABLE IF NOT EXISTS vault_applied_ops (oid TEXT PRIMARY KEY)');
+    st.engine.query('INSERT OR IGNORE INTO vault_applied_ops (oid) VALUES (?)', [op.oid]);
+    st.engine.query('DELETE FROM vault_applied_ops WHERE rowid <= (SELECT MAX(rowid) FROM vault_applied_ops) - 5000');
+  }
+  function wasApplied(op) {
+    if (!op.oid) return false;
+    try { return st.engine.query('SELECT 1 FROM vault_applied_ops WHERE oid = ?', [op.oid]).length > 0; } catch (_) { return false; } // no table yet
+  }
+
   // The id a request created («accounts» 5), so later requests that point at it can follow it.
   function madeBy(op, res) {
     if (op.method !== 'POST' || typeof res.body !== 'string') return null;
@@ -656,7 +671,9 @@
   async function replayOps(ops) {
     const moved = {}; // 'accounts:5' -> new id, or null = was not created
     const done = [];
+    let had = 0;
     for (const op of ops) {
+      if (wasApplied(op)) { had++; continue; } // the server copy holds it already
       let lost = false;
       const to = (res, id) => {
         const k = res + ':' + id;
@@ -677,7 +694,7 @@
       if (!lost) {
         try {
           const res = await st.engine.handle(next);
-          if (res.status < 400) { made = madeBy(next, res); next.made = made || undefined; done.push(next); }
+          if (res.status < 400) { markApplied(next); made = madeBy(next, res); next.made = made || undefined; done.push(next); }
         } catch (_) { /* skip op */ }
       }
       if (op.made) {
@@ -686,7 +703,7 @@
         else if (String(made.id) !== String(op.made.id)) moved[k] = made.id;
       }
     }
-    if (done.length < ops.length) console.warn('Finman Vault: ' + (ops.length - done.length) + ' unsent change(s) no longer applied');
+    if (done.length + had < ops.length) console.warn('Finman Vault: ' + (ops.length - done.length - had) + ' unsent change(s) no longer applied');
     return done;
   }
 
@@ -1167,6 +1184,8 @@
           const op = { method: 'DELETE', url: '/api/onboarding/demo', headers: {}, body: {}, files: [] };
           const res = await st.engine.handle(op);
           if (res.status >= 400) throw new Error('remove_demo: HTTP ' + res.status);
+          op.oid = newOpId();
+          markApplied(op);
           st.pending.push(op);
           st.engine.dirty = true;
           await saveLocal(true);
@@ -1253,6 +1272,8 @@
     if (method !== 'GET' && method !== 'HEAD') journalWrite(method, path.pathname, res);
     if (method !== 'GET' && method !== 'HEAD' && res.status < 400) {
       op.made = madeBy(op, res) || undefined;
+      op.oid = newOpId();
+      markApplied(op); // no await since the write: every export that has one has the other
       st.pending.push(op);
       st.engine.dirty = true;
       saveLocal(true).catch(() => {});
