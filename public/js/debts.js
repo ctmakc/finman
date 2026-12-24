@@ -211,7 +211,9 @@ async function makePayment(form) {
 async function deleteDebt(id) {
   if (!confirm(t('msg.confirmDelete'))) return;
   try {
-    await fetchWithAuth('/api/debts/' + Number(id), { method: 'DELETE' });
+    const res = await fetchWithAuth('/api/debts/' + Number(id), { method: 'DELETE' });
+    if (res.status === 409) return; // the vault has said why and reloads the page
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     showNotification(t('msg.deleted'), 'success');
     renderDebtsPage();
   } catch (e) { showNotification(t('msg.error'), 'error'); }
