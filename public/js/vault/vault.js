@@ -665,11 +665,24 @@
     goalId: 'goals', goal_id: 'goals', debtId: 'debts', debt_id: 'debts', receiptId: 'receipts', receipt_id: 'receipts',
     transactionId: 'transactions', transaction_id: 'transactions', budgetId: 'budgets', budget_id: 'budgets',
   };
+  const REF_LISTS = { tagIds: 'currency/tags', tag_ids: 'currency/tags', transactionIds: 'transactions', transaction_ids: 'transactions' };
+  // Requests that create exactly one row, and the collections where they may add one more unseen.
+  // Any other POST (an import, a payment, a shared expense) may create rows we cannot name.
+  const PLAIN_CREATE = { accounts: ['transactions'], transactions: [], goals: [], debts: [], budgets: [], recurring: [],
+    'networth/assets': [], 'calendar/events': [], 'currency/tags': [] };
+  const PATH_ALIAS = { 'currency/transaction': 'transactions', 'bank-api/sync-transactions': 'accounts', reconcile: 'accounts' };
+  const pathKey = (seg, i) => { const k = i === 3 ? seg[2] : seg[2] + '/' + seg[i - 1]; return PATH_ALIAS[k] || k; };
+  const createKey = (url) => url.split('?')[0].split('/').slice(2).filter(Boolean).join('/');
+
   // Runs stored requests on the engine that now holds the server's version. A row created again
-  // may get another id (the other device used that number): requests about it follow the new one,
-  // and are dropped when it could not be created, so they never land on the other device's row.
+  // may get another id (the other device used that number): requests about it follow the new one.
+  // A request is sent only when every id in it is known to mean the same row: created in this very
+  // queue and followed, or older than everything the queue created. All others are dropped, so an
+  // offline change never lands on a row of the other device.
   async function replayOps(ops) {
-    const moved = {}; // 'accounts:5' -> new id, or null = was not created
+    const moved = {}; // 'accounts:5' -> its id now, or null = was not created
+    const first = {}; // 'accounts' -> the lowest id this queue created there
+    const unseen = new Set(); // collections that may hold rows of this queue without a known id; '*' = any
     const done = [];
     let had = 0;
     for (const op of ops) {
@@ -677,17 +690,34 @@
       let lost = false;
       const to = (res, id) => {
         const k = res + ':' + id;
-        if (!(k in moved)) return id;
-        if (moved[k] === null) { lost = true; return id; }
-        return typeof id === 'string' ? String(moved[k]) : moved[k];
+        if (k in moved) {
+          if (moved[k] === null) { lost = true; return id; }
+          return typeof id === 'string' ? String(moved[k]) : moved[k];
+        }
+        if (unseen.has('*') || unseen.has(res) || (res in first && Number(id) >= first[res])) lost = true;
+        return id;
       };
+      // An id of a collection we do not know: safe only below everything this queue created.
+      const guess = (id) => { if (unseen.size || Object.values(first).some((n) => Number(id) >= n)) lost = true; return id; };
+      const isId = (v) => (typeof v === 'number' && Number.isInteger(v)) || (typeof v === 'string' && /^\d+$/.test(v));
       const [path, query] = op.url.split('?');
       const seg = path.split('/');
-      if (/^\d+$/.test(seg[3] || '')) seg[3] = to(seg[2], seg[3]);
+      for (let i = 3; i < seg.length; i++) {
+        if (!isId(seg[i])) continue;
+        const key = pathKey(seg, i);
+        seg[i] = i === 3 || key in PLAIN_CREATE ? to(key, seg[i]) : guess(seg[i]);
+      }
       let body = op.body;
       if (body && typeof body === 'object' && !Array.isArray(body) && !(body instanceof Uint8Array)) {
         body = Object.assign({}, body);
-        for (const [f, res] of Object.entries(REF_FIELDS)) if (body[f] != null && body[f] !== '') body[f] = to(res, body[f]);
+        for (const [f, v] of Object.entries(body)) {
+          if (v == null || v === '') continue;
+          if (REF_FIELDS[f]) body[f] = to(REF_FIELDS[f], v);
+          else if (Array.isArray(v) && v.length && v.every(isId)) {
+            const res = REF_LISTS[f] || (f === 'ids' ? seg[2] : null);
+            body[f] = v.map((x) => (res ? to(res, x) : guess(x)));
+          } else if (/(Id|_id)$/.test(f) && isId(v)) body[f] = guess(v);
+        }
       }
       const next = Object.assign({}, op, { url: seg.join('/') + (query != null ? '?' + query : ''), body });
       let made = null;
@@ -697,10 +727,13 @@
           if (res.status < 400) { markApplied(next); made = madeBy(next, res); next.made = made || undefined; done.push(next); }
         } catch (_) { /* skip op */ }
       }
-      if (op.made) {
-        const k = op.made.res + ':' + op.made.id;
-        if (!made) moved[k] = null;
-        else if (String(made.id) !== String(op.made.id)) moved[k] = made.id;
+      if (op.method === 'POST') {
+        const key = createKey(op.url);
+        if (key in PLAIN_CREATE && op.made) {
+          moved[key + ':' + op.made.id] = made ? made.id : null;
+          first[key] = Math.min(first[key] ?? Infinity, Number(op.made.id));
+          for (const res of PLAIN_CREATE[key]) unseen.add(res);
+        } else unseen.add('*');
       }
     }
     if (done.length + had < ops.length) console.warn('Finman Vault: ' + (ops.length - done.length - had) + ' unsent change(s) no longer applied');
