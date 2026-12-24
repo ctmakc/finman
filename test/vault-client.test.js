@@ -11,6 +11,7 @@ jest.setTimeout(120000);
 const FAST = { alg: 'argon2id', m: 19456, t: 2, p: 1, len: 32 };
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'vault', 'vault.js'), 'utf8');
 let ctx, server, base, SQL, FE;
+const tabs = [];
 
 beforeAll(async () => {
   SQL = await require('sql.js')();
@@ -22,7 +23,11 @@ beforeEach(async () => {
   server = await new Promise((r) => { const s = ctx.app.listen(0, () => r(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
 });
-afterEach(async () => { await new Promise((r) => server.close(r)); await ctx.close(); });
+afterEach(async () => {
+  // A tab of a finished test keeps its retry timers: unplug it, or it writes into the next test's vault.
+  for (const t of tabs.splice(0)) { t.net.offline = true; clearTimeout(t.state.syncTimer); }
+  await new Promise((r) => server.close(r)); await ctx.close();
+});
 
 // Just enough IndexedDB for the vault's key-value store; `store` outlives a «reload».
 function idbFake(store) {
@@ -48,6 +53,7 @@ function idbFake(store) {
 // One browser tab: its own window, sharing `device` (IndexedDB + localStorage) with its reloads.
 function tab(device) {
   const net = { offline: false };
+  const home = base; // its own server, also after the next test starts another one
   const window = {
     crypto: globalThis.crypto,
     FMCrypto: C,
@@ -57,7 +63,7 @@ function tab(device) {
     addEventListener() {},
     fetch: (u, init) => {
       if (net.offline) return Promise.reject(new TypeError('Failed to fetch'));
-      const sent = fetch(new URL(u, base), init);
+      const sent = fetch(new URL(u, home), init);
       // The server takes the upload, the tab is closed before it hears back.
       const upload = init && init.method === 'PUT' && String(u).includes('/api/vault/blob');
       if (net.deaf && upload) return sent.then(() => new Promise(() => {}));
@@ -82,7 +88,9 @@ function tab(device) {
     const r = await window.fetch(url, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + localStorage.getItem('token') }, body: body && JSON.stringify(body) });
     return r.json();
   };
-  return { vault, net, window, call, state: vault._state };
+  const made = { vault, net, window, call, state: vault._state };
+  tabs.push(made);
+  return made;
 }
 const newDevice = () => ({ idb: new Map(), local: new Map() });
 const me = async (device) => (await (await fetch(base + '/api/auth/me', { headers: { Authorization: 'Bearer ' + device.local.get('token') } })).json());
@@ -203,6 +211,15 @@ test('an upload whose answer was lost is not applied twice in the same tab', asy
   clearTimeout(a.t.state.syncTimer);
   await a.t.vault.syncNow();
   await expectOnce(a.t);
+});
+
+test('a request that waited for the vault goes out with the session token of that moment', async () => {
+  const a = await signUp('stale@example.com', 'Stale-Pass-1224!');
+  const again = tab(a.device);
+  // Made under the lock screen with a token that is replaced before the vault opens.
+  const early = again.window.fetch('/api/feedback/mine?trigger=day3', { headers: { Authorization: 'Bearer replaced-meanwhile' } });
+  expect(await again.vault.ensureReady(await user(a.device))).toBe(true);
+  expect((await early).status).toBe(200);
 });
 
 test('after a reset without a key the person erases the vault and gets an empty working one', async () => {
