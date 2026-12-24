@@ -42,6 +42,7 @@
       failedNew: 'Finman could not finish setting up your encrypted storage: our server did not answer as expected. Your account exists and nothing has been lost. Try again now, or sign out and come back a little later.', tryAgain: 'Try again',
       signOut: 'Sign out', newPwTitle: 'Set a new vault password',
       syncFail: 'Your latest changes have not reached our server yet. They are saved, encrypted, on this device, and Finman keeps trying. Your other devices will not show them until then.',
+      oldScreen: 'Another device saved changes meanwhile, and this list is out of date. The page is being refreshed: please try again.',
       syncNow: 'Try now', syncDone: 'All changes are saved.', leftUnsaved: 'You are signed out. Your latest changes did not reach our server: they stay encrypted on this device and will be sent when you sign in here again.',
       working: 'Working…',
     },
@@ -72,6 +73,7 @@
       failedNew: 'Не удалось создать ваше зашифрованное хранилище: сервер не ответил как нужно. Аккаунт создан, ничего не потеряно. Попробуйте ещё раз или выйдите и вернитесь чуть позже.', tryAgain: 'Попробовать ещё раз',
       signOut: 'Выйти', newPwTitle: 'Новый пароль сейфа',
       syncFail: 'Последние изменения ещё не дошли до нашего сервера. Они сохранены в зашифрованном виде на этом устройстве, Finman повторяет отправку. На других устройствах их пока не видно.',
+      oldScreen: 'Пока вы работали, изменения сохранило другое устройство, и этот список устарел. Страница сейчас обновится, повторите действие.',
       syncNow: 'Отправить сейчас', syncDone: 'Все изменения сохранены.', leftUnsaved: 'Вы вышли. Последние изменения не дошли до нашего сервера: они остались зашифрованными на этом устройстве и отправятся, когда вы снова войдёте здесь.',
       working: 'Секунду…',
     },
@@ -102,6 +104,7 @@
       failedNew: 'Не вдалося створити ваше зашифроване сховище: сервер не відповів як слід. Акаунт створено, нічого не втрачено. Спробуйте ще раз або вийдіть і поверніться трохи пізніше.', tryAgain: 'Спробувати ще раз',
       signOut: 'Вийти', newPwTitle: 'Новий пароль сейфа',
       syncFail: 'Останні зміни ще не дійшли до нашого сервера. Вони збережені в зашифрованому вигляді на цьому пристрої, Finman повторює надсилання. На інших пристроях їх поки не видно.',
+      oldScreen: 'Поки ви працювали, зміни зберіг інший пристрій, і цей список застарів. Сторінка зараз оновиться, повторіть дію.',
       syncNow: 'Надіслати зараз', syncDone: 'Усі зміни збережено.', leftUnsaved: 'Ви вийшли. Останні зміни не дійшли до нашого сервера: вони залишилися зашифрованими на цьому пристрої й надішлються, коли ви знову ввійдете тут.',
       working: 'Секунду…',
     },
@@ -127,6 +130,7 @@
     readyResolve: null,
     syncTimer: null,
     syncing: null,
+    shown: null,          // ids the page may still show under old numbers, see pointsAtOldScreen
   };
 
   function newReady() {
@@ -693,6 +697,55 @@
     return out;
   }
 
+  // Every id in a request goes through `to` (its collection is known) or `guess` (it is not).
+  const isId = (v) => (typeof v === 'number' && Number.isInteger(v)) || (typeof v === 'string' && /^\d+$/.test(v));
+  function mapIds(op, to, guess) {
+    const [path, query] = op.url.split('?');
+    const seg = path.split('/');
+    // seg = ['', 'api', 'accounts', '5']: the number after a name belongs to that name
+    for (let j = 3; j < seg.length; j++) if (isId(seg[j])) seg[j] = to(pathKey(seg, j), seg[j]);
+    // Rows inside a request ({ shares: [{ member_id: 3 }] }).
+    const inner = (row) => {
+      if (!row || typeof row !== 'object' || Array.isArray(row) || row instanceof Uint8Array) return row;
+      const out = Object.assign({}, row);
+      for (const [f, v] of Object.entries(out)) if (REF_FIELDS[f] && v != null && v !== '') out[f] = to(REF_FIELDS[f], v);
+      return out;
+    };
+    let body = op.body;
+    if (body && typeof body === 'object' && !Array.isArray(body) && !(body instanceof Uint8Array)) {
+      body = Object.assign({}, body);
+      for (const [f, v] of Object.entries(body)) {
+        if (v == null || v === '') continue;
+        if (REF_FIELDS[f]) body[f] = to(REF_FIELDS[f], v);
+        else if (Array.isArray(v) && v.length && v.every(isId)) {
+          const res = REF_LISTS[f] || (f === 'ids' ? seg[2] : null);
+          body[f] = v.map((x) => (res ? to(res, x) : guess(x)));
+        } else if (/(Id|_id)$/.test(f) && isId(v)) body[f] = guess(v);
+        else if (Array.isArray(v)) body[f] = v.map(inner);
+      }
+    }
+    return { url: seg.join('/') + (query != null ? '?' + query : ''), body };
+  }
+
+  // After a conflict in an open tab the rows made here may have new numbers, while the page still
+  // shows the old ones: number 1 on the screen can now be a row of the other device. Until the page
+  // is loaded again, a change of such a number is refused instead of landing on the wrong row.
+  function pointsAtOldScreen(op) {
+    const { from, to: upTo } = st.shown;
+    const within = (t, id) => Number(id) > (from[t] || 0) && Number(id) <= (upTo[t] || 0);
+    const guess = (id) => { if (Object.keys(upTo).some((t) => within(t, id))) hit = true; return id; };
+    let hit = false;
+    mapIds(op, (res, id) => { if (!TABLE_OF[res]) return guess(id); if (within(TABLE_OF[res], id)) hit = true; return id; }, guess);
+    return hit;
+  }
+  function reloadOldScreen(refused) {
+    if (!st.shown || !st.engine || st.engine.dirty || st.pending.length || st.syncing) return;
+    const el = document.activeElement;
+    const busy = document.querySelector('.modal-backdrop') || (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || ''));
+    if (busy && !refused) return; // the person is filling something in: the guard stays until they finish
+    location.reload();
+  }
+
   // Marks for a request stored by a version without them, from the requests before it: old is what
   // lies below the first row they created. After one that may create rows it does not name (an
   // import, a payment) nothing is sure to be old.
@@ -742,32 +795,8 @@
         if (!op.top || Object.keys(now).some((n) => Number(id) > (base[n] || 0) && Number(id) <= now[n])) lost = true;
         return id;
       };
-      const isId = (v) => (typeof v === 'number' && Number.isInteger(v)) || (typeof v === 'string' && /^\d+$/.test(v));
-      const [path, query] = op.url.split('?');
-      const seg = path.split('/');
-      // seg = ['', 'api', 'accounts', '5']: the number after a name belongs to that name
-      for (let j = 3; j < seg.length; j++) if (isId(seg[j])) seg[j] = to(pathKey(seg, j), seg[j]);
-      // Rows inside a request ({ shares: [{ member_id: 3 }] }).
-      const inner = (row) => {
-        if (!row || typeof row !== 'object' || Array.isArray(row) || row instanceof Uint8Array) return row;
-        const out = Object.assign({}, row);
-        for (const [f, v] of Object.entries(out)) if (REF_FIELDS[f] && v != null && v !== '') out[f] = to(REF_FIELDS[f], v);
-        return out;
-      };
-      let body = op.body;
-      if (body && typeof body === 'object' && !Array.isArray(body) && !(body instanceof Uint8Array)) {
-        body = Object.assign({}, body);
-        for (const [f, v] of Object.entries(body)) {
-          if (v == null || v === '') continue;
-          if (REF_FIELDS[f]) body[f] = to(REF_FIELDS[f], v);
-          else if (Array.isArray(v) && v.length && v.every(isId)) {
-            const res = REF_LISTS[f] || (f === 'ids' ? seg[2] : null);
-            body[f] = v.map((x) => (res ? to(res, x) : guess(x)));
-          } else if (/(Id|_id)$/.test(f) && isId(v)) body[f] = guess(v);
-          else if (Array.isArray(v)) body[f] = v.map(inner);
-        }
-      }
-      const next = Object.assign({}, op, { url: seg.join('/') + (query != null ? '?' + query : ''), body, base: done.length ? undefined : st.synced, top: lastIds() });
+      const { url, body } = mapIds(op, to, guess);
+      const next = Object.assign({}, op, { url, body, base: done.length ? undefined : st.synced, top: lastIds() });
       let made = null;
       if (!lost) {
         try {
@@ -1216,6 +1245,8 @@
             return;
           }
           // Другое устройство сохранило раньше: берём его версию и повторяем свои запросы.
+          const from = (st.pending[0] && st.pending[0].base) || {};
+          const upTo = lastIds();
           // The version moves only together with the data: otherwise a failed download here would let
           // the next save overwrite what the other device wrote.
           try {
@@ -1227,6 +1258,8 @@
             st.version = Number(r.headers.get('X-Vault-Version')) || meta.version;
             st.meta.version = st.version;
           } catch (_) { saveFailed(); return; }
+          if (st.shown) for (const k of Object.keys(st.shown.from)) if (k in from) from[k] = Math.min(from[k], st.shown.from[k]);
+          if (Object.keys(upTo).some((k) => upTo[k] > (from[k] || 0))) st.shown = { from, to: upTo };
           const n = st.pending.length;
           const again = await replayOps(st.pending.slice(0, n));
           st.pending = again.concat(st.pending.slice(n));
@@ -1234,7 +1267,7 @@
         }
       }
       saveFailed(); // four conflicts in a row
-    })().finally(() => { st.syncing = null; });
+    })().finally(() => { st.syncing = null; if (st.shown) setTimeout(reloadOldScreen, 0); });
     return st.syncing;
   }
 
@@ -1355,7 +1388,13 @@
     const method = String((init && init.method) || (input instanceof Request && input.method) || 'GET').toUpperCase();
     if (!st.engine.isLocal(method, path.pathname)) return origFetch(input, init);
     const op = await toEngineRequest(input, init);
-    if (method !== 'GET' && method !== 'HEAD') op.top = lastIds();
+    if (method !== 'GET' && method !== 'HEAD') {
+      if (st.shown && pointsAtOldScreen(op)) {
+        setTimeout(() => reloadOldScreen(true), 2500);
+        return new Response(JSON.stringify({ message: t('oldScreen'), code: 'OLD_SCREEN' }), { status: 409, headers: { 'content-type': 'application/json' } });
+      }
+      op.top = lastIds();
+    }
     const res = await st.engine.handle(op);
     if (method !== 'GET' && method !== 'HEAD') journalWrite(method, path.pathname, res);
     if (method !== 'GET' && method !== 'HEAD' && res.status < 400) {
@@ -1406,7 +1445,7 @@
     if (uid) { if (!keepKey) await idbDel('dk:' + uid); if (!unsaved) await idbDel('blob:' + uid); }
     if (unsaved && typeof window.showNotification === 'function') window.showNotification(t('leftUnsaved'), 'warning');
     if (st.engine) { try { st.engine.close(); } catch (_) { /* ignore */ } }
-    st.engine = null; st.vaultKey = null; st.user = null; st.meta = null; st.pending = []; st.saveFails = 0;
+    st.engine = null; st.vaultKey = null; st.user = null; st.meta = null; st.pending = []; st.shown = null; st.saveFails = 0;
     st.mode = 'unknown'; st.waiting = false;
     newReady();
   }
