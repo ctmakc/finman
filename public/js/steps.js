@@ -90,6 +90,19 @@
     return { list: list, own: own, demo: demo, deviceOnly: Boolean(protect && protect.password) };
   }
 
+  // Phone: most banks let you download a file only on a computer. The link goes to the person's own
+  // mail through the phone's mail app (24.12); Finman sends nothing.
+  function sendToComputerHtml() {
+    var phone = false;
+    try { phone = window.matchMedia('(max-width: 640px), (pointer: coarse) and (max-width: 900px)').matches; } catch (_) { phone = false; }
+    if (!phone) return '';
+    var to = (typeof appState !== 'undefined' && appState.user && appState.user.email) || '';
+    var href = 'mailto:' + encodeURIComponent(to).replace('%40', '@') +
+      '?subject=' + encodeURIComponent('Open Finman on your computer') +
+      '&body=' + encodeURIComponent('Open ' + location.origin + ' on your computer, sign in with the same account and import your bank file.');
+    return '<p class="sd-step-or">Bank file is on your computer? <a class="sd-linkbtn" data-sd="send_link" href="' + esc(href) + '">Send me the link</a></p>';
+  }
+
   function quickFormHtml() {
     return '<form class="sd-quick" id="sd-quick" novalidate>' +
       '<div class="sd-quick-kind" role="group" aria-label="Money in or out">' +
@@ -102,7 +115,8 @@
       '<p class="sd-quick-err" id="sd-quick-err" role="alert" hidden></p>' +
       '<button type="submit" class="btn btn-primary" id="sd-quick-save">Save my first entry</button>' +
     '</form>' +
-    '<p class="sd-step-or">or <button type="button" class="sd-linkbtn" id="sd-import">import a bank file (CSV, OFX, PDF)</button></p>';
+    '<p class="sd-step-or">or <button type="button" class="sd-linkbtn" id="sd-import">import a bank file (CSV, OFX, PDF)</button></p>' +
+    sendToComputerHtml();
   }
 
   function actionsHtml(step, ctx) {
