@@ -403,7 +403,7 @@ test('after two conflicts in a row the first numbers on the page are still guard
   expect(rows(a, 'manual_assets', 'name')).toEqual(['After', 'Bike from A', 'Car from B', 'House from B']);
 });
 
-test('a conflict without rows made here does not reload the page\', async () => {
+test('a conflict without rows made here does not reload the page', async () => {
   const a = await signUp('calm@example.com', 'Calm-Pass-1224!');
   const old = idOf(await a.t.call('POST', '/api/networth/assets', asset('Known to both')));
   await a.t.vault.syncNow();
