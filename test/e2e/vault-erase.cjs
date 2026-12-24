@@ -111,8 +111,15 @@ const signIn = async (p, password) => {
     await saved(q);
     await q.context().close();
     await p.unroute('**/api/vault/blob');
+    p.on('console', (m) => { if (/Vault/.test(m.text())) console.log('console:', m.text().slice(0, 200)); });
+    const stored = () => p.evaluate(() => new Promise((res) => {
+      const q = indexedDB.open('finman-vault', 1);
+      q.onsuccess = () => { const s = q.result.transaction('kv').objectStore('kv'); const k = s.getAllKeys(); k.onsuccess = () => { const b = k.result.find((x) => x.startsWith('blob:')); const g = s.get(b); g.onsuccess = () => res(JSON.stringify({ v: g.result && g.result.version, dirty: g.result && g.result.dirty, ops: g.result && !!g.result.ops, inflight: g.result && g.result.inflight && g.result.inflight.to, meta: FMVault._state.version, pending: FMVault._state.pending.length })); }; };
+    }));
+    console.log('before reload', await stored(), await names(p));
     await p.reload();
     await inApp(p);
+    console.log('after reload', await stored(), await names(p));
     await saved(p);
     ok((await names(p)).join() === 'New start,Offline cash,Other device', 'the offline edit survived the reload');
 
