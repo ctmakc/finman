@@ -57,7 +57,12 @@ function tab(device) {
     addEventListener() {},
     fetch: (u, init) => {
       if (net.offline) return Promise.reject(new TypeError('Failed to fetch'));
-      return fetch(new URL(u, base), init);
+      const sent = fetch(new URL(u, base), init);
+      // The server takes the upload, the tab is closed before it hears back.
+      if (net.deaf && init && init.method === 'PUT' && String(u).includes('/api/vault/blob')) {
+        return sent.then(() => new Promise(() => {}));
+      }
+      return sent;
     },
   };
   window.window = window;
@@ -139,6 +144,23 @@ test('an offline edit survives a reload although another device saved a newer ve
   const coffee = (await listTx(c)).filter((x) => x.description === 'offline coffee');
   expect(coffee).toHaveLength(1);
   expect(coffee[0].accountId ?? coffee[0].account_id).toBe(cash.id);
+});
+
+test('an upload the page never heard back from is not applied twice', async () => {
+  const a = await signUp('deaf@example.com', 'Deaf-Pass-1223!');
+  await a.t.vault.syncNow();
+  a.t.net.deaf = true;
+  await a.t.call('POST', '/api/accounts', { name: 'First', currency: 'CAD', balance: 1 });
+  a.t.vault.syncNow(); // at once: the save queued by the request itself is still running
+  await sleep(1500);
+  await a.t.call('POST', '/api/accounts', { name: 'While in flight', currency: 'CAD', balance: 2 });
+  await sleep(500);
+  clearTimeout(a.t.state.syncTimer);
+
+  const again = tab(a.device);
+  expect(await again.vault.ensureReady(await user(a.device))).toBe(true);
+  await again.vault.syncNow();
+  expect(await names(again)).toEqual(['First', 'While in flight']);
 });
 
 test('after a reset without a key the person erases the vault and gets an empty working one', async () => {

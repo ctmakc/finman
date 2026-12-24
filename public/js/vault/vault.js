@@ -1034,13 +1034,15 @@
   // engine when they run, so an older snapshot never lands after a newer one.
   // `inflight` marks an upload the server may already have taken (see loadBytes).
   let localQueue = Promise.resolve();
-  function saveLocal(dirty) {
+  // `flight` = the mark of the upload that will carry exactly this blob.
+  function saveLocal(dirty, flight) {
     const job = async () => {
       const blob = await C.encryptVault(st.vaultKey, st.engine.export(), st.user.id);
       // What the upload about to start carries, to recognise it on the server after a reload.
-      if (st.inflight && !st.inflight.sha) st.inflight.sha = await shaHex(blob);
+      // Only its own save signs the mark: a save still queued from before makes another blob.
+      if (flight) flight.sha = await shaHex(blob);
       const ops = dirty && st.pending.length ? await sealOps(st.vaultKey, st.pending, st.user.id) : null;
-      await idbSet('blob:' + st.user.id, { gen: generation(), version: st.version, blob, dirty, inflight: st.inflight || null, ops });
+      await idbSet('blob:' + st.user.id, { gen: generation(), version: st.version, blob, dirty, inflight: st.inflight && st.inflight.sha ? st.inflight : null, ops });
       return blob;
     };
     const p = localQueue.then(job, job);
@@ -1094,8 +1096,8 @@
       for (let attempt = 0; attempt < 4; attempt++) {
         const sent = st.pending.length;
         st.engine.dirty = false;
-        st.inflight = { to: st.version + 1, sent };
-        const blob = await saveLocal(true);
+        const flight = st.inflight = { to: st.version + 1, sent };
+        const blob = await saveLocal(true, flight);
         try {
           st.version = await putBlob(blob, st.version);
           st.inflight = null;
