@@ -190,6 +190,8 @@ app.use('/api/vault', (err, req, res, next) => {
   return next(err);
 });
 app.post('/api/family-space/rotate', express.json({ limit: '40mb' })); // every member's document at once
+// Backup restore takes up to 25 MB (routes/export.js); the 10 MB parser below would answer 413 first.
+app.post('/api/export/restore', express.json({ limit: '25mb' }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
