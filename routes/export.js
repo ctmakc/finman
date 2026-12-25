@@ -8,7 +8,8 @@ const Transaction = require('../models/transaction');
 const backupService = require('../services/backupService');
 const ledgerExport = require('../services/ledgerExport');
 const { AppError } = require('../middleware/error');
-const { parseCsv } = require('../services/csvImportService');
+const { parseCsv, fingerprintOf } = require('../services/csvImportService');
+const { commitPrepared } = require('../services/importCommit');
 const { csvText, unguardFormula } = require('../lib/csvSafe');
 
 const authenticate = passport.authenticate('jwt', { session: false });
@@ -132,7 +133,7 @@ router.get('/full/json', async (req, res) => {
 });
 
 // Импорт CSV (формат нашего же экспорта /transactions/csv). Счёт должен
-// принадлежать пользователю; строки идут через Transaction.bulkCreate —
+// принадлежать пользователю; строки идут через importCommit.commitPrepared —
 // знак по типу (Расход < 0, Доход > 0), баланс счёта двигается на сумму
 // импорта, всё в одной транзакции БД.
 router.post('/transactions/csv', express.text({ type: 'text/csv', limit: '10mb' }), async (req, res) => {
@@ -161,8 +162,13 @@ router.post('/transactions/csv', express.text({ type: 'text/csv', limit: '10mb' 
         type: type && /income|доход|дохід/i.test(type) ? 'income' : 'expense'
       });
     }
-    const saved = rows.length ? await Transaction.bulkCreate(rows) : [];
-    res.json({ imported: saved.length });
+    // The same file sent again adds only what the account does not hold yet.
+    const prepared = rows.map((r) => {
+      const amount = Transaction.signedAmount(r.amount, r.type);
+      return { ...r, amount, fingerprint: fingerprintOf(r.date, amount, r.description) };
+    });
+    const { inserted, skipped } = await commitPrepared(account, req.user.id, prepared);
+    res.json({ imported: inserted, skipped });
   } catch (error) { console.error(error); res.status(500).json({ message: 'Server error' }); }
 });
 

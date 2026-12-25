@@ -389,7 +389,9 @@ async function fetchTransactions(filters = {}) {
       }
       
       const result = await response.json();
-      showNotification(t('transactions.imported', { count: result.count }), 'success');
+      showNotification(result.skipped > 0
+        ? t('transactions.importedSkipped', { count: result.count, skipped: result.skipped })
+        : t('transactions.imported', { count: result.count }), 'success');
       
       return result;
     } catch (error) {
@@ -794,9 +796,8 @@ async function fetchTransactions(filters = {}) {
         if (modalBackdrop.isConnected) document.body.removeChild(modalBackdrop);
       }, 300);
     };
-    // Escape closes the form; a new entry starts on the amount (the only account is preselected).
+    // Escape closes the form.
     document.addEventListener('keydown', onEsc);
-    if (!isEditing) setTimeout(() => { if (amountInput && amountInput.isConnected) amountInput.focus(); }, 60);
     
     // Обработчики событий
     modalClose.addEventListener('click', closeModal);

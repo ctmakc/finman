@@ -3699,35 +3699,6 @@ var require_transaction = __commonJS({
         created.tags = tagNames || [];
         return created;
       }
-      // Создание нескольких транзакций (импорт)
-      static async bulkCreate(transactions) {
-        return transaction(async () => {
-          const results = [];
-          for (const tx of transactions) {
-            const type = normalizeType(tx.type, tx.amount);
-            const amount = signedAmount(tx.amount, type);
-            const result = await run(
-              `INSERT INTO transactions
-           (account_id, user_id, date, description, category, amount, type)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-              [
-                tx.accountId,
-                tx.userId,
-                tx.date,
-                tx.description || "",
-                tx.category || "Other",
-                amount,
-                type
-              ]
-            );
-            if (!tx.skipBalanceUpdate) {
-              await Account.updateBalance(tx.accountId, tx.userId, amount);
-            }
-            results.push({ id: result.id, ...tx, amount, type });
-          }
-          return results;
-        });
-      }
       // Двойная запись перевода между двумя счетами одного пользователя.
       // Создаёт ДВЕ строки type='transfer' с общим transfer_id:
       //   - со счёта-источника: amount = -amount, баланс(from) -= amount
@@ -6004,7 +5975,19 @@ var require_csvImportService = __commonJS({
       if (existing instanceof Map) return new Map(existing);
       return fingerprintCounts(existing);
     }
+    function balanceChain(rows) {
+      const same = (a, b) => money.round(a) === money.round(b);
+      const down = (a, b) => same(money.add(a.balance, b.amount), b.balance);
+      const up = (a, b) => same(money.sub(a.balance, a.amount), b.balance);
+      const chain = rows.filter((r) => r.fingerprint && r.balance != null);
+      let score = 0;
+      for (let i = 1; i < chain.length; i++) score += Number(down(chain[i - 1], chain[i])) - Number(up(chain[i - 1], chain[i]));
+      const fits = score >= 0 ? down : up;
+      return (prev, row) => !!prev && fits(prev, row);
+    }
     function markDuplicates(rows, existing) {
+      const follows = balanceChain(rows);
+      let lastKept = null;
       const remaining = toCounts(existing);
       const seenFp = /* @__PURE__ */ new Set();
       const seenLines = /* @__PURE__ */ new Set();
@@ -6019,7 +6002,7 @@ var require_csvImportService = __commonJS({
           remaining.set(r.fingerprint, left - 1);
         } else if (r.externalId) {
           if (seenIds.has(r.externalId)) r.duplicate = "file";
-        } else if (r.balance != null && seenLines.has(r.fingerprint + "|" + r.balance)) {
+        } else if (r.balance != null && seenLines.has(r.fingerprint + "|" + r.balance) && !follows(lastKept, r)) {
           r.duplicate = "file";
         } else if (seenFp.has(r.fingerprint)) {
           r.twin = true;
@@ -6027,6 +6010,7 @@ var require_csvImportService = __commonJS({
         if (r.balance != null) seenLines.add(r.fingerprint + "|" + r.balance);
         seenFp.add(r.fingerprint);
         if (r.externalId) seenIds.add(r.externalId);
+        if (r.duplicate !== "file" && r.balance != null) lastKept = r;
       }
       return rows;
     }
@@ -6169,6 +6153,92 @@ var require_csvImportService = __commonJS({
   }
 });
 
+// services/importCommit.js
+var require_importCommit = __commonJS({
+  "services/importCommit.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var Transaction = require_transaction();
+    var { detectSupplier } = require_supplier();
+    var csvImportService = require_csvImportService();
+    var { query, run, transaction } = require_database();
+    var money = require_money();
+    var ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+    function isCalendarDate(iso) {
+      const d = /* @__PURE__ */ new Date(`${iso}T00:00:00Z`);
+      return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso;
+    }
+    async function loadExistingFingerprints(accountId, userId) {
+      const rows = await query(
+        `SELECT date, amount, description FROM transactions WHERE account_id = ? AND user_id = ?`,
+        [accountId, userId]
+      );
+      return csvImportService.fingerprintCounts(rows.map((r) => csvImportService.fingerprintOf(r.date, r.amount, r.description)));
+    }
+    function consumeExisting(counts, fp) {
+      const left = counts.get(fp) || 0;
+      if (left <= 0) return false;
+      counts.set(fp, left - 1);
+      return true;
+    }
+    function prepareRows(rows) {
+      const prepared = [];
+      const errors = [];
+      rows.forEach((r, i) => {
+        const date = String(r.date || "").trim();
+        const amount = Number(r.amount);
+        if (!ISO_DATE.test(date) || !isCalendarDate(date)) {
+          errors.push({ index: i, message: `Row ${i + 1}: invalid date "${r.date}"` });
+          return;
+        }
+        const blank = r.amount === null || r.amount === void 0 || String(r.amount).trim() === "";
+        if (blank || !Number.isFinite(amount)) {
+          errors.push({ index: i, message: `Row ${i + 1}: invalid amount "${r.amount}"` });
+          return;
+        }
+        const description = String(r.description || "Transaction").replace(/\s+/g, " ").trim().slice(0, 500);
+        const category = String(r.category || "Other").trim().slice(0, 100) || "Other";
+        const rounded = money.round(amount);
+        const type = r.type === "income" || r.type === "expense" ? r.type : rounded >= 0 ? "income" : "expense";
+        const signed = Transaction.signedAmount(rounded, type) || 0;
+        prepared.push({ date, description, category, amount: signed, type, fingerprint: csvImportService.fingerprintOf(date, signed, description) });
+      });
+      return { prepared, errors };
+    }
+    async function commitPrepared(account, userId, prepared, { skipDuplicates = true, updateBalance = true, withRows = false } = {}) {
+      let inserted = 0;
+      let skipped = 0;
+      let delta = 0;
+      const rows = [];
+      await transaction(async () => {
+        const existing = skipDuplicates ? await loadExistingFingerprints(account.id, userId) : null;
+        for (const tx of prepared) {
+          if (skipDuplicates && consumeExisting(existing, tx.fingerprint)) {
+            skipped++;
+            continue;
+          }
+          const { id } = await run(
+            `INSERT INTO transactions (account_id, user_id, date, description, category, amount, type, supplier)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [account.id, userId, tx.date, tx.description, tx.category, tx.amount, tx.type, detectSupplier(tx.description)]
+          );
+          rows.push({ id, accountId: account.id, userId, date: tx.date, description: tx.description, category: tx.category, amount: tx.amount, type: tx.type });
+          inserted++;
+          delta = money.add(delta, tx.amount);
+        }
+        if (updateBalance && inserted > 0 && delta !== 0) {
+          await run(
+            `UPDATE accounts SET balance = ROUND(balance + ?, 2), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?`,
+            [delta, account.id, userId]
+          );
+        }
+      });
+      return { inserted, skipped, delta: updateBalance ? delta : 0, ...withRows ? { rows } : {} };
+    }
+    module2.exports = { loadExistingFingerprints, consumeExisting, prepareRows, commitPrepared, isCalendarDate, ISO_DATE };
+  }
+});
+
 // lib/receiptLink.js
 var require_receiptLink = __commonJS({
   "lib/receiptLink.js"(exports2, module2) {
@@ -6235,6 +6305,7 @@ var require_transactions = __commonJS({
     var Transaction = require_transaction();
     var Account = require_account();
     var csvImportService = require_csvImportService();
+    var importCommit = require_importCommit();
     var currencyService = require_currencyService();
     var dates = require_dates();
     var { AccountPermission } = require_permission();
@@ -6575,12 +6646,14 @@ var require_transactions = __commonJS({
             bankType
           }
         );
-        const savedTransactions = await Transaction.bulkCreate(transactions);
+        const { prepared } = importCommit.prepareRows(transactions);
+        const { rows: savedTransactions, skipped } = await importCommit.commitPrepared(account, req.user.id, prepared, { withRows: true });
         fs.unlink(req.file.path, () => {
         });
         res.json({
           success: true,
           count: savedTransactions.length,
+          skipped,
           transactions: savedTransactions
         });
       } catch (error) {
@@ -7838,90 +7911,6 @@ var require_ofxImportService = __commonJS({
       };
     }
     module2.exports = { isOfx, detectVersion, parseOfxTree, parseOfxDate, parseOfx, previewOfx };
-  }
-});
-
-// services/importCommit.js
-var require_importCommit = __commonJS({
-  "services/importCommit.js"(exports2, module2) {
-    "use strict";
-    init_globals();
-    var Transaction = require_transaction();
-    var { detectSupplier } = require_supplier();
-    var csvImportService = require_csvImportService();
-    var { query, run, transaction } = require_database();
-    var money = require_money();
-    var ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-    function isCalendarDate(iso) {
-      const d = /* @__PURE__ */ new Date(`${iso}T00:00:00Z`);
-      return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso;
-    }
-    async function loadExistingFingerprints(accountId, userId) {
-      const rows = await query(
-        `SELECT date, amount, description FROM transactions WHERE account_id = ? AND user_id = ?`,
-        [accountId, userId]
-      );
-      return csvImportService.fingerprintCounts(rows.map((r) => csvImportService.fingerprintOf(r.date, r.amount, r.description)));
-    }
-    function consumeExisting(counts, fp) {
-      const left = counts.get(fp) || 0;
-      if (left <= 0) return false;
-      counts.set(fp, left - 1);
-      return true;
-    }
-    function prepareRows(rows) {
-      const prepared = [];
-      const errors = [];
-      rows.forEach((r, i) => {
-        const date = String(r.date || "").trim();
-        const amount = Number(r.amount);
-        if (!ISO_DATE.test(date) || !isCalendarDate(date)) {
-          errors.push({ index: i, message: `Row ${i + 1}: invalid date "${r.date}"` });
-          return;
-        }
-        const blank = r.amount === null || r.amount === void 0 || String(r.amount).trim() === "";
-        if (blank || !Number.isFinite(amount)) {
-          errors.push({ index: i, message: `Row ${i + 1}: invalid amount "${r.amount}"` });
-          return;
-        }
-        const description = String(r.description || "Transaction").replace(/\s+/g, " ").trim().slice(0, 500);
-        const category = String(r.category || "Other").trim().slice(0, 100) || "Other";
-        const rounded = money.round(amount);
-        const type = r.type === "income" || r.type === "expense" ? r.type : rounded >= 0 ? "income" : "expense";
-        const signed = Transaction.signedAmount(rounded, type) || 0;
-        prepared.push({ date, description, category, amount: signed, type, fingerprint: csvImportService.fingerprintOf(date, signed, description) });
-      });
-      return { prepared, errors };
-    }
-    async function commitPrepared(account, userId, prepared, { skipDuplicates = true, updateBalance = true } = {}) {
-      const existing = await loadExistingFingerprints(account.id, userId);
-      let inserted = 0;
-      let skipped = 0;
-      let delta = 0;
-      await transaction(async () => {
-        for (const tx of prepared) {
-          if (skipDuplicates && consumeExisting(existing, tx.fingerprint)) {
-            skipped++;
-            continue;
-          }
-          await run(
-            `INSERT INTO transactions (account_id, user_id, date, description, category, amount, type, supplier)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            [account.id, userId, tx.date, tx.description, tx.category, tx.amount, tx.type, detectSupplier(tx.description)]
-          );
-          inserted++;
-          delta = money.add(delta, tx.amount);
-        }
-        if (updateBalance && inserted > 0 && delta !== 0) {
-          await run(
-            `UPDATE accounts SET balance = ROUND(balance + ?, 2), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?`,
-            [delta, account.id, userId]
-          );
-        }
-      });
-      return { inserted, skipped, delta: updateBalance ? delta : 0 };
-    }
-    module2.exports = { loadExistingFingerprints, consumeExisting, prepareRows, commitPrepared, isCalendarDate, ISO_DATE };
   }
 });
 
@@ -14488,7 +14477,8 @@ var require_export = __commonJS({
     var backupService = require_backupService();
     var ledgerExport = require_ledgerExport();
     var { AppError } = require_error();
-    var { parseCsv } = require_csvImportService();
+    var { parseCsv, fingerprintOf } = require_csvImportService();
+    var { commitPrepared } = require_importCommit();
     var { csvText, unguardFormula } = require_csvSafe();
     var authenticate = passport.authenticate("jwt", { session: false });
     router.use(authenticate);
@@ -14639,8 +14629,12 @@ var require_export = __commonJS({
             type: type && /income|доход|дохід/i.test(type) ? "income" : "expense"
           });
         }
-        const saved = rows.length ? await Transaction.bulkCreate(rows) : [];
-        res.json({ imported: saved.length });
+        const prepared = rows.map((r) => {
+          const amount = Transaction.signedAmount(r.amount, r.type);
+          return { ...r, amount, fingerprint: fingerprintOf(r.date, amount, r.description) };
+        });
+        const { inserted, skipped } = await commitPrepared(account, req.user.id, prepared);
+        res.json({ imported: inserted, skipped });
       } catch (error) {
         console.error(error);
         res.status(500).json({ message: "Server error" });

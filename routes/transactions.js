@@ -6,6 +6,7 @@ const path = require('path');
 const Transaction = require('../models/transaction');
 const Account = require('../models/account');
 const csvImportService = require('../services/csvImportService');
+const importCommit = require('../services/importCommit');
 const currencyService = require('../services/currencyService');
 const dates = require('../lib/dates');
 const { AccountPermission } = require('../models/permission');
@@ -431,8 +432,10 @@ router.post('/import', authenticate, upload.single('file'), async (req, res) => 
       }
     );
     
-    // Сохранение транзакций
-    const savedTransactions = await Transaction.bulkCreate(transactions);
+    // Rows the account already holds are left out, so the same file sent twice changes nothing;
+    // identical operations inside one file are separate payments and all stay (importCommit).
+    const { prepared } = importCommit.prepareRows(transactions);
+    const { rows: savedTransactions, skipped } = await importCommit.commitPrepared(account, req.user.id, prepared, { withRows: true });
     
     // Удаление временного файла
     fs.unlink(req.file.path, () => {});
@@ -440,6 +443,7 @@ router.post('/import', authenticate, upload.single('file'), async (req, res) => 
     res.json({ 
       success: true, 
       count: savedTransactions.length,
+      skipped,
       transactions: savedTransactions
     });
   } catch (error) {

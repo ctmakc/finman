@@ -44,3 +44,36 @@ describe('importTransactionsFromCSV (Transactions page)', () => {
     expect(Object.keys(opts.headers).map((h) => h.toLowerCase())).not.toContain('content-type');
   });
 });
+
+describe('showImportTransactionsModal (the upload form)', () => {
+  const load = () => {
+    const src = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'js', 'transactions.js'), 'utf8');
+    // eslint-disable-next-line no-new-func
+    return new Function(`${src}\n;return showImportTransactionsModal;`)();
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+
+  test('opens, sends the file once and says how many rows were already in the account', async () => {
+    document.body.innerHTML = '';
+    localStorage.setItem('token', 'tok-123');
+    global.t = (k, v) => (v ? `${k} ${JSON.stringify(v)}` : k);
+    global.escapeHtml = (v) => String(v);
+    global.formatCurrency = (v) => String(v);
+    global.appState = { accounts: [{ id: 7, name: 'Chequing', balance: 0, currency: 'CAD' }], currentPage: 'other', filters: {} };
+    global.UI = { busy: (_form, fn) => Promise.resolve(fn()) };
+    global.showNotification = jest.fn();
+    global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true, count: 0, skipped: 5 }) }));
+
+    load()();
+    document.getElementById('import-modal-account').value = '7';
+    const input = document.getElementById('import-modal-file');
+    Object.defineProperty(input, 'files', { value: [new File(['Date,Amount\n'], 'bank.csv', { type: 'text/csv' })] });
+    const ev = new Event('submit', { cancelable: true });
+    document.getElementById('import-modal-form').dispatchEvent(ev);
+    await settle();
+
+    expect(ev.defaultPrevented).toBe(true); // otherwise the browser reloads the page and nothing is sent
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.showNotification).toHaveBeenCalledWith('transactions.importedSkipped {"count":0,"skipped":5}', 'success');
+  });
+});

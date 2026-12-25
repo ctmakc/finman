@@ -346,6 +346,7 @@
     'transactions.deleteFailed': 'Сталася помилка під час видалення транзакції',
     'transactions.importError': 'Не вдалося імпортувати транзакції',
     'transactions.imported': 'Імпортовано транзакцій: {count}',
+    'transactions.importedSkipped': 'Додано: {count}. Вже є на цьому рахунку, повторно не додано: {skipped}',
     'transactions.importFailed': 'Сталася помилка під час імпорту транзакцій',
     'transactions.modal.editTitle': 'Редагування транзакції',
     'transactions.modal.createTitle': 'Нова транзакція',
