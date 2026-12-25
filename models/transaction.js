@@ -339,6 +339,15 @@ class Transaction {
       throw new Error('Transaction not found');
     }
 
+    // amount: null / "" / "abc" used to pass as "amount given" and became 0 via
+    // money.round, moving the account balance (the POST route already answers 400).
+    if (transactionData.amount !== undefined) {
+      const a = transactionData.amount;
+      if (!['number', 'string'].includes(typeof a) || String(a).trim() === '' || !Number.isFinite(Number(a))) {
+        throw new AppError(400, 'INVALID_AMOUNT', 'Amount must be a number');
+      }
+    }
+
     if (currentTransaction.transfer_id) {
       return this.updateTransferLegs(currentTransaction, userId, transactionData);
     }

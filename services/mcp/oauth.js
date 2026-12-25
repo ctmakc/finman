@@ -254,6 +254,12 @@ async function exchange(req) {
       await vaultGrant.revokeFamily(row.family);
       throw new OAuthError('invalid_grant', 'Sign in again');
     }
+    // One use, like the code above: only the request whose DELETE removed this refresh
+    // token goes on. Two parallel refreshes both read the row; without this both got a
+    // new pair and the slower one's family DELETE wiped the pair just given to the other.
+    if ((await run(`DELETE FROM oauth_tokens WHERE token_hash = ? AND kind = 'refresh'`, [row.token_hash])).changes !== 1) {
+      throw new OAuthError('invalid_grant', 'Invalid or expired refresh token');
+    }
     // Rotation: the used refresh token and the old access token of this grant go away.
     await run('DELETE FROM oauth_tokens WHERE family = ?', [row.family]);
     return issueTokens(client, row.user_id, row.scope, row.resource, row.family, vaultGrant.secretOf(token));
