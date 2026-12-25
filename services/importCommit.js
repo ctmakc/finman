@@ -1,5 +1,6 @@
 // services/importCommit.js — writes imported statement rows into one account (shared by the
-// CSV/OFX import wizard and the Statement Agent).
+// CSV/OFX import wizard, the CSV upload of the Transactions page, the import of our own export
+// and the Statement Agent).
 //
 // Rows: [{ date: 'YYYY-MM-DD', description, amount (signed or by type), category?, type? }].
 // The type fixes the sign (expense < 0, income > 0), same rule as models/transaction.js.
@@ -62,13 +63,16 @@ function prepareRows(rows) {
   return { prepared, errors };
 }
 
-// -> { inserted, skipped, delta }
-async function commitPrepared(account, userId, prepared, { skipDuplicates = true, updateBalance = true } = {}) {
-  const existing = await loadExistingFingerprints(account.id, userId);
+// -> { inserted, skipped, delta }; withRows adds `rows`, the inserted rows with their ids
+async function commitPrepared(account, userId, prepared, { skipDuplicates = true, updateBalance = true, withRows = false } = {}) {
   let inserted = 0;
   let skipped = 0;
   let delta = 0;
+  const rows = [];
   await transaction(async () => {
+    // Read inside the transaction: two uploads of one file at the same moment run one after the
+    // other, and the second one has to see the rows of the first.
+    const existing = skipDuplicates ? await loadExistingFingerprints(account.id, userId) : null;
     for (const tx of prepared) {
       if (skipDuplicates && consumeExisting(existing, tx.fingerprint)) {
         skipped++;
@@ -76,11 +80,12 @@ async function commitPrepared(account, userId, prepared, { skipDuplicates = true
       }
       // Supplier read from the bank description (lib/supplier.js); the fingerprint above stays
       // date|amount|description, so duplicate detection does not see it.
-      await run(
+      const { id } = await run(
         `INSERT INTO transactions (account_id, user_id, date, description, category, amount, type, supplier)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [account.id, userId, tx.date, tx.description, tx.category, tx.amount, tx.type, detectSupplier(tx.description)]
       );
+      rows.push({ id, accountId: account.id, userId, date: tx.date, description: tx.description, category: tx.category, amount: tx.amount, type: tx.type });
       inserted++;
       delta = money.add(delta, tx.amount);
     }
@@ -91,7 +96,7 @@ async function commitPrepared(account, userId, prepared, { skipDuplicates = true
       );
     }
   });
-  return { inserted, skipped, delta: updateBalance ? delta : 0 };
+  return { inserted, skipped, delta: updateBalance ? delta : 0, ...(withRows ? { rows } : {}) };
 }
 
 module.exports = { loadExistingFingerprints, consumeExisting, prepareRows, commitPrepared, isCalendarDate, ISO_DATE };

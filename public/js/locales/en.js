@@ -348,6 +348,7 @@
     'transactions.deleteFailed': 'Something went wrong while deleting the transaction',
     'transactions.importError': 'Failed to import transactions',
     'transactions.imported': 'Imported {count} transactions',
+    'transactions.importedSkipped': 'Added: {count}. Already in this account, not added again: {skipped}',
     'transactions.importFailed': 'Something went wrong while importing transactions',
     'transactions.modal.editTitle': 'Edit transaction',
     'transactions.modal.createTitle': 'New transaction',

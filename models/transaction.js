@@ -108,36 +108,6 @@ class Transaction {
     return created;
   }
   
-  // Создание нескольких транзакций (импорт)
-  static async bulkCreate(transactions) {
-    return transaction(async () => {
-      const results = [];
-      for (const tx of transactions) {
-        const type = normalizeType(tx.type, tx.amount);
-        const amount = signedAmount(tx.amount, type);
-        const result = await run(
-          `INSERT INTO transactions
-           (account_id, user_id, date, description, category, amount, type)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [
-            tx.accountId,
-            tx.userId,
-            tx.date,
-            tx.description || '',
-            tx.category || 'Other',
-            amount,
-            type
-          ]
-        );
-        if (!tx.skipBalanceUpdate) {
-          await Account.updateBalance(tx.accountId, tx.userId, amount);
-        }
-        results.push({ id: result.id, ...tx, amount, type });
-      }
-      return results;
-    });
-  }
-
   // Двойная запись перевода между двумя счетами одного пользователя.
   // Создаёт ДВЕ строки type='transfer' с общим transfer_id:
   //   - со счёта-источника: amount = -amount, баланс(from) -= amount

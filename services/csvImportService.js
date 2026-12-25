@@ -928,6 +928,19 @@ function toCounts(existing) {
   return fingerprintCounts(existing);
 }
 
+// -> (prev, row) => does the running balance of `row` follow from `prev`, the kept row above it?
+// The file runs oldest first or newest first; the direction that fits more neighbours is used.
+function balanceChain(rows) {
+  const same = (a, b) => money.round(a) === money.round(b);
+  const down = (a, b) => same(money.add(a.balance, b.amount), b.balance); // oldest first
+  const up = (a, b) => same(money.sub(a.balance, a.amount), b.balance); // newest first
+  const chain = rows.filter((r) => r.fingerprint && r.balance != null);
+  let score = 0;
+  for (let i = 1; i < chain.length; i++) score += Number(down(chain[i - 1], chain[i])) - Number(up(chain[i - 1], chain[i]));
+  const fits = score >= 0 ? down : up;
+  return (prev, row) => !!prev && fits(prev, row);
+}
+
 // Mark in-file and existing duplicates.
 //
 // existing = what the account already holds, ideally a count Map from
@@ -938,9 +951,12 @@ function toCounts(existing) {
 // In-file: a row with a bank id (OFX FITID, Wise ID) is a file duplicate only
 // when the same id repeats; identical rows with different ids are distinct
 // transactions. Without an id the running balance decides: the same balance after the payment is
-// the same line written twice. Otherwise two $3.25 coffees on one day are two payments, and
+// the same line written twice, unless the balance column itself leads to it (bought, refunded,
+// bought again: the second purchase follows from the row before it and is a payment). Otherwise two $3.25 coffees on one day are two payments, and
 // leaving one out made the balance wrong (22.12): marked `twin`, imported by default.
 function markDuplicates(rows, existing) {
+  const follows = balanceChain(rows);
+  let lastKept = null;
   const remaining = toCounts(existing);
   const seenFp = new Set();
   const seenLines = new Set();
@@ -955,7 +971,7 @@ function markDuplicates(rows, existing) {
       remaining.set(r.fingerprint, left - 1);
     } else if (r.externalId) {
       if (seenIds.has(r.externalId)) r.duplicate = 'file';
-    } else if (r.balance != null && seenLines.has(r.fingerprint + '|' + r.balance)) {
+    } else if (r.balance != null && seenLines.has(r.fingerprint + '|' + r.balance) && !follows(lastKept, r)) {
       r.duplicate = 'file';
     } else if (seenFp.has(r.fingerprint)) {
       r.twin = true;
@@ -963,6 +979,7 @@ function markDuplicates(rows, existing) {
     if (r.balance != null) seenLines.add(r.fingerprint + '|' + r.balance);
     seenFp.add(r.fingerprint);
     if (r.externalId) seenIds.add(r.externalId);
+    if (r.duplicate !== 'file' && r.balance != null) lastKept = r;
   }
   return rows;
 }
