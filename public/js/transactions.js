@@ -796,9 +796,8 @@ async function fetchTransactions(filters = {}) {
         if (modalBackdrop.isConnected) document.body.removeChild(modalBackdrop);
       }, 300);
     };
-    // Escape closes the form; a new entry starts on the amount (the only account is preselected).
+    // Escape closes the form.
     document.addEventListener('keydown', onEsc);
-    if (!isEditing) setTimeout(() => { if (amountInput && amountInput.isConnected) amountInput.focus(); }, 60);
     
     // Обработчики событий
     modalClose.addEventListener('click', closeModal);
