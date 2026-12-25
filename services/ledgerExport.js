@@ -246,7 +246,14 @@ async function toBeancount(userId) {
     // The person's own note (migrations/037) as Beancount transaction metadata.
     if (t.note) lines.push(`  note: "${bcString(t.note)}"`);
 
-    if (t.type === 'income') {
+    if (t.type === 'transfer' || t.type === 'opening') {
+      // Transfer legs and opening balances carry their own sign (models/transaction.js:
+      // the stored amount is the balance delta): credit leg > 0, debit leg < 0,
+      // a credit-card opening balance may be negative.
+      const signed = money.round(Number(t.amount) || 0);
+      lines.push(`  ${asset}  ${amountStr(signed, ccy)}`);
+      lines.push(`  ${catLeg}  ${amountStr(-signed, ccy)}`);
+    } else if (t.type === 'income') {
       // Asset increases; Income leg is negative (credit) -> sums to zero.
       lines.push(`  ${asset}  ${amountStr(mag, ccy)}`);
       lines.push(`  ${catLeg}  ${amountStr(-mag, ccy)}`);

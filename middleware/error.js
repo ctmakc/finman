@@ -48,6 +48,15 @@ function errorHandler(err, req, res, next) {
     });
   }
 
+  // Тело больше лимита парсера (express.json/text/raw) — это 413, не сбой сервера.
+  if (err && err.type === 'entity.too.large') {
+    logger.warn({ code: 'PAYLOAD_TOO_LARGE', limit: err.limit, length: err.length }, 'Request body too large');
+    return res.status(413).json({
+      success: false,
+      error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large' },
+    });
+  }
+
   // Неизвестная ошибка -> 500, без утечки стека в проде.
   logger.error({ err }, err && err.message ? err.message : 'Unknown error');
   const message =

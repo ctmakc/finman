@@ -60,6 +60,12 @@ router.get('/frequencies', authenticate, (req, res) => {
 });
 
 // Создание нового платежа
+// A recurring payment is income or expense: markAsPaid passes the type to
+// Transaction.create, and 'transfer'/'opening' there moved the balance with no
+// second leg and hid the money from income/expense stats.
+const badType = (type) => type !== undefined && type !== null && type !== '' && !['income', 'expense'].includes(type);
+const TYPE_ERROR = { error: true, message: 'Payment type must be income or expense' };
+
 router.post('/', authenticate, async (req, res) => {
   try {
     const {
@@ -85,6 +91,8 @@ router.post('/', authenticate, async (req, res) => {
         message: 'Account, name, amount and start date are required'
       });
     }
+
+    if (badType(type)) return res.status(400).json(TYPE_ERROR);
 
     // Проверка счета
     const account = await Account.findById(accountId, req.user.id);
@@ -135,6 +143,7 @@ router.get('/:id', authenticate, async (req, res) => {
 // Обновление платежа
 router.put('/:id', authenticate, async (req, res) => {
   try {
+    if (badType(req.body.type)) return res.status(400).json(TYPE_ERROR);
     // The model writes both keys into account_id (the last one wins), so check each of them.
     for (const newAccountId of [req.body.accountId, req.body.account_id]) {
       if (newAccountId !== undefined && !(await Account.findById(newAccountId, req.user.id))) {
