@@ -26,7 +26,7 @@ describe('PUT /api/transactions/:id: amount must be a number', () => {
     return Number((r.body.data || r.body).balance ?? (r.body.account && r.body.account.balance));
   };
 
-  test.each([[null], [''], ['abc']])('amount %p -> 400, balance unchanged', async (bad) => {
+  test.each([[null], [''], ['  '], ['abc'], [[]], [true]])('amount %p -> 400, balance unchanged', async (bad) => {
     const before = await balance();
     expect(before).toBe(950);
     const res = await ctx.request.put(`/api/transactions/${txId}`).set(AUTH(ctx.token)).send({ amount: bad });

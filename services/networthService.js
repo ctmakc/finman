@@ -23,6 +23,7 @@ const { query, get, run } = require('../db/database');
 const Currency = require('../models/currency');
 const currencyService = require('./currencyService');
 const money = require('../lib/money');
+const dates = require('../lib/dates');
 
 const DEFAULT_BASE = require('../config/config').defaultCurrency;
 
@@ -197,7 +198,10 @@ async function computeNetWorth(userId, options = {}) {
 async function takeSnapshot(userId, options = {}) {
   const { notes = null } = options;
   const data = await computeNetWorth(userId, options);
-  const snapshotDate = options.date || new Date().toISOString().split('T')[0];
+  // "Today" is the person's day (users.timezone), not the UTC one: a snapshot taken in
+  // Toronto at 22:30 used to be dated tomorrow and the next morning's one replaced it.
+  const snapshotDate = options.date
+    || dates.todayISO(dates.userTz(await get('SELECT timezone FROM users WHERE id = ?', [userId])));
 
   // Replace any existing snapshot for the same day (idempotent daily snapshot).
   const existing = await get(

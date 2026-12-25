@@ -30,6 +30,10 @@ describe('recurring payments: type must be income or expense', () => {
     const id = idOf(ok.body);
     const bad = await ctx.request.put(`/api/recurring/${id}`).set(AUTH(ctx.token)).send({ type: 'transfer' });
     expect(bad.status).toBe(400);
+    for (const type of ['', null]) {
+      const empty = await ctx.request.put(`/api/recurring/${id}`).set(AUTH(ctx.token)).send({ type });
+      expect(empty.status).toBe(400);
+    }
     const good = await ctx.request.put(`/api/recurring/${id}`).set(AUTH(ctx.token)).send({ type: 'income' });
     expect(good.status).toBe(200);
   });

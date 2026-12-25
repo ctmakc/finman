@@ -343,7 +343,7 @@ class Transaction {
     // money.round, moving the account balance (the POST route already answers 400).
     if (transactionData.amount !== undefined) {
       const a = transactionData.amount;
-      if (a === null || a === '' || typeof a === 'boolean' || !Number.isFinite(Number(a))) {
+      if (!['number', 'string'].includes(typeof a) || String(a).trim() === '' || !Number.isFinite(Number(a))) {
         throw new AppError(400, 'INVALID_AMOUNT', 'Amount must be a number');
       }
     }

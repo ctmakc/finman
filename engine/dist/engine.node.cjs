@@ -1619,6 +1619,13 @@ var require_error = __commonJS({
           error: { code: "INVALID_JSON", message: "Invalid JSON body" }
         });
       }
+      if (err && err.type === "entity.too.large") {
+        logger.warn({ code: "PAYLOAD_TOO_LARGE", limit: err.limit, length: err.length }, "Request body too large");
+        return res.status(413).json({
+          success: false,
+          error: { code: "PAYLOAD_TOO_LARGE", message: "Request body is too large" }
+        });
+      }
       logger.error({ err }, err && err.message ? err.message : "Unknown error");
       const message = proc.env.NODE_ENV === "production" ? "Internal Server Error" : err && err.message || "Internal Server Error";
       return res.status(500).json({
@@ -3268,6 +3275,7 @@ var require_networthService = __commonJS({
     var Currency = require_currency();
     var currencyService = require_currencyService();
     var money = require_money();
+    var dates = require_dates();
     var DEFAULT_BASE = require_config().defaultCurrency;
     var LIABILITY_DEBT_TYPES = ["i_owe", "credit", "mortgage", "loan"];
     async function resolveBaseCurrency(userId, override) {
@@ -3396,7 +3404,7 @@ var require_networthService = __commonJS({
     async function takeSnapshot(userId, options = {}) {
       const { notes = null } = options;
       const data = await computeNetWorth(userId, options);
-      const snapshotDate = options.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+      const snapshotDate = options.date || dates.todayISO(dates.userTz(await get("SELECT timezone FROM users WHERE id = ?", [userId])));
       const existing = await get(
         `SELECT id FROM networth_snapshots WHERE user_id = ? AND snapshot_date = ?`,
         [userId, snapshotDate]
@@ -3877,6 +3885,12 @@ var require_transaction = __commonJS({
         const currentTransaction = await this.findById(id, userId);
         if (!currentTransaction) {
           throw new Error("Transaction not found");
+        }
+        if (transactionData.amount !== void 0) {
+          const a = transactionData.amount;
+          if (!["number", "string"].includes(typeof a) || String(a).trim() === "" || !Number.isFinite(Number(a))) {
+            throw new AppError(400, "INVALID_AMOUNT", "Amount must be a number");
+          }
         }
         if (currentTransaction.transfer_id) {
           return this.updateTransferLegs(currentTransaction, userId, transactionData);
@@ -7028,7 +7042,7 @@ var require_netGuard = __commonJS({
         return null;
       }
       if (u.protocol !== "https:" || u.username || u.password || privateHost(u.hostname)) return null;
-      return u.toString().replace(/\/+$/, "");
+      return u.origin + u.pathname.replace(/\/+$/, "") + u.search + u.hash;
     }
     module2.exports = { privateIp, privateHost, publicHttpsUrl };
   }
@@ -9572,6 +9586,8 @@ var require_recurring = __commonJS({
     router.get("/frequencies", authenticate, (req, res) => {
       res.json(RecurringPayment.getFrequencies());
     });
+    var badType = (type) => type !== void 0 && type !== null && type !== "" && !["income", "expense"].includes(type);
+    var TYPE_ERROR = { error: true, message: "Payment type must be income or expense" };
     router.post("/", authenticate, async (req, res) => {
       try {
         const {
@@ -9595,6 +9611,7 @@ var require_recurring = __commonJS({
             message: "Account, name, amount and start date are required"
           });
         }
+        if (badType(type)) return res.status(400).json(TYPE_ERROR);
         const account = await Account.findById(accountId, req.user.id);
         if (!account) {
           return res.status(404).json({ error: true, message: "Account not found" });
@@ -9635,6 +9652,7 @@ var require_recurring = __commonJS({
     });
     router.put("/:id", authenticate, async (req, res) => {
       try {
+        if (req.body.type !== void 0 && !["income", "expense"].includes(req.body.type)) return res.status(400).json(TYPE_ERROR);
         for (const newAccountId of [req.body.accountId, req.body.account_id]) {
           if (newAccountId !== void 0 && !await Account.findById(newAccountId, req.user.id)) {
             return res.status(404).json({ error: true, message: "Account not found" });
@@ -14425,7 +14443,11 @@ var require_ledgerExport = __commonJS({
         const mag = money.round(Math.abs(Number(t.amount) || 0));
         lines.push(`${date} * "${narration}"`);
         if (t.note) lines.push(`  note: "${bcString(t.note)}"`);
-        if (t.type === "income") {
+        if (t.type === "transfer" || t.type === "opening") {
+          const signed = money.round(Number(t.amount) || 0);
+          lines.push(`  ${asset}  ${amountStr(signed, ccy)}`);
+          lines.push(`  ${catLeg}  ${amountStr(-signed, ccy)}`);
+        } else if (t.type === "income") {
           lines.push(`  ${asset}  ${amountStr(mag, ccy)}`);
           lines.push(`  ${catLeg}  ${amountStr(-mag, ccy)}`);
         } else {

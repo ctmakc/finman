@@ -153,12 +153,22 @@ describe('netGuard.publicHttpsUrl: what may be stored and called', () => {
     expect(publicHttpsUrl(raw)).toBeNull();
   });
 
-  // bug: lib/netGuard.js:52 — the trailing-slash trim runs over the whole address, query and
-  // fragment included, so a stored address loses a slash that belongs to a query value
-  // («https://bank.example/api?path=/» is saved as «…?path=»). Only the path's trailing slash
-  // should go.
-  test.skip('bug: a slash at the end of the query string is part of the value and must stay', () => {
+  // The trailing-slash trim used to run over the whole address, query and fragment included,
+  // so «https://bank.example/api?path=/» was saved as «…?path=». Only the path's slash goes.
+  test('a slash at the end of the query string is part of the value and must stay', () => {
     expect(publicHttpsUrl('https://bank.example/api?path=/')).toBe('https://bank.example/api?path=/');
     expect(publicHttpsUrl('https://bank.example/app#/')).toBe('https://bank.example/app#/');
+    expect(publicHttpsUrl('https://bank.example/api/?path=/')).toBe('https://bank.example/api?path=/');
+  });
+
+  test('the stored address points at the host that was checked, and a second pass changes nothing', () => {
+    for (const raw of ['https://bank.example?x=/', 'https://bank.example//#/', 'https://bank.example\\@127.0.0.1/', 'https://bank.example/@localhost/?a=//', 'https://bank.example.:8443/?q=/']) {
+      const out = publicHttpsUrl(raw);
+      expect(new URL(out).host).toBe(new URL(raw).host);
+      expect(publicHttpsUrl(out)).toBe(out);
+    }
+    for (const raw of ['https://127.0.0.1/?path=/', 'https://localhost/#/', 'https://[::1]/a/?b=/', 'https://bank.example@10.0.0.1/?x=/']) {
+      expect(publicHttpsUrl(raw)).toBeNull();
+    }
   });
 });

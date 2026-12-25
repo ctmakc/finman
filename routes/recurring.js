@@ -143,7 +143,8 @@ router.get('/:id', authenticate, async (req, res) => {
 // Обновление платежа
 router.put('/:id', authenticate, async (req, res) => {
   try {
-    if (badType(req.body.type)) return res.status(400).json(TYPE_ERROR);
+    // null / "" would be written into the row as is (only a new payment has a default type).
+    if (req.body.type !== undefined && !['income', 'expense'].includes(req.body.type)) return res.status(400).json(TYPE_ERROR);
     // The model writes both keys into account_id (the last one wins), so check each of them.
     for (const newAccountId of [req.body.accountId, req.body.account_id]) {
       if (newAccountId !== undefined && !(await Account.findById(newAccountId, req.user.id))) {

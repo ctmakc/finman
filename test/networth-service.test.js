@@ -201,11 +201,10 @@ describe('networthService.takeSnapshot', () => {
     expect(JSON.parse(rows[0].liabilities_breakdown)).toEqual({ debts: 0 });
   });
 
-  // bug: services/networthService.js:200 — without a date the snapshot is dated
-  // new Date().toISOString() (UTC). On the evening of 25 Dec in Toronto it is already 26 Dec in
-  // UTC, so the snapshot is filed under tomorrow and the next morning's snapshot overwrites it
-  // (one row per date). lib/dates.js todayISO(tz) is the repo's own fix for this pattern.
-  test.skip('bug: a snapshot taken at 22:30 in Toronto on 25 Dec is dated 25 Dec', async () => {
+  // Without a date the snapshot belongs to the person's own day (users.timezone). It used to be
+  // the UTC day: an evening snapshot in Toronto was filed under tomorrow and the next morning's
+  // one overwrote it (one row per date).
+  test('a snapshot taken at 22:30 in Toronto on 25 Dec is dated 25 Dec', async () => {
     jest.useFakeTimers({
       now: new Date('2026-12-26T03:30:00Z'), // 22:30 on 25 Dec in America/Toronto
       doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout',
@@ -214,6 +213,8 @@ describe('networthService.takeSnapshot', () => {
     try {
       const s = await svc.takeSnapshot(ctx.userId);
       expect(s.snapshotDate).toBe('2026-12-25');
+      await db.run(`UPDATE users SET timezone = 'Europe/Kyiv' WHERE id = ?`, [ctx.userId]);
+      expect((await svc.takeSnapshot(ctx.userId)).snapshotDate).toBe('2026-12-26');
     } finally {
       jest.useRealTimers();
     }
