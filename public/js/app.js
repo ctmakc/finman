@@ -1198,12 +1198,26 @@ function takeResetLink() {
   return { page: true, key };
 }
 
+// A server that never answers left the button on «Creating your account…» for good (25.12.2026):
+// after 30 s the request ends, the form shows its connection line, and what was typed stays.
+// AbortController: Safari 15 has no AbortSignal.timeout(). The clock starts here, after the key is derived.
+async function authFetch(path, body, ms = 30000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    const response = await fetch(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal
+    });
+    let data = null;
+    try { data = await response.json(); } catch (err) { if (err && err.name === 'AbortError') throw err; }
+    return { response, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function postAuth(path, body) {
-  const response = await fetch(path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-  });
-  let data = null;
-  try { data = await response.json(); } catch (_) { data = null; }
+  const { response, data } = await authFetch(path, body);
   return { ok: response.ok && !!data, status: response.status, data };
 }
 
@@ -1352,19 +1366,10 @@ async function handleLogin(e) {
   }
 
   try {
-    const response = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        username,
-        password: window.FMVault ? (await window.FMVault.prepareLogin(username, password)).password : password,
-      })
+    const { response, data } = await authFetch('/api/auth/login', {
+      username,
+      password: window.FMVault ? (await window.FMVault.prepareLogin(username, password)).password : password,
     });
-
-    let data = null;
-    try { data = await response.json(); } catch (err) { data = null; }
 
     if (!response.ok) {
       errorElement.textContent = authErrorText(data, response.status, 'login');
@@ -1415,29 +1420,23 @@ async function handleRegister(e) {
   let done = false;
 
   try {
-    const response = await fetch('/api/auth/register', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        email,
-        ...(window.FMVault ? await window.FMVault.prepareRegister(email, password) : { password }),
-        ...(fullName ? { fullName } : {}),
-        website: (document.getElementById('register-website') || {}).value || '',
-        attribution: window.FMTrack ? window.FMTrack.attribution() : null,
-      })
+    const { response, data } = await authFetch('/api/auth/register', {
+      email,
+      ...(window.FMVault ? await window.FMVault.prepareRegister(email, password) : { password }),
+      ...(fullName ? { fullName } : {}),
+      website: (document.getElementById('register-website') || {}).value || '',
+      attribution: window.FMTrack ? window.FMTrack.attribution() : null,
     });
-
-    let data = null;
-    try { data = await response.json(); } catch (err) { data = null; }
 
     if (!response.ok) {
       errorElement.textContent = authErrorText(data, response.status, 'register');
       if (window.FMTrack) window.FMTrack.beacon('register_error', { status: response.status });
       return;
     }
-    if (!data || !data.token) return;
+    if (!data || !data.token) {
+      errorElement.textContent = t('auth.err.registerFailed', { status: response.status });
+      return;
+    }
 
     localStorage.setItem('token', data.token);
     try { localStorage.setItem('fm_returning', '1'); } catch (_) { /* private mode */ }
