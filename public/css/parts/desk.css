@@ -453,3 +453,7 @@ html:root { font-size: 15px; }
   :root .sd-quick { grid-template-columns: minmax(0, 1fr); }
   :root .sd-home .dashboard-charts { grid-template-columns: minmax(0, 1fr); }
 }
+/* 25.12: fields under 16px make iPhone zoom the page on the first tap; sign-in and sign-up stood at 14px. */
+@media (max-width: 768px) {
+  :root .auth-card .form-control { font-size: 16px; }
+}
