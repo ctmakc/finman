@@ -1556,6 +1556,8 @@ var require_logger = __commonJS({
       "body.token",
       "password",
       "token",
+      "*.secret",
+      "*.access_token",
       "*.password",
       "*.token",
       "*.authorization",
@@ -8406,6 +8408,324 @@ var require_bank_api = __commonJS({
         fail(res, 500, "Failed to connect custom bank");
       }
     });
+    module2.exports = router;
+  }
+});
+
+// services/bankFeed.js
+var require_bankFeed = __commonJS({
+  "services/bankFeed.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var Account = require_account();
+    var csvImportService = require_csvImportService();
+    var { isCalendarDate, ISO_DATE } = require_importCommit();
+    var { CATEGORY, categorizeByMcc, categorizeByDescription } = require_importCategorizer();
+    var { knownMerchant, detectSupplier, cleanSupplier } = require_supplier();
+    var { query, get, run, transaction } = require_database();
+    var money = require_money();
+    var LINK_RE = /^[a-f0-9]{32}$/;
+    var MAX_ROWS = 25e3;
+    var FeedError = class extends Error {
+      constructor(status, code, message) {
+        super(message);
+        this.status = status;
+        this.code = code;
+      }
+    };
+    var GROUPS = [
+      ["INCOME_WAGES", "salary"],
+      ["INCOME_SALARY", "salary"],
+      ["TRANSFER_OUT_WITHDRAWAL", "cash"],
+      ["TRANSFER_", "transfer"],
+      ["LOAN_PAYMENTS_CREDIT_CARD", "transfer"],
+      ["LOAN_PAYMENTS_MORTGAGE", "housing"],
+      ["BANK_FEES", "fees"],
+      ["ENTERTAINMENT", "entertainment"],
+      ["FOOD_AND_DRINK_GROCERIES", "groceries"],
+      ["FOOD_AND_DRINK", "dining"],
+      ["GENERAL_MERCHANDISE", "shopping"],
+      ["HOME_IMPROVEMENT", "shopping"],
+      ["MEDICAL", "health"],
+      ["PERSONAL_CARE", "health"],
+      ["GENERAL_SERVICES_EDUCATION", "education"],
+      ["GOVERNMENT_AND_NON_PROFIT", "taxes"],
+      ["TRANSPORTATION_GAS", "fuel"],
+      ["TRANSPORTATION", "transport"],
+      ["TRAVEL", "travel"],
+      ["RENT_AND_UTILITIES_RENT", "housing"],
+      ["RENT_AND_UTILITIES_INTERNET", "telecom"],
+      ["RENT_AND_UTILITIES_TELEPHONE", "telecom"],
+      ["RENT_AND_UTILITIES", "utilities"]
+    ];
+    function categoryOf(t, description) {
+      const byText = categorizeByDescription(description);
+      if (byText !== CATEGORY.other) return byText;
+      const g = GROUPS.find(([p]) => String(t.group || "").startsWith(p));
+      if (g) return CATEGORY[g[1]];
+      return t.mcc && categorizeByMcc(t.mcc) || CATEGORY.other;
+    }
+    var typeOf = (a) => {
+      if (a.type === "credit") return "credit";
+      if (a.type === "loan") return "loan";
+      return /savings|cd|money market|tfsa|gic/i.test(a.subtype || "") ? "savings" : "checking";
+    };
+    var balanceOf = (a) => Number.isFinite(a.balance) ? money.round(a.type === "credit" || a.type === "loan" ? -a.balance : a.balance) : null;
+    function linkOf(link) {
+      if (!LINK_RE.test(String(link || ""))) throw new FeedError(400, "FEED_LINK", "Unknown connection");
+      return String(link);
+    }
+    var list = (v, name) => {
+      if (v == null) return [];
+      if (!Array.isArray(v) || v.length > MAX_ROWS) throw new FeedError(400, "FEED_ROWS", `Bad ${name}`);
+      return v.filter((x) => x && typeof x === "object" && typeof x.ext === "string" && x.ext);
+    };
+    async function feeds(userId) {
+      const rows = await query("SELECT link_id, name, cursor, last_sync_at FROM bank_feeds WHERE user_id = ? ORDER BY id", [userId]);
+      const accounts = await query(
+        `SELECT f.link_id, f.ext_id, f.name, a.id AS account_id, a.name AS account_name FROM bank_feed_accounts f
+       LEFT JOIN accounts a ON a.id = f.account_id AND a.user_id = f.user_id AND a.is_active = 1
+      WHERE f.user_id = ? ORDER BY f.id`,
+        [userId]
+      );
+      return rows.map((f) => ({
+        link: f.link_id,
+        name: f.name,
+        cursor: f.cursor,
+        lastSyncAt: f.last_sync_at,
+        accounts: accounts.filter((a) => a.link_id === f.link_id).map((a) => ({ ext: a.ext_id, name: a.name, accountId: a.account_id, accountName: a.account_name }))
+      }));
+    }
+    async function setup(userId, body) {
+      const link = linkOf(body.link);
+      const accounts = list(body.accounts, "accounts");
+      if (!accounts.length) throw new FeedError(400, "FEED_ACCOUNTS", "The bank gave no accounts");
+      const name = String(body.name || "Bank").replace(/\s+/g, " ").trim().slice(0, 80) || "Bank";
+      let created = 0;
+      await transaction(async () => {
+        await run("INSERT INTO bank_feeds (user_id, link_id, name) VALUES (?, ?, ?) ON CONFLICT (user_id, link_id) DO UPDATE SET name = excluded.name", [userId, link, name]);
+        let reread = false;
+        const taken = /* @__PURE__ */ new Set();
+        for (const a of accounts) {
+          const before = await get("SELECT account_id FROM bank_feed_accounts WHERE user_id = ? AND link_id = ? AND ext_id = ?", [userId, link, a.ext]);
+          const label = `${String(a.name || "Account").slice(0, 60)}${a.mask ? ` \xB7\xB7\xB7\xB7${String(a.mask).slice(-4)}` : ""}`;
+          let id = null;
+          if (a.create === true) {
+            id = (await Account.create({
+              userId,
+              name: label,
+              accountNumber: a.mask ? `\xB7\xB7\xB7\xB7${String(a.mask).slice(-4)}` : "",
+              bankName: name,
+              currency: a.currency || void 0,
+              balance: balanceOf(a) || 0,
+              accountType: typeOf(a)
+            })).id;
+            created += 1;
+          } else if (a.accountId != null && a.accountId !== "") {
+            const own = await Account.findById(a.accountId, userId);
+            if (!own || !own.is_active || own.is_demo) throw new FeedError(404, "FEED_ACCOUNT", "Account not found");
+            if (a.currency && own.currency && a.currency !== own.currency) throw new FeedError(400, "FEED_CURRENCY", `${own.name} is in ${own.currency}, the bank account is in ${a.currency}`);
+            id = own.id;
+          }
+          if (id != null && taken.has(id)) throw new FeedError(400, "FEED_TWICE", "Two bank accounts cannot go into one account");
+          if (id != null) taken.add(id);
+          if (id != null && (!before || before.account_id !== id)) reread = true;
+          await run(
+            `INSERT INTO bank_feed_accounts (user_id, link_id, ext_id, name, account_id) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (user_id, link_id, ext_id) DO UPDATE SET name = excluded.name, account_id = excluded.account_id`,
+            [userId, link, a.ext, label, id]
+          );
+        }
+        if (reread) await run("UPDATE bank_feeds SET cursor = NULL WHERE user_id = ? AND link_id = ?", [userId, link]);
+      });
+      return { created, feed: (await feeds(userId)).find((f) => f.link === link) };
+    }
+    function prepare(t) {
+      const amount = money.round(-Number(t.amount));
+      if (t.amount == null || !Number.isFinite(amount) || !ISO_DATE.test(t.date || "") || !isCalendarDate(t.date)) return null;
+      const description = String(t.name || t.merchant || "Transaction").replace(/\s+/g, " ").trim().slice(0, 500) || "Transaction";
+      return {
+        ext: t.ext,
+        date: t.date,
+        amount: amount || 0,
+        description,
+        category: categoryOf(t, description),
+        supplier: knownMerchant(description) ? detectSupplier(description) : cleanSupplier(t.merchant) || detectSupplier(description)
+      };
+    }
+    var push = (map, key, id) => {
+      if (map.has(key)) map.get(key).push(id);
+      else map.set(key, [id]);
+    };
+    async function freeRows(userId, accountId) {
+      const rows = await query(
+        `SELECT id, date, amount, description FROM transactions WHERE account_id = ? AND user_id = ? AND type IN ('income', 'expense')
+        AND id NOT IN (SELECT transaction_id FROM bank_feed_rows WHERE user_id = ? AND transaction_id IS NOT NULL) ORDER BY id`,
+        [accountId, userId, userId]
+      );
+      const exact = /* @__PURE__ */ new Map();
+      const near = /* @__PURE__ */ new Map();
+      const taken = /* @__PURE__ */ new Set();
+      for (const r of rows) {
+        push(exact, csvImportService.fingerprintOf(r.date, r.amount, r.description), r.id);
+        push(near, `${String(r.date).slice(0, 10)}|${money.round(r.amount)}`, r.id);
+      }
+      const take = (map, key) => {
+        const id = (map.get(key) || []).find((x) => !taken.has(x));
+        if (id !== void 0) taken.add(id);
+        return id;
+      };
+      return {
+        exact: (p) => take(exact, csvImportService.fingerprintOf(p.date, p.amount, p.description)),
+        near: (p) => take(near, `${p.date}|${p.amount}`)
+      };
+    }
+    async function apply(userId, body) {
+      const link = linkOf(body.link);
+      const added = list(body.added, "added");
+      const modified = list(body.modified, "modified");
+      const removed = list(body.removed, "removed");
+      const balances = list(body.accounts, "accounts");
+      const cursor = body.cursor == null ? null : String(body.cursor).slice(0, 1024);
+      const out = { inserted: 0, known: 0, matched: 0, updated: 0, removed: 0, pending: 0, notImported: 0, rejected: 0 };
+      await transaction(async () => {
+        const feed = await get("SELECT cursor FROM bank_feeds WHERE user_id = ? AND link_id = ?", [userId, link]);
+        if (!feed) throw new FeedError(404, "FEED_LINK", "Unknown connection");
+        if ((feed.cursor || null) !== (body.from || null)) {
+          out.stale = true;
+          return;
+        }
+        const target = new Map((await query(
+          `SELECT f.ext_id, a.id, a.currency FROM bank_feed_accounts f JOIN accounts a ON a.id = f.account_id AND a.user_id = f.user_id AND a.is_active = 1
+        WHERE f.user_id = ? AND f.link_id = ?`,
+          [userId, link]
+        )).map((r) => [r.ext_id, r]));
+        const seen = new Map((await query(
+          "SELECT ext_id, transaction_id, account_id, own, date, amount, description FROM bank_feed_rows WHERE user_id = ? AND link_id = ?",
+          [userId, link]
+        )).map((r) => [r.ext_id, r]));
+        const fresh = /* @__PURE__ */ new Map();
+        for (const t of [...added, ...modified]) {
+          if (t.pending) {
+            out.pending += 1;
+            continue;
+          }
+          const p = prepare(t);
+          if (!p) {
+            out.rejected += 1;
+            continue;
+          }
+          const old = seen.get(t.ext);
+          if (old) {
+            out[await change(userId, link, old, p) ? "updated" : "known"] += 1;
+            continue;
+          }
+          const acc = target.get(t.acct);
+          if (!acc) {
+            out.notImported += 1;
+            continue;
+          }
+          seen.set(t.ext, { ext_id: t.ext, own: 1, transaction_id: null });
+          if (!fresh.has(acc.id)) fresh.set(acc.id, []);
+          fresh.get(acc.id).push(p);
+        }
+        for (const [accountId, rows] of fresh) {
+          const free = await freeRows(userId, accountId);
+          const remember = (p, id, own) => run(
+            "INSERT INTO bank_feed_rows (user_id, link_id, ext_id, account_id, transaction_id, own, date, amount, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [userId, link, p.ext, accountId, id, own, p.date, p.amount, p.description]
+          );
+          for (const how of ["exact", "near"]) {
+            for (const p of rows) {
+              if (p.done) continue;
+              const id = free[how](p);
+              if (id === void 0) continue;
+              p.done = true;
+              await remember(p, id, 1);
+              out.matched += 1;
+            }
+          }
+          for (const p of rows) {
+            if (p.done) continue;
+            const { id } = await run(
+              "INSERT INTO transactions (account_id, user_id, date, description, category, amount, type, supplier) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+              [accountId, userId, p.date, p.description, p.category, p.amount, p.amount >= 0 ? "income" : "expense", p.supplier]
+            );
+            await remember(p, id, 0);
+            out.inserted += 1;
+          }
+        }
+        for (const { ext } of removed) {
+          const old = await get("SELECT * FROM bank_feed_rows WHERE user_id = ? AND link_id = ? AND ext_id = ?", [userId, link, ext]);
+          if (!old) continue;
+          const row = old.own || !old.transaction_id ? null : await get("SELECT id, account_id, amount, transfer_id FROM transactions WHERE id = ? AND user_id = ?", [old.transaction_id, userId]);
+          if (row && row.account_id === old.account_id && !row.transfer_id && Number(row.amount) === Number(old.amount)) {
+            await run("DELETE FROM transactions WHERE id = ? AND user_id = ?", [row.id, userId]);
+            await run("UPDATE accounts SET balance = ROUND(balance - ?, 2), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?", [row.amount, row.account_id, userId]);
+            out.removed += 1;
+          }
+          await run("DELETE FROM bank_feed_rows WHERE id = ?", [old.id]);
+        }
+        for (const a of balances) {
+          const acc = target.get(a.ext);
+          const value = balanceOf(a);
+          if (acc && value !== null && (!a.currency || a.currency === acc.currency)) {
+            await run("UPDATE accounts SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?", [value, acc.id, userId]);
+          }
+        }
+        await run("UPDATE bank_feeds SET cursor = ?, last_sync_at = ? WHERE user_id = ? AND link_id = ?", [cursor, (/* @__PURE__ */ new Date()).toISOString(), userId, link]);
+      });
+      return out;
+    }
+    async function change(userId, link, old, p) {
+      if (old.own || !old.transaction_id) return false;
+      const row = await get("SELECT id, account_id, date, amount, type, description, transfer_id FROM transactions WHERE id = ? AND user_id = ?", [old.transaction_id, userId]);
+      if (!row || row.account_id !== old.account_id) return false;
+      const set = {};
+      if (p.date !== old.date && row.date === old.date) set.date = p.date;
+      if (p.description !== old.description && row.description === old.description) set.description = p.description;
+      if (p.amount !== Number(old.amount) && Number(row.amount) === Number(old.amount) && !row.transfer_id) {
+        set.amount = p.amount;
+        set.type = p.amount >= 0 ? "income" : "expense";
+      }
+      const names = Object.keys(set);
+      if (names.length) await run(`UPDATE transactions SET ${names.map((n) => `${n} = ?`).join(", ")}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [...names.map((n) => set[n]), row.id]);
+      await run("UPDATE bank_feed_rows SET date = ?, amount = ?, description = ? WHERE user_id = ? AND link_id = ? AND ext_id = ?", [p.date, p.amount, p.description, userId, link, p.ext]);
+      return names.length > 0;
+    }
+    async function remove(userId, link) {
+      const id = linkOf(link);
+      await transaction(async () => {
+        for (const t of ["bank_feed_rows", "bank_feed_accounts", "bank_feeds"]) await run(`DELETE FROM ${t} WHERE user_id = ? AND link_id = ?`, [userId, id]);
+      });
+      return { ok: true };
+    }
+    module2.exports = { FeedError, feeds, setup, apply, remove };
+  }
+});
+
+// routes/bankFeed.js
+var require_bankFeed2 = __commonJS({
+  "routes/bankFeed.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var express = require_express();
+    var passport = require_passport();
+    var feed = require_bankFeed();
+    var router = express.Router();
+    router.use(passport.authenticate("jwt", { session: false }));
+    var wrap = (fn) => async (req, res, next) => {
+      try {
+        res.json(await fn(req.user.id, req.body || {}));
+      } catch (e) {
+        if (!(e instanceof feed.FeedError)) return next(e);
+        res.status(e.status).json({ error: true, code: e.code, message: e.message });
+      }
+    };
+    router.get("/", wrap(async (userId) => ({ feeds: await feed.feeds(userId) })));
+    router.post("/setup", wrap(feed.setup));
+    router.post("/apply", wrap(feed.apply));
+    router.post("/remove", wrap((userId, body) => feed.remove(userId, body.link)));
     module2.exports = router;
   }
 });
@@ -27266,6 +27586,10 @@ var require_vaultTables = __commonJS({
       { name: "accounts", ...U() },
       { name: "transactions", ...U() },
       { name: "tags", ...U() },
+      // Bank feed (migration 047): written only by the vault engine.
+      { name: "bank_feeds", ...U() },
+      { name: "bank_feed_accounts", ...U() },
+      { name: "bank_feed_rows", ...U() },
       { name: "transaction_tags", ...sub("transaction_id", TX) },
       { name: "budgets", ...U() },
       { name: "recurring_payments", ...U() },
@@ -27711,6 +28035,9 @@ var require_activityRules = __commonJS({
       [/^\/api\/bank-api\/import\/preview$/, "POST", (ok) => ok ? "import_preview" : "import_failed"],
       [/^\/api\/bank-api\/import\/commit$/, "POST", (ok) => ok ? "import_done" : "import_failed"],
       [/^\/api\/bank-api\/connect/, "POST", "bank_connect"],
+      // Bank feed: only the connection itself; updates and what they brought are not events.
+      [/^\/api\/plaid\/exchange\/?$/, "POST", "bank_connect"],
+      [/^\/api\/(plaid|bank-feed)(\/|$)/, "*", () => null],
       // Statement Agent (PDF / photo): the import itself is the commit; reading and storing the
       // reading are not actions of their own (the server journals 'statement_read').
       [/^\/api\/statements\/\d+\/commit$/, "POST", (ok) => ok ? "import_done" : "import_failed"],
@@ -29660,6 +29987,8 @@ var require_routes = __commonJS({
       ["/api/accounts", () => require_accounts()],
       ["/api/transactions", () => require_transactions()],
       ["/api/bank-api", () => require_bank_api()],
+      // Vault only: the server has no /api/bank-feed, bank rows cannot reach its database.
+      ["/api/bank-feed", () => require_bankFeed2()],
       ["/api/budgets", () => require_budgets()],
       ["/api/recurring", () => require_recurring()],
       ["/api/currency", () => require_currency2()],
@@ -29715,6 +30044,7 @@ var require_routes = __commonJS({
       "/api/invoice-links",
       "/api/invoice-shares",
       "/api/family-space",
+      "/api/plaid",
       "/oauth",
       "/mcp",
       "/.well-known",
@@ -29758,7 +30088,7 @@ var require_routes = __commonJS({
 var require_schema = __commonJS({
   "engine/schema.sql"(exports2, module2) {
     module2.exports = `-- engine/schema.sql \u2014 GENERATED by engine/build.js from db/database.js initDatabase() + migrations/.
--- Do not edit. 82 tables, 44 migrations.
+-- Do not edit. 87 tables, 45 migrations.
 CREATE TABLE IF NOT EXISTS users (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           username TEXT UNIQUE NOT NULL,
@@ -30845,6 +31175,62 @@ CREATE TABLE IF NOT EXISTS password_resets (
         created_at TEXT NOT NULL
       );
 ;;
+CREATE TABLE IF NOT EXISTS plaid_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      link_id TEXT NOT NULL UNIQUE,
+      env TEXT NOT NULL,
+      item_id TEXT,
+      wrapped_token TEXT NOT NULL,
+      state TEXT NOT NULL DEFAULT 'active',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users (id)
+    );
+;;
+CREATE TABLE IF NOT EXISTS plaid_slots (
+      link_id TEXT PRIMARY KEY,
+      env TEXT NOT NULL,
+      used INTEGER NOT NULL DEFAULT 0,
+      opened_by INTEGER,
+      opened_at INTEGER NOT NULL
+    );
+;;
+CREATE TABLE IF NOT EXISTS bank_feeds (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      link_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      cursor TEXT,
+      last_sync_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (user_id, link_id)
+    );
+;;
+CREATE TABLE IF NOT EXISTS bank_feed_accounts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      link_id TEXT NOT NULL,
+      ext_id TEXT NOT NULL,
+      name TEXT,
+      account_id INTEGER,
+      UNIQUE (user_id, link_id, ext_id)
+    );
+;;
+CREATE TABLE IF NOT EXISTS bank_feed_rows (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      link_id TEXT NOT NULL,
+      ext_id TEXT NOT NULL,
+      account_id INTEGER NOT NULL,
+      transaction_id INTEGER,
+      own INTEGER NOT NULL DEFAULT 0,
+      date TEXT,
+      amount REAL,
+      description TEXT,
+      UNIQUE (user_id, link_id, ext_id)
+    );
+;;
 CREATE TABLE IF NOT EXISTS onboarding_progress (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL,
@@ -30976,6 +31362,8 @@ CREATE INDEX IF NOT EXISTS idx_family_space_invites_space ON family_space_invite
 ;;
 CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets (user_id, created_at);
 ;;
+CREATE INDEX IF NOT EXISTS idx_plaid_items_user ON plaid_items (user_id);
+;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('001_users_subscription');
 ;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('002_ai_conversations');
@@ -31063,6 +31451,8 @@ INSERT OR IGNORE INTO schema_migrations (name) VALUES ('044_password_resets');
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('045_vault_generation');
 ;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('046_vault_quiet');
+;;
+INSERT OR IGNORE INTO schema_migrations (name) VALUES ('047_bank_feed');
 `;
   }
 });
@@ -32433,6 +32823,70 @@ var require_vault_quiet = __commonJS({
   }
 });
 
+// migrations/047_bank_feed.js
+var require_bank_feed = __commonJS({
+  "migrations/047_bank_feed.js"(exports2, module2) {
+    init_globals();
+    module2.exports = {
+      name: "047_bank_feed",
+      async up(db2) {
+        await db2.run(`CREATE TABLE IF NOT EXISTS plaid_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      link_id TEXT NOT NULL UNIQUE,
+      env TEXT NOT NULL,
+      item_id TEXT,
+      wrapped_token TEXT NOT NULL,
+      state TEXT NOT NULL DEFAULT 'active',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users (id)
+    )`);
+        await db2.run("CREATE INDEX IF NOT EXISTS idx_plaid_items_user ON plaid_items (user_id)");
+        await db2.run(`CREATE TABLE IF NOT EXISTS plaid_slots (
+      link_id TEXT PRIMARY KEY,
+      env TEXT NOT NULL,
+      used INTEGER NOT NULL DEFAULT 0,
+      opened_by INTEGER,
+      opened_at INTEGER NOT NULL
+    )`);
+        await db2.run(`CREATE TABLE IF NOT EXISTS bank_feeds (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      link_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      cursor TEXT,
+      last_sync_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (user_id, link_id)
+    )`);
+        await db2.run(`CREATE TABLE IF NOT EXISTS bank_feed_accounts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      link_id TEXT NOT NULL,
+      ext_id TEXT NOT NULL,
+      name TEXT,
+      account_id INTEGER,
+      UNIQUE (user_id, link_id, ext_id)
+    )`);
+        await db2.run(`CREATE TABLE IF NOT EXISTS bank_feed_rows (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      link_id TEXT NOT NULL,
+      ext_id TEXT NOT NULL,
+      account_id INTEGER NOT NULL,
+      transaction_id INTEGER,
+      own INTEGER NOT NULL DEFAULT 0,
+      date TEXT,
+      amount REAL,
+      description TEXT,
+      UNIQUE (user_id, link_id, ext_id)
+    )`);
+      }
+    };
+  }
+});
+
 // finman-virtual:migrations
 var require_migrations = __commonJS({
   "finman-virtual:migrations"(exports2, module2) {
@@ -32481,7 +32935,8 @@ var require_migrations = __commonJS({
       { file: "043_family_key_rotation.js", mod: require_family_key_rotation() },
       { file: "044_password_resets.js", mod: require_password_resets() },
       { file: "045_vault_generation.js", mod: require_vault_generation() },
-      { file: "046_vault_quiet.js", mod: require_vault_quiet() }
+      { file: "046_vault_quiet.js", mod: require_vault_quiet() },
+      { file: "047_bank_feed.js", mod: require_bank_feed() }
     ];
   }
 });

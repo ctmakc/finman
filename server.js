@@ -272,6 +272,13 @@ if (require.main === module) {
 // (lib/assetVersion.js): новый релиз = новые URL, кэш SW не подмешает старый CSS.
 const assetVersion = require('./lib/assetVersion').create(path.join(__dirname, 'public'));
 app.get(['/', '/index.html'], assetVersion.sendIndex);
+// The page that opens Plaid (bank feed by invitation): its own CSP, the app's policy has no Plaid in it.
+app.get(['/bank-link', '/bank-link.html'], (req, res, next) => {
+  const plaid = require('./services/plaid');
+  if (!plaid.enabled()) return req.path === '/bank-link' ? next() : next(new (require('./middleware/error').AppError)(404, 'NOT_FOUND', 'Not found'));
+  plaid.linkPageHeaders(res);
+  return res.sendFile(path.join(__dirname, 'public', 'bank-link.html'));
+});
 app.use(assetVersion.longCache);
 app.get('/css/style.css', assetVersion.styleMiddleware);
 app.use('/img', express.static(path.join(__dirname, 'public', 'img'), { index: false, maxAge: '7d' }));
@@ -297,6 +304,8 @@ app.use('/api/statements', rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 }), require('./routes/statements'));
+// Bank feed through Plaid, only for PLAID_ALLOWED_USER_IDS (services/plaid.js).
+app.use('/api/plaid', require('./routes/plaid'));
 app.use('/api/budgets', budgetsRoutes);
 app.use('/api/recurring', recurringRoutes);
 app.use('/api/currency', currencyRoutes);

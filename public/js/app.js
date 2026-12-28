@@ -277,8 +277,22 @@ async function initApp() {
   } catch (e) { /* storage blocked */ }
   // A family invite link waited through sign-up the same way (family-invite.js).
   if (window.FMFamilyInvite && window.FMFamilyInvite.get()) startPage = 'family';
+  // Bank feed by invitation: nobody else loads the file.
+  const bankFeed = appState.user && appState.user.bankFeed && window.FMVault && window.FMVault.status().mode === 'vault' && await loadBankFeed();
   navigateTo(startPage, { replace: true });
   if (startPage !== 'family' && window.FMFamily) setTimeout(window.FMFamily.background, 4000);
+  if (bankFeed && !(await bankFeed.resume())) setTimeout(bankFeed.background, 3000);
+}
+
+function loadBankFeed() {
+  if (window.FMBankFeed) return Promise.resolve(window.FMBankFeed);
+  return new Promise((resolve) => {
+    const s = document.createElement('script');
+    s.src = '/js/bank-feed.js';
+    s.onload = () => resolve(window.FMBankFeed || null);
+    s.onerror = () => { s.remove(); resolve(null); };
+    document.head.appendChild(s);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -2369,6 +2383,7 @@ async function handleDeleteAccount(event) {
         ? (await window.FMVault.passwordFields(password, null)).currentPassword
         : password;
     }
+    if (window.FMBankFeed) payload.bankKeys = await window.FMBankFeed.keys().catch(() => []);
     response = await fetchWithAuth('/api/auth/me', { method: 'DELETE', body: JSON.stringify(payload) });
   } catch (e) {
     showError(trShell('account.delete.failed', 'Could not delete the account. Try again.'));

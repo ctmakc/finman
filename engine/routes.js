@@ -9,6 +9,8 @@ const MOUNTS = [
   ['/api/accounts', () => require('../routes/accounts')],
   ['/api/transactions', () => require('../routes/transactions')],
   ['/api/bank-api', () => require('../routes/bank-api')],
+  // Vault only: the server has no /api/bank-feed, bank rows cannot reach its database.
+  ['/api/bank-feed', () => require('../routes/bankFeed')],
   ['/api/budgets', () => require('../routes/budgets')],
   ['/api/recurring', () => require('../routes/recurring')],
   ['/api/currency', () => require('../routes/currency')],
@@ -61,7 +63,7 @@ const REMOTE_RULES = [
 // Server-only prefixes (never local), listed for the record and for isLocal's fast path.
 const REMOTE_PREFIXES = [
   '/api/auth', '/api/billing', '/api/t', '/api/health', '/api/ready', '/api/protected',
-  '/api/vault', '/api/v1', '/api/invoice-links', '/api/invoice-shares', '/api/family-space', '/oauth', '/mcp', '/.well-known', '/op',
+  '/api/vault', '/api/v1', '/api/invoice-links', '/api/invoice-shares', '/api/family-space', '/api/plaid', '/oauth', '/mcp', '/.well-known', '/op',
 ];
 
 // Requests answered by the engine itself without running a router: bank connections that need

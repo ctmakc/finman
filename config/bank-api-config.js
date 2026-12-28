@@ -4,8 +4,8 @@
 //   type: 'token'       — a real, documented personal API the app talks to
 //                          directly with a user-supplied token. Today: Monobank.
 //   type: 'file-import' — the bank has no free personal API (true for every
-//                          Canadian bank in 2026 — Plaid/Flinks are paid B2B
-//                          aggregators). The user downloads a CSV / OFX / QFX
+//                          Canadian bank in 2026; aggregators are B2B, and the
+//                          Plaid feed is by invitation: services/plaid.js). The user downloads a CSV / OFX / QFX
 //                          statement from online banking and imports it with the
 //                          import wizard. `csvPreset` names the column layout in
 //                          services/csvImportService.js; `verified` says whether
