@@ -183,6 +183,7 @@ router.delete('/me', passport.authenticate('jwt', { session: false }), async (re
       // 400, never 401: the client treats 401 as an expired session.
       if (!ok) return res.status(400).json({ error: true, code: 'wrong_password', message: 'Current password is incorrect' });
     }
+    await require('../services/plaid').closeAll(req.user.id, b.bankKeys);
     const appleToken = methods.apple ? await appleAuth.appleRefreshTokenOf(req.user.id) : null;
     const test = tracker.isTestEmail(req.user.email);
     const result = await deleteUserData(req.user.id);
@@ -431,7 +432,9 @@ router.get('/me', passport.authenticate('jwt', { session: false }), async (req, 
       kdf: vaultInfo.kdf || 'legacy',
       vault_state: vaultInfo.vault_state || 'none',
       vault_version: vaultInfo.version == null ? null : vaultInfo.version,
-      isAdmin: require('./feedback').isAdmin(user)
+      isAdmin: require('./feedback').isAdmin(user),
+      // Bank feed by invitation: the field exists only for the invited (services/plaid.js).
+      ...(require('../services/plaid').isAllowed(user) ? { bankFeed: true } : {})
     });
   } catch (error) {
     console.error('Error fetching user:', error);

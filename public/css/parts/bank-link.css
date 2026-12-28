@@ -1,0 +1,8 @@
+/* /bank-link: the page behind Plaid's window (public/bank-link.html). */
+.bank-link-page { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: var(--space-4); background: var(--fm-bg); color: var(--fm-ink); font-family: var(--fm-font-ui); }
+.bank-link-card { width: 100%; max-width: 420px; box-sizing: border-box; padding: var(--space-5); background: var(--fm-surface); border: 1px solid var(--fm-border); border-radius: var(--radius-md); }
+.bank-link-card h1 { font-family: var(--fm-font-display); font-size: 1.35rem; line-height: 1.25; margin: var(--space-3) 0 var(--space-2); color: var(--fm-ink); }
+.bank-link-card p { margin: 0 0 var(--space-4); line-height: 1.55; color: var(--fm-ink-2); }
+.bank-link-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.bank-link-actions .btn { min-height: 44px; }
+.bank-link-actions [hidden] { display: none; }

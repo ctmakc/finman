@@ -505,6 +505,7 @@ async function renderBankConnectionsPage() {
     });
   });
   mainContent.querySelectorAll('[data-connection-action]').forEach((btn) => btn.addEventListener('click', handleConnectionAction));
+  if (window.FMBankFeed) await window.FMBankFeed.renderInto(mainContent);
 }
 
 async function handleConnectionAction(e) {

@@ -1473,7 +1473,7 @@
     } catch (_) { /* analytics never breaks the app */ }
   }
 
-  const SERVER_ONLY = /^\/api\/(auth|t|vault|health|ready|billing|invoice-links|invoice-shares|family-space|v1|oauth|mcp)(\/|$)/;
+  const SERVER_ONLY = /^\/api\/(auth|t|vault|health|ready|billing|invoice-links|invoice-shares|family-space|plaid|v1|oauth|mcp)(\/|$)/;
 
   window.fetch = async function (input, init) {
     let path;
@@ -1669,6 +1669,12 @@
     async wrapForGrant(secretBytes) {
       if (!st.vaultKey) throw new Error('Vault is locked');
       return C.wrap(await C.kekFromGrant(secretBytes), st.vaultKey, C.wrapAad(st.user.id, 'grant'));
+    },
+    // Bank feed (28.12): what locks the Plaid access token on the server. One value per connection; the
+    // vault key cannot be computed back from it.
+    async bankFeedKey(link) {
+      if (st.mode !== 'vault' || !st.vaultKey) throw new Error('Vault is locked');
+      return C.b64(await C.hkdf(st.vaultKey, `finman/bank-feed/v1:${link}`)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     },
     // Family (22.12): the family key is wrapped with this vault's key, so every device of the
     // person opens it and the server only stores the wrap.
