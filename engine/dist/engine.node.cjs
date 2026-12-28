@@ -8418,7 +8418,6 @@ var require_bankFeed = __commonJS({
     "use strict";
     init_globals();
     var Account = require_account();
-    var Transaction = require_transaction();
     var csvImportService = require_csvImportService();
     var { isCalendarDate, ISO_DATE } = require_importCommit();
     var { CATEGORY, categorizeByMcc, categorizeByDescription } = require_importCategorizer();
@@ -8659,9 +8658,10 @@ var require_bankFeed = __commonJS({
         for (const { ext } of removed) {
           const old = await get("SELECT * FROM bank_feed_rows WHERE user_id = ? AND link_id = ? AND ext_id = ?", [userId, link, ext]);
           if (!old) continue;
-          const row = old.own || !old.transaction_id ? null : await Transaction.findById(old.transaction_id, userId);
+          const row = old.own || !old.transaction_id ? null : await get("SELECT id, account_id, amount, transfer_id FROM transactions WHERE id = ? AND user_id = ?", [old.transaction_id, userId]);
           if (row && row.account_id === old.account_id && !row.transfer_id && Number(row.amount) === Number(old.amount)) {
-            await Transaction.delete(row.id, userId);
+            await run("DELETE FROM transactions WHERE id = ? AND user_id = ?", [row.id, userId]);
+            await run("UPDATE accounts SET balance = ROUND(balance - ?, 2), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?", [row.amount, row.account_id, userId]);
             out.removed += 1;
           }
           await run("DELETE FROM bank_feed_rows WHERE id = ?", [old.id]);

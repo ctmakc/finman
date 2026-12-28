@@ -123,8 +123,7 @@
           <li><strong>Plaid</strong> gets your accounts, balances and up to 24 months of transactions from the bank and keeps them under <a href="https://plaid.com/legal/#end-user-privacy-policy" target="_blank" rel="noopener noreferrer">its own privacy policy</a>.</li>
           <li><strong>The Finman server</strong> passes these rows from Plaid to this browser each time you update. It can read them at that moment. It does not store or log them.</li>
           <li><strong>Your encrypted vault</strong> is the only place in Finman where they are kept. The key to the bank connection lies on the server locked with your vault: it works only while you have Finman open.</li>
-          <li>Finman asks for accounts and transactions only. It cannot pay or move money.</li>
-          <li>Disconnect any time: Finman closes the access at Plaid and erases the key. Imported transactions stay with you.</li>
+          <li>Finman cannot pay or move money. Disconnect any time: the access at Plaid is closed and the key is erased; imported transactions stay with you.</li>
         </ul>
         <p class="form-hint">Connections left: ${Number(left)} of ${Number(state.status.limit)}. A connection is spent for good, disconnecting does not give it back.${state.status.env === 'sandbox' ? ' <strong>Plaid test mode: test banks only.</strong>' : ''}</p>
         <div class="form-actions">
