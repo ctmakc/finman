@@ -44,7 +44,7 @@ function fakeSalt(login) {
 }
 
 async function vaultRow(userId, { withBlob = false } = {}) {
-  const cols = 'user_id, version, size, wrapped_pw, wrapped_rc, created_at, updated_at' + (withBlob ? ', blob' : '');
+  const cols = 'user_id, version, size, wrapped_pw, wrapped_rc, created_at, updated_at, quiet, waiting_at' + (withBlob ? ', blob' : '');
   return get(`SELECT ${cols} FROM user_vaults WHERE user_id = ?`, [userId]);
 }
 

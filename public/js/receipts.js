@@ -112,7 +112,6 @@ const ReceiptsModule = {
   showUploadModal() {
     document.getElementById('upload-form').reset();
     document.getElementById('image-preview').innerHTML = '';
-    document.getElementById('image-data').value = '';
     UI.openModal('upload-modal');
   },
 
@@ -149,43 +148,32 @@ const ReceiptsModule = {
       const preview = document.getElementById('image-preview');
       preview.innerHTML = '';
       preview.appendChild(img);
-      document.getElementById('image-data').value = e.target.result;
     };
     reader.readAsDataURL(file);
   },
 
   async uploadReceipt() {
-    const imageData = document.getElementById('image-data').value;
-    if (!imageData) { alert(t('receipts.chooseImage')); return; }
+    const file = document.getElementById('receipt-file').files[0];
+    if (!file) { alert(t('receipts.chooseImage')); return; }
 
     const submitBtn = document.querySelector('#upload-form button[type="submit"]');
     if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = t('receipts.recognizing'); }
 
     try {
-      // Синхронный режим: сервер вернёт распознанные поля сразу.
-      const response = await fetch('/api/receipts/upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...this.headers() },
-        body: JSON.stringify({ image_data: imageData })
-      });
-      const result = await response.json();
+      const { id, reading, error } = await FMReceipt.scan(file);
       UI.closeModal('upload-modal');
 
       await this.loadReceipts();
       await this.loadStats();
 
       // Показываем РЕАЛЬНЫЕ распознанные поля и даём исправить перед сохранением.
-      if (result && result.id) {
-        if (result.ocr_status !== 'completed') {
-          alert(t('receipts.ocrFailed'));
-        }
-        this.openReview(result.id, result || {});
-      }
+      const r = reading || {};
+      this.openReview(id, { merchant: r.merchant, total_amount: r.total, currency: r.currency, receipt_date: r.date, category: r.category, items: r.items, message: error });
     } catch (error) {
       console.error('Upload error:', error);
-      alert(t('receipts.uploadError'));
+      alert(error.message || t('receipts.uploadError'));
     } finally {
-      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = t('receipts.uploadBtn'); }
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = t('receipt.consentYes'); }
     }
   },
 
@@ -202,7 +190,7 @@ const ReceiptsModule = {
 
     elId.value = id;
     if (elMerchant) elMerchant.value = data.merchant || '';
-    if (elAmount) elAmount.value = (data.total_amount != null ? data.total_amount : '');
+    if (elAmount) elAmount.value = data.total_amount != null && Number.isFinite(Number(data.total_amount)) ? Number(data.total_amount).toFixed(2) : '';
     if (elDate) elDate.value = data.receipt_date || new Date().toISOString().split('T')[0];
     if (elCategory) elCategory.value = data.category || '';
     this.fillCurrencySelect(data.currency || UI.baseCurrency());
@@ -217,7 +205,7 @@ const ReceiptsModule = {
       if (data.receipt_date) parts.push(t('receipts.field.date'));
       hint.textContent = parts.length
         ? t('receipts.recognizedHint', { fields: parts.join(', ') })
-        : t('receipts.ocrEmpty');
+        : data.message || t('receipts.ocrEmpty');
       hint.hidden = false;
     }
 
@@ -239,7 +227,7 @@ const ReceiptsModule = {
 
     document.getElementById('receipt-id').value = receipt.id;
     document.getElementById('receipt-merchant').value = receipt.merchant || '';
-    document.getElementById('receipt-amount').value = receipt.total_amount != null ? receipt.total_amount : '';
+    document.getElementById('receipt-amount').value = receipt.total_amount != null && Number.isFinite(Number(receipt.total_amount)) ? Number(receipt.total_amount).toFixed(2) : '';
     document.getElementById('receipt-date').value = receipt.receipt_date || '';
     document.getElementById('receipt-category').value = receipt.category || '';
     this.fillCurrencySelect(receipt.currency || UI.baseCurrency());
@@ -330,10 +318,10 @@ const ReceiptsModule = {
           <div class="modal-header"><h2 class="modal-title">${t('receipts.modal.upload')}</h2><button type="button" class="modal-close" data-action="ui:close" aria-label="${t('btn.close')}">&times;</button></div>
           <div class="modal-body">
             <form id="upload-form" data-submit="rcpt:upload">
-              <input type="hidden" id="image-data">
               <div class="form-group"><label for="receipt-file">${t('receipts.form.photo')}</label><input type="file" id="receipt-file" accept="image/*" class="form-control" data-change="rcpt:file"></div>
               <div id="image-preview" class="image-preview"></div>
-              <div class="form-actions"><button type="button" class="btn btn-secondary" data-action="ui:close">${t('btn.cancel')}</button><button type="submit" class="btn btn-primary">${t('receipts.uploadBtn')}</button></div>
+              <p class="form-hint">${t('receipts.consent')}</p>
+              <div class="form-actions"><button type="button" class="btn btn-secondary" data-action="ui:close">${t('btn.cancel')}</button><button type="submit" class="btn btn-primary">${t('receipt.consentYes')}</button></div>
             </form>
           </div>
         </div>

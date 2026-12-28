@@ -25,6 +25,14 @@
       rkCopy: 'Copy', rkDownload: 'Download as file', rkSaved: 'I saved my recovery key', rkContinue: 'Continue', rkCopied: 'Copied',
       unlockLeadReset: 'You have a new password, but your data is still locked with the old one. Enter the old password or use your recovery key. Is Finman set up on another phone or computer? Sign in there with the new password first: after that it opens your data here too.', unlockTitle: 'Unlock your data', unlockLead: 'Your data is encrypted. Enter your password to open it on this device.',
       unlockLeadSafe: 'Your data is encrypted. Enter your vault password to open it on this device.',
+      waitTitle: 'Your records are on your first device',
+      waitLead: 'You started Finman in another browser, phone or computer. No vault password is set yet, so the records open only there. To open them here too:',
+      wait1: 'Where you started, open app.finman.money and sign in the same way.',
+      wait2: 'Press «Open on other devices» at the top of the page and set a vault password.',
+      wait3: 'Keep this page open. It will ask for that password by itself.',
+      waitBusy: 'Waiting for the vault password…', waitHave: 'I have a vault password or recovery key',
+      waitReady: 'Done on your first device. Type the vault password you set there, or use your passkey.',
+      waitStrip: 'You signed in on another device. Your records open only here until you set a vault password.',
       neverSet: 'Never set a vault password?',
       neverLead: 'Then your records open only on the phone or computer where you first used Finman. To open them here:',
       never1: 'On that device, open app.finman.money and sign in the same way.',
@@ -56,6 +64,14 @@
       rkCopy: 'Скопировать', rkDownload: 'Скачать файлом', rkSaved: 'Я сохранил ключ восстановления', rkContinue: 'Продолжить', rkCopied: 'Скопировано',
       unlockLeadReset: 'У вас новый пароль, а данные пока закрыты старым. Введите старый пароль или ключ восстановления. Finman уже работал на другом телефоне или компьютере? Сначала войдите там с новым паролем: после этого он откроет данные и здесь.', unlockTitle: 'Откройте свои данные', unlockLead: 'Ваши данные зашифрованы. Введите пароль, чтобы открыть их на этом устройстве.',
       unlockLeadSafe: 'Ваши данные зашифрованы. Введите пароль сейфа, чтобы открыть их на этом устройстве.',
+      waitTitle: 'Ваши записи на первом устройстве',
+      waitLead: 'Вы начали работать с Finman в другом браузере, на телефоне или компьютере. Пароль сейфа ещё не задан, поэтому записи открываются только там. Чтобы открыть их и здесь:',
+      wait1: 'Там, где вы начали, откройте app.finman.money и войдите тем же способом.',
+      wait2: 'Нажмите «Открыть на других устройствах» вверху страницы и задайте пароль сейфа.',
+      wait3: 'Эту страницу не закрывайте: она сама попросит этот пароль.',
+      waitBusy: 'Ждём пароль сейфа…', waitHave: 'У меня есть пароль сейфа или ключ восстановления',
+      waitReady: 'На первом устройстве всё готово. Введите пароль сейфа, который вы там задали, или используйте passkey.',
+      waitStrip: 'Вы вошли на другом устройстве. Пока пароль сейфа не задан, записи открываются только здесь.',
       neverSet: 'Не задавали пароль сейфа?',
       neverLead: 'Тогда записи открываются только на телефоне или компьютере, где вы начинали. Чтобы открыть их здесь:',
       never1: 'На том устройстве откройте app.finman.money и войдите так же.',
@@ -87,6 +103,14 @@
       rkCopy: 'Скопіювати', rkDownload: 'Завантажити файлом', rkSaved: 'Я зберіг ключ відновлення', rkContinue: 'Продовжити', rkCopied: 'Скопійовано',
       unlockLeadReset: 'У вас новий пароль, а дані поки що закриті старим. Введіть старий пароль або ключ відновлення. Finman уже працював на іншому телефоні чи комп’ютері? Спочатку увійдіть там із новим паролем: після цього він відкриє дані й тут.', unlockTitle: 'Відкрийте свої дані', unlockLead: 'Ваші дані зашифровані. Введіть пароль, щоб відкрити їх на цьому пристрої.',
       unlockLeadSafe: 'Ваші дані зашифровані. Введіть пароль сейфа, щоб відкрити їх на цьому пристрої.',
+      waitTitle: 'Ваші записи на першому пристрої',
+      waitLead: 'Ви почали працювати з Finman в іншому браузері, на телефоні чи комп’ютері. Пароль сейфа ще не задано, тому записи відкриваються лише там. Щоб відкрити їх і тут:',
+      wait1: 'Там, де ви почали, відкрийте app.finman.money і увійдіть тим самим способом.',
+      wait2: 'Натисніть «Відкрити на інших пристроях» угорі сторінки й задайте пароль сейфа.',
+      wait3: 'Цю сторінку не закривайте: вона сама попросить цей пароль.',
+      waitBusy: 'Чекаємо на пароль сейфа…', waitHave: 'У мене є пароль сейфа або ключ відновлення',
+      waitReady: 'На першому пристрої все готово. Введіть пароль сейфа, який ви там задали, або скористайтеся passkey.',
+      waitStrip: 'Ви увійшли на іншому пристрої. Доки пароль сейфа не задано, записи відкриваються лише тут.',
       neverSet: 'Не задавали пароль сейфа?',
       neverLead: 'Тоді записи відкриваються лише на телефоні чи комп’ютері, де ви починали. Щоб відкрити їх тут:',
       never1: 'На тому пристрої відкрийте app.finman.money і увійдіть так само.',
@@ -346,7 +370,7 @@
       document.body.appendChild(host);
     }
     host.innerHTML = '<div class="fmv-card"><div class="fmv-lock" aria-hidden="true"><i class="fas fa-lock"></i></div>' + html + '</div>';
-    const f = host.querySelector('input,button');
+    const f = host.querySelector('[data-focus]') || host.querySelector('input,button');
     if (f) setTimeout(() => f.focus(), 30);
     return host;
   }
@@ -363,7 +387,7 @@
     overlay(`<h2>${esc(t('migTitle'))}</h2><p>${esc(t('migLead'))}</p>${steps(active, done)}`);
   }
 
-  function askSecret({ title, lead, mode, error, canErase }) {
+  function askSecret({ title, lead, mode, error, canErase, passwordSet }) {
     // mode: 'unlock-pw' | 'unlock-safe' | 'set-safe' | 'mig-pw'
     return new Promise((resolve) => {
       const isSet = mode === 'set-safe';
@@ -373,7 +397,7 @@
       // Weekly 14.12: a Google user who started on an iPhone signed in on a computer, got
       // «Enter your vault password» for a password never set, tried Google three more times
       // and opened a second account. The way out is spelled out step by step.
-      const never = mode === 'unlock-safe' ? `
+      const never = mode === 'unlock-safe' && !passwordSet ? `
         <details class="fmv-never"><summary>${esc(t('neverSet'))}</summary>
           <p>${esc(t('neverLead'))}</p>
           <ol><li>${esc(t('never1'))}</li><li>${esc(t('never2'))}</li><li>${esc(t('never3'))}</li></ol>
@@ -495,6 +519,68 @@
     }
   }
 
+  // weekly 28.12: a second device in front of a vault that has no password yet (quiet start). Five
+  // Google sign-ins in a row ended at a field for a password nobody had set. Now the screen says
+  // where the records are, tells the first device (a strip there) and goes on by itself.
+  function askWait() {
+    journal('vault_wait_shown', {});
+    apiJson('/api/vault/waiting', { method: 'POST', json: {} }).catch(() => {});
+    return new Promise((resolve) => {
+      const host = overlay(`
+        <h2 tabindex="-1" data-focus>${esc(t('waitTitle'))}</h2><p>${esc(t('waitLead'))}</p>
+        <ol class="fmv-wait"><li>${esc(t('wait1'))}</li><li>${esc(t('wait2'))}</li><li>${esc(t('wait3'))}</li></ol>
+        <p class="fmv-wait-busy" role="status"><span aria-hidden="true"></span>${esc(t('waitBusy'))}</p>
+        <button type="button" class="btn btn-outline fmv-wide fmv-have">${esc(t('waitHave'))}</button>
+        <button type="button" class="btn btn-link fmv-wide fmv-signout">${esc(t('signOut'))}</button>`);
+      let over = false;
+      const done = (v) => { if (over) return; over = true; clearInterval(timer); document.removeEventListener('visibilitychange', look); resolve(v); };
+      const look = async () => {
+        if (over || document.visibilityState === 'hidden') return;
+        const fresh = await apiJson('/api/vault/meta').catch(() => null);
+        if (over || !fresh || fresh.quiet || !fresh.wrapped_pw) return;
+        st.meta = fresh;
+        journal('vault_wait_ready', {});
+        done({ ready: true });
+      };
+      const timer = setInterval(look, 5000);
+      document.addEventListener('visibilitychange', look);
+      host.querySelector('.fmv-have').onclick = () => done({ have: true });
+      host.querySelector('.fmv-signout').onclick = () => done({ signOut: true });
+    });
+  }
+
+  // The first device of such a person: a strip above any page while another device is waiting.
+  async function showWaitStrip() {
+    const pending = await protectionPending().catch(() => null);
+    const main = document.getElementById('main-content');
+    if (!pending || !pending.password || !main || !main.parentNode || document.getElementById('fmv-waiting')) return;
+    const bar = document.createElement('div');
+    bar.id = 'fmv-waiting'; bar.className = 'container'; bar.setAttribute('role', 'status');
+    bar.innerHTML = `<div class="fmv-unsaved fmv-waiting"><i class="fas fa-laptop-house" aria-hidden="true"></i><p>${esc(t('waitStrip'))}</p><button type="button" class="btn btn-primary btn-sm">${esc(t('openOther'))}</button></div>`;
+    bar.querySelector('button').onclick = async () => {
+      journal('vault_wait_strip_clicked', {});
+      let ok = false;
+      try { ok = await protect(); } catch (e) { if (typeof window.showNotification === 'function') window.showNotification(e.message, 'error'); }
+      if (!ok) return;
+      bar.remove();
+      if (typeof window.showNotification === 'function') window.showNotification(t('openOtherDone'), 'success');
+      const slot = document.getElementById('vault-protect-slot');
+      if (slot) protectSlot(slot);
+    };
+    main.parentNode.insertBefore(bar, main);
+    journal('vault_wait_strip_shown', {});
+  }
+  let waitLook = 0;
+  async function lookForWaiting() {
+    if (st.mode !== 'vault' || document.visibilityState === 'hidden' || Date.now() - waitLook < 4000) return;
+    waitLook = Date.now();
+    const p = await protectionPending().catch(() => null);
+    if (!p || !p.password) return;
+    const fresh = await apiJson('/api/vault/meta').catch(() => null);
+    if (fresh && fresh.waiting) showWaitStrip();
+  }
+  document.addEventListener('visibilitychange', lookForWaiting);
+
   // «Start with an empty vault» (23.12): for a person who is signed in and cannot open the old
   // records. Asks for the current password and a ticked box; true = erased, false = went back.
   function askErase() {
@@ -563,11 +649,18 @@
       } catch (_) { afterReset = m.hasPassword; }
     }
     let lastError = null;
+    let readyLead = null;
+    if (m.quiet && !m.hasPassword) {
+      const w = await askWait();
+      if (w.signOut) { signOutNow(); return null; }
+      if (w.ready) readyLead = t('waitReady');
+    }
     for (;;) {
       const ans = await askSecret({
         title: t('unlockTitle'),
-        lead: afterReset ? t('unlockLeadReset') : m.hasPassword ? t('unlockLead') : t('unlockLeadSafe'),
+        lead: afterReset ? t('unlockLeadReset') : m.hasPassword ? t('unlockLead') : readyLead || t('unlockLeadSafe'),
         mode: m.hasPassword ? 'unlock-pw' : 'unlock-safe',
+        passwordSet: Boolean(readyLead),
         error: lastError,
         // Only where the records stay shut: after a reset, or after an attempt that did not open them.
         canErase: m.kdf === 'fm1' && m.hasPassword && (afterReset || Boolean(lastError)),
@@ -577,12 +670,13 @@
         if (await askErase()) return ERASED;
         continue;
       }
+      const how = ans.passkey ? 'passkey' : ans.recovery != null ? 'recovery' : 'password';
       try {
         let vk;
         if (ans.passkey) {
           const secret = await passkeyGet([]);
           if (!secret) throw new Error('no passkey secret');
-          vk = await C.unwrap(await kekFromSecret(secret), m.wrapped_pw, C.wrapAad(uid, 'pw'));
+          vk = await unwrapFresh('wrapped_pw', () => kekFromSecret(secret), 'pw');
         } else if (ans.recovery != null) {
           const rkKek = await C.kekFromRecovery(C.parseRecoveryKey(ans.recovery));
           vk = await unwrapFresh('wrapped_rc', () => rkKek, 'rc');
@@ -591,8 +685,10 @@
           vk = await unwrapFresh('wrapped_pw', () => kekFromSecret(ans.secret), 'pw');
         }
         if (ans.remember) await rememberDevice(uid, vk);
+        journal('vault_unlocked', { mode: how });
         return vk;
       } catch (e) {
+        journal('vault_unlock_failed', { mode: how });
         lastError = ans.passkey ? t('pkFail') : ans.recovery != null ? t('wrongRk') : t('wrongPw');
         await new Promise((r) => setTimeout(r, 400));
       }
@@ -1022,6 +1118,7 @@
       p.way = secret.startsWith('pk1:') ? 'passkey' : 'password';
       await apiJson('/api/vault/rewrap', { method: 'POST', json: { wrapped_pw: wrapped } });
       st.meta.wrapped_pw = wrapped;
+      st.meta.quiet = false; st.meta.waiting = false;
       p.password = false;
       await idbSet('protect:' + uid, p);
     }
@@ -1515,6 +1612,7 @@
       closeOverlay();
       st.waiting = false;
       st.readyResolve();
+      if (st.meta && st.meta.waiting) setTimeout(() => showWaitStrip().catch(() => {}), 1200); // after the shell is drawn
       return true;
     } catch (e) {
       console.error('Vault:', e);

@@ -15,9 +15,10 @@
 (function () {
   'use strict';
 
-  const CONSENT_KEY = 'fm_receipt_read_consent';
+  const CONSENT_KEY = 'fm_receipt_read_consent_2'; // _2 (28.12): the text now names Google Gemini, so it is asked once more
   const MAX_SIDE = 1600;
   const THUMB_SIDE = 320;
+  const USUAL = ['Groceries', 'Food & Dining', 'Shopping', 'Household Supplies', 'Transportation', 'Health', 'Entertainment', 'Bills & Utilities', 'Other'];
 
   const tr = (key, fallback, vars) => {
     let s = typeof t === 'function' ? t(key, vars) : null;
@@ -188,7 +189,6 @@
 
     const state = { photo: null, thumb: null, reading: null, lines: [], split: false, existing: null, reading_busy: false };
     // The person's own categories first, then the usual ones, so a new account gets tidy names too.
-    const USUAL = ['Groceries', 'Food & Dining', 'Shopping', 'Household Supplies', 'Transportation', 'Health', 'Entertainment', 'Bills & Utilities', 'Other'];
     let categories = USUAL.slice();
     Promise.resolve(opts.fetchCategories ? opts.fetchCategories() : []).then((c) => {
       const own = Array.isArray(c) ? c.filter(Boolean) : [];
@@ -311,7 +311,7 @@
       renderLines();
       if (localStorage.getItem(CONSENT_KEY) !== '1') {
         setStatus(`
-          <p class="fm-receipt-consent">${esc(tr('receipt.consent', 'Finman AI on our server reads the photo and returns the fields; the photo is not kept there. The photo attached to the transaction is saved encrypted with your key.'))}</p>
+          <p class="fm-receipt-consent">${esc(tr('receipt.consent', 'Finman AI reads the photo once: it goes to our server and to Google Gemini to find the fields, and our server does not store it. The photo attached to the transaction is saved with your records.'))}</p>
           <div class="fm-receipt-consent-btns">
             <button type="button" class="btn btn-primary btn-sm" id="${p}-consent-yes">${esc(tr('receipt.consentYes', 'Read the receipt'))}</button>
             <button type="button" class="btn btn-outline btn-sm" id="${p}-consent-no">${esc(tr('receipt.consentNo', 'I will fill it in myself'))}</button>
@@ -408,6 +408,30 @@
     };
   }
 
+  // The Receipts page (weekly 28.12): the same reader as the transaction form. Its old upload went
+  // to the encrypted engine in the browser, which cannot read pictures: every photo came back empty.
+  // -> { id, reading | null, error | null }; the photo is kept even when it could not be read.
+  async function scan(file) {
+    let prepared;
+    try { prepared = await prepareImage(file); } catch (_) { throw new Error(tr('receipt.notImage', 'This file is not a photo. Choose a JPEG, PNG or HEIC picture.')); }
+    localStorage.setItem(CONSENT_KEY, '1'); // the button sits under the consent text
+    let reading = null; let error = null;
+    try { reading = await readReceipt(prepared.photo, USUAL); } catch (e) { error = e.message; }
+    const r = reading || {};
+    const fileId = await uploadPhoto(prepared.photo);
+    const res = await fetch('/api/receipts/attach', {
+      method: 'POST', headers: { ...authHeader(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        file_id: fileId, thumb: prepared.thumb, merchant: r.merchant || null, supplier: r.merchant || null,
+        total_amount: r.total, tax_amount: r.tax, subtotal: r.subtotal, currency: r.currency,
+        receipt_date: r.date || null, category: r.category || null, items: r.items || [], ocr_engine: r.engine || 'manual',
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.id) { await dropFiles([fileId]); throw new Error(data.message || 'Could not save the receipt'); }
+    return { id: data.id, reading, error };
+  }
+
   // A receipt icon on transaction rows that have one: opens the photo straight away.
   async function openForTransaction(receiptId) {
     const r = await fetchReceipt(receiptId);
@@ -462,5 +486,5 @@
     });
   }
 
-  window.FMReceipt = { html, mount, openViewer, openForTransaction, dropFiles, sweep };
+  window.FMReceipt = { html, mount, scan, openViewer, openForTransaction, dropFiles, sweep };
 })();

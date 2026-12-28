@@ -56,6 +56,7 @@ function bankModal(id, title, bodyHtml, options = {}) {
     backdrop.classList.add('closing');
     setTimeout(() => backdrop.remove(), 250);
     document.removeEventListener('keydown', onKey);
+    if (typeof options.onClose === 'function') options.onClose();
   };
   const onKey = (e) => {
     if (e.key === 'Escape') close();
@@ -742,7 +743,16 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
 
   const state = { file: file || null, preview: null, accountId: accounts.length > 1 ? '' : accounts[0] ? accounts[0].id : '__new', presetId: presetId || '', options: {}, selected: new Set(), updateBalance: true, task: null, error: null, categories: {} };
 
-  const m = bankModal('bank-import-wizard', bank ? `Import ${bankEsc(bank.name)} statement` : 'Import a bank statement', '', { size: 'lg', sticky: true });
+  const m = bankModal('bank-import-wizard', bank ? `Import ${bankEsc(bank.name)} statement` : 'Import a bank statement', '', { size: 'lg', sticky: true, onClose: () => leftUnimported() });
+
+  // weekly 28.12: a person read a statement, got «Balance proven» and left without importing: the
+  // button was below the fold. The bar now stays on screen; closing at this point is journalled.
+  function leftUnimported() {
+    const t = state.task;
+    if (!state.reviewing || !t || t.committed) return;
+    state.reviewing = false;
+    try { if (window.FMTrack && typeof window.FMTrack.act === 'function') window.FMTrack.act('statement_left', { mode: t.status, rows: (t.rows || []).length }); } catch (_) { /* analytics never breaks the app */ }
+  }
 
   const stepHeader = (n, agent) => `
     <ol class="bank-steps" aria-label="Import steps">
@@ -758,8 +768,16 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
   };
 
   // ---------- step 1 ----------
+  // The commit bar runs edge to edge: it needs the real paddings of the dialog body.
+  const padBar = () => {
+    const cs = getComputedStyle(m.body);
+    m.body.style.setProperty('--biw-x', cs.paddingLeft);
+    m.body.style.setProperty('--biw-y', cs.paddingBottom);
+  };
+
   const renderStep1 = () => {
     layout(false);
+    state.reviewing = false;
     m.body.innerHTML = `
       ${stepHeader(1, bankIsAgentFile(state.file))}
       ${state.error ? errorHtml(state.error) : ''}
@@ -999,7 +1017,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
         </table>
       </div>
       <label class="bank-map-check bank-balance-opt"><input type="checkbox" id="biw-update-balance" ${state.updateBalance ? 'checked' : ''}> <span>Adjust the account balance by the imported total</span></label>
-      <div class="form-actions">
+      <div class="form-actions bank-commit-bar">
         <button type="button" class="btn btn-outline" id="biw-back">Back</button>
         <button type="button" class="btn btn-primary" id="biw-commit">Import</button>
       </div>`;
@@ -1020,6 +1038,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
       commitBtn.textContent = chosen.length ? `Import ${chosen.length} row${chosen.length === 1 ? '' : 's'}` : 'Nothing to import';
     };
     updateSummary();
+    padBar();
 
     m.body.querySelectorAll('.bank-row-check').forEach((cb) => {
       cb.addEventListener('change', () => {
@@ -1467,12 +1486,15 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
         ${reason ? `<p class="bank-agent-reason${unchecked ? ' is-unchecked' : ''}"><i class="fas ${unchecked ? 'fa-triangle-exclamation' : 'fa-lock'}" aria-hidden="true"></i> ${bankEsc(reason)}</p>` : ''}
       </div>
       ${usageBits.length ? `<p class="bank-agent-usage">${bankEsc(usageBits.join(' · '))}</p>` : ''}
-      <div class="form-actions">
+      <div class="form-actions bank-commit-bar">
+        ${canImport ? `<p class="bank-commit-note"><strong>Not imported yet.</strong> Goes into ${bankEsc(target === '__new' ? `a new account, ${newAccountName(t)}` : account ? account.name : 'your account')}.</p>` : ''}
         <button type="button" class="btn btn-outline" id="biw-back">Back</button>
         <button type="button" class="btn ${unchecked && typeIt ? 'btn-outline' : 'btn-primary'}" id="biw-commit" ${canImport ? '' : 'disabled'}>${canImport ? importLabel : 'Import'}</button>
       </div>`;
 
+    state.reviewing = true;
     layout(true, !!opts.keepScroll);
+    padBar();
     if (opts.keepScroll) m.body.scrollTop = scrollBefore;
     const wrap = document.getElementById('biw-agent-table');
     const scrollToRow = (i, withPage) => {
@@ -1592,6 +1614,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
           method: 'POST',
           body: JSON.stringify(unchecked ? { accountId, categories: state.categories, unchecked: true } : { accountId, categories: state.categories })
         });
+        state.reviewing = false;
         if (unchecked) {
           try { if (window.FMTrack && typeof window.FMTrack.act === 'function') window.FMTrack.act('statement_import_unchecked', { mode: t.status, rows: result.inserted }); } catch (_) {}
         }

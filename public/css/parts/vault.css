@@ -77,3 +77,15 @@
 .fmv-unsaved p { margin: 0; flex: 1; }
 .fmv-unsaved .btn { flex: none; }
 @media (max-width: 600px) { .fmv-unsaved { flex-wrap: wrap; } .fmv-unsaved p { flex: 1 1 calc(100% - 40px); } .fmv-unsaved .btn { margin-left: 28px; } }
+
+/* weekly 28.12: a second device waits until the first one sets a vault password. */
+.fmv-wait { margin: 0 0 16px; padding-left: 1.4em; display: grid; gap: 8px; line-height: 1.45; }
+.fmv-card h2[data-focus]:focus { outline: none; }
+.fmv-wait li::marker { font-weight: 600; color: var(--primary-color, #1f7a4d); }
+.fmv-card .fmv-wait-busy { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 10px 12px; border-radius: 8px;
+  background: color-mix(in srgb, var(--primary-color, #1f7a4d) 8%, transparent); font-size: .92rem; }
+.fmv-wait-busy span { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--primary-color, #1f7a4d); border-right-color: transparent; animation: fmv-spin .9s linear infinite; }
+.fmv-card > .btn-link { background: none; border: 0; text-decoration: underline; color: var(--text-secondary, inherit); }
+.fmv-unsaved.fmv-waiting { background: var(--fm-primary-tint); }
+.fmv-unsaved.fmv-waiting i { color: var(--fm-primary); }
+@media (prefers-reduced-motion: reduce) { .fmv-wait-busy span { animation: none; } }

@@ -98,7 +98,7 @@ describe('schema: lib/vaultTables.js matches the real database', () => {
     const u = await db.get('SELECT kdf, vault_state FROM users WHERE id = ?', [ctx.userId]);
     expect(u).toEqual({ kdf: 'legacy', vault_state: 'none' });
     const vcols = (await db.query('PRAGMA table_info(user_vaults)')).map((c) => c.name);
-    expect(vcols).toEqual(['user_id', 'version', 'blob', 'size', 'wrapped_pw', 'wrapped_rc', 'created_at', 'updated_at']);
+    expect(vcols).toEqual(['user_id', 'version', 'blob', 'size', 'wrapped_pw', 'wrapped_rc', 'created_at', 'updated_at', 'waiting_at', 'quiet']);
     const gcols = (await db.query('PRAGMA table_info(vault_grants)')).map((c) => c.name);
     expect(gcols).toEqual(['id', 'user_id', 'token_hash', 'wrapped_vk', 'label', 'created_at', 'last_used_at', 'revoked_at']);
     // idempotent: running it again changes nothing
@@ -450,5 +450,44 @@ describe('Google-only account', () => {
     const rw = await ctx.request.post('/api/vault/rewrap').set(auth(g.token)).send({ wrapped_pw: pw2 });
     expect(rw.status).toBe(200);
     expect(rw.body.token).toBeUndefined();
+  });
+
+  // weekly 28.12: a second device in front of a vault nobody has set a password for.
+  test('quiet vault: meta says so, /waiting is seen by the first device, a vault password ends both', async () => {
+    const g = await mkUser('gleb', { google: 'g-124' });
+    const { body, v } = await setupBody(g.id);
+    const early = await ctx.request.post('/api/vault/waiting').set(auth(g.token)).send({});
+    expect(early.body).toEqual({ ok: true, waiting: false });
+    await ctx.request.post('/api/vault/setup').set(auth(g.token)).send(body).expect(200);
+    const meta = async () => (await ctx.request.get('/api/vault/meta').set(auth(g.token))).body;
+    expect(await meta()).toMatchObject({ quiet: true, waiting: false });
+    expect((await ctx.request.post('/api/vault/waiting').set(auth(g.token)).send({})).body.waiting).toBe(true);
+    expect(await meta()).toMatchObject({ quiet: true, waiting: true });
+    await db.run('UPDATE user_vaults SET waiting_at = ? WHERE user_id = ?', [new Date(Date.now() - 49 * 3600e3).toISOString(), g.id]);
+    expect((await meta()).waiting).toBe(false);
+    // A recovery key alone does not open the vault with a password: still quiet.
+    const rc = await C.wrap(C.randomBytes(32), v.vk, C.wrapAad(g.id, 'rc'));
+    await ctx.request.post('/api/vault/rewrap').set(auth(g.token)).send({ wrapped_rc: rc }).expect(200);
+    expect((await meta()).quiet).toBe(true);
+    const pw = await C.wrap(C.randomBytes(32), v.vk, C.wrapAad(g.id, 'pw'));
+    await ctx.request.post('/api/vault/rewrap').set(auth(g.token)).send({ wrapped_pw: pw }).expect(200);
+    expect(await meta()).toMatchObject({ quiet: false, waiting: false });
+    expect((await ctx.request.post('/api/vault/waiting').set(auth(g.token)).send({})).body.waiting).toBe(false);
+  });
+
+  test('migration 046: only Google/Apple vaults without a shown key become quiet', async () => {
+    const m046 = require('../migrations/046_vault_quiet');
+    const ids = {};
+    for (const [name, google] of [['mq1', 'g-201'], ['mq2', 'g-202'], ['mq3', null]]) {
+      const g = await mkUser(name, { google });
+      const { body } = await setupBody(g.id);
+      await db.run(`INSERT INTO user_vaults (user_id, version, blob, size, wrapped_pw, wrapped_rc) VALUES (?, 1, x'00', 1, ?, ?)`, [g.id, body.wrapped_pw, body.wrapped_rc]);
+      ids[name] = g.id;
+    }
+    await db.run(`INSERT INTO analytics_events (user_id, event) VALUES (?, 'vault_key_shown')`, [ids.mq2]);
+    const have = new Set();
+    await m046.up({ run: (q) => (/^ALTER/.test(q) ? Promise.resolve() : db.run(q)) }, { columnExists: async (_d, _t, c) => have.has(c) });
+    const q = async (n) => (await db.get('SELECT quiet FROM user_vaults WHERE user_id = ?', [ids[n]])).quiet;
+    expect([await q('mq1'), await q('mq2'), await q('mq3')]).toEqual([1, null, null]);
   });
 });

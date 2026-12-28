@@ -7,6 +7,7 @@
 //   GET  /legacy-export  the user's plaintext rows (migration source, before purge)
 //   POST /purge-legacy   delete the plaintext rows when the client's counts match ours
 //   POST /rewrap         new wrapped_pw (password change) and/or new wrapped_rc
+//   POST /waiting        a second device cannot open a quiet vault yet (the first one shows a strip)
 //   POST /erase          delete a vault the person cannot open (password + confirm: ERASE)
 //
 // Body parsers for /setup (JSON 25 MB) and PUT /blob (raw 25 MB) are mounted in
@@ -35,6 +36,8 @@ const MAX_BLOB = 25 * 1024 * 1024;
 const MAGIC = Buffer.from('FMV1');
 const bad = (res, status, code, message, extra = {}) => res.status(status).json({ error: true, code, message, ...extra });
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+const WAIT_MS = 48 * 3600 * 1000;
 
 function signToken(user) {
   return jwt.sign({ id: user.id, tv: Number(user.token_version || 0) }, config.jwtSecret, { expiresIn: config.jwtExpiration });
@@ -80,6 +83,9 @@ router.get('/meta', wrap(async (req, res) => {
     salt: u.kdf_salt || null,
     params: u.kdf_params ? JSON.parse(u.kdf_params) : null,
     hasPassword: methods.password,
+    // Quiet start: no vault password or passkey was ever set, the key lives on the first device only.
+    quiet: Boolean(v && v.quiet === 1),
+    waiting: Boolean(v && v.quiet === 1 && v.waiting_at && Date.now() - Date.parse(v.waiting_at) < WAIT_MS),
     generation: Number(u.vault_generation || 0),
     legacyRows: vault.sum(counts),
     actions: await pendingActions(u.id),
@@ -192,8 +198,8 @@ router.post('/setup', wrap(async (req, res) => {
   try {
     await transaction(async () => {
       await run(
-        `INSERT INTO user_vaults (user_id, version, blob, size, wrapped_pw, wrapped_rc) VALUES (?, 1, ?, ?, ?, ?)`,
-        [uid, blob, blob.length, b.wrapped_pw, b.wrapped_rc],
+        `INSERT INTO user_vaults (user_id, version, blob, size, wrapped_pw, wrapped_rc, quiet) VALUES (?, 1, ?, ?, ?, ?, ?)`,
+        [uid, blob, blob.length, b.wrapped_pw, b.wrapped_rc, passwordLogin ? 0 : 1],
       );
       // The password itself is the same, so other sessions stay valid (no token_version bump).
       if (newHash) {
@@ -322,7 +328,7 @@ router.post('/rewrap', wrap(async (req, res) => {
   await transaction(async () => {
     const sets = [];
     const params = [];
-    if (b.wrapped_pw != null) { sets.push('wrapped_pw = ?'); params.push(b.wrapped_pw); }
+    if (b.wrapped_pw != null) { sets.push('wrapped_pw = ?', 'quiet = 0', 'waiting_at = NULL'); params.push(b.wrapped_pw); }
     if (b.wrapped_rc != null) { sets.push('wrapped_rc = ?'); params.push(b.wrapped_rc); }
     sets.push('updated_at = CURRENT_TIMESTAMP');
     await run(`UPDATE user_vaults SET ${sets.join(', ')} WHERE user_id = ?`, [...params, uid]);
@@ -337,6 +343,13 @@ router.post('/rewrap', wrap(async (req, res) => {
     out.token = signToken(await get('SELECT id, token_version FROM users WHERE id = ?', [uid]));
   }
   return res.json(out);
+}));
+
+// The person signed in on another device while the only key is still on the first one: remember it
+// for two days, so the first device offers «Open on other devices» on whatever page it opens.
+router.post('/waiting', wrap(async (req, res) => {
+  const r = await run('UPDATE user_vaults SET waiting_at = ? WHERE user_id = ? AND quiet = 1', [new Date().toISOString(), req.user.id]);
+  return res.json({ ok: true, waiting: r.changes > 0 });
 }));
 
 // «Start with an empty vault». A stolen session is not enough: the current password is asked

@@ -88,6 +88,10 @@ const ME_EVENTS = new Set([
   'statement_import_unchecked', 'spreadsheet_converted',
   // weekly 21.12: the AI chat answered with an error (code only) — the encrypted engine's errors never reach the server
   'ai_chat_failed',
+  // weekly 28.12: a second device in front of a vault without a password, how unlocking ended,
+  // and a statement that was read but not imported
+  'vault_wait_shown', 'vault_wait_ready', 'vault_wait_strip_shown', 'vault_wait_strip_clicked',
+  'vault_unlocked', 'vault_unlock_failed', 'statement_left',
   // family 22.12: shared something / settled a cost (created and joined are written by the server)
   'family_shared', 'family_cost_added',
 ]);

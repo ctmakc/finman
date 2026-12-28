@@ -267,3 +267,15 @@ p.bank-done-unchecked.bank-done-unchecked { margin: 8px auto 0; max-width: 46ch;
 @media (prefers-reduced-motion: reduce) {
   :root .bank-modal .bank-agent-table tr.is-flash td { animation: none; }
 }
+
+/* weekly 28.12: «Import N rows» was below the fold on a phone (1152 of 844) and on a laptop (996 of 900):
+   the check passed and nothing said that the rows were not in yet. The bar stays at the bottom edge. */
+:root .bank-modal .form-actions.bank-commit-bar { position: sticky; bottom: calc(-1 * var(--biw-y, 0px)); z-index: 3; align-items: center;
+  margin: var(--space-3) calc(-1 * var(--biw-x, 0px)) calc(-1 * var(--biw-y, 0px)); padding: 12px var(--biw-x, 0px) max(12px, env(safe-area-inset-bottom));
+  background: var(--fresh-plate, var(--fm-surface)); border-top: 1px solid var(--fm-border); }
+.bank-commit-note { flex: 1 1 260px; margin: 0; font-size: 0.88rem; line-height: 1.4; color: var(--fm-ink-2); }
+.bank-commit-note strong { color: var(--fm-ink); font-weight: 600; }
+@media (max-width: 640px) {
+  .bank-modal .bank-commit-bar { flex-wrap: wrap; }
+  .bank-commit-note { flex: 1 0 100%; font-size: 0.82rem; }
+}
