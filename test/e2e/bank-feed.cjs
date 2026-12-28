@@ -36,7 +36,12 @@ async function device(browser, id) {
       await page.waitForTimeout(1000);
       if (process.env.DEBUG) console.log('   bank:', w.url().replace(/\?.*/, ''), (await w.locator('body').innerText({ timeout: 2000 }).catch(() => '')).replace(/\s+/g, ' ').slice(0, 160));
       for (const b of await w.locator('input[type="checkbox"]').all().catch(() => [])) if (!(await b.isChecked().catch(() => true))) await b.check({ force: true, timeout: 1500 }).catch(() => {});
-      await w.locator('button, input[type="submit"], a').filter({ hasText: /continue|sign in|connect|agree|submit|allow/i }).first().click({ timeout: 2500 }).catch(() => {});
+      for (const r of await w.locator('input[type="radio"]').all().catch(() => [])) { await r.check({ force: true, timeout: 1500 }).catch(() => {}); break; }
+      const sel = w.locator('select:visible').first();
+      if (await sel.isVisible().catch(() => false) && /how/i.test(await w.locator('body').innerText().catch(() => ''))) await sel.selectOption({ index: 1 }, { timeout: 1500 }).catch(() => {});
+      const code = w.locator('input:visible:not([type="checkbox"]):not([type="radio"]):not([type="password"])').first();
+      if (/code/i.test(await w.locator('body').innerText().catch(() => '')) && await code.isVisible().catch(() => false)) await code.fill('1234', { timeout: 1500 }).catch(() => {});
+      await w.locator('button, input[type="submit"], a').filter({ hasText: /continue|sign in|connect|agree|submit|allow|get code|verify|next/i }).first().click({ timeout: 2500 }).catch(() => {});
     }
   });
   page.setDefaultNavigationTimeout(90000); page.setDefaultTimeout(60000);
