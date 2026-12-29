@@ -458,3 +458,17 @@ html:root { font-size: 15px; }
   /* The three :not() match the general field rule above, which is more specific without them. */
   :root .auth-card .form-control:not([type=checkbox]):not([type=radio]):not([type=range]) { font-size: 16px; }
 }
+
+/* 29.12: First steps — the bank file first, then one typed entry */
+:root .sd-banks { grid-column: 2; margin: 8px 0 0; font-size: 13.5px; min-width: 0; }
+:root .sd-banks > summary { cursor: pointer; color: var(--sd-money); font-weight: 600; padding: 8px 0; }
+:root .sd-banks .fr-bank { font-size: 13px; }
+:root .sd-step-or.sd-step-type { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--sd-line); font-size: 13px; }
+@media (max-width: 1023px) {
+  :root #main-content > #sd-steps-holder { margin-bottom: 16px; }
+}
+@media (max-width: 639px) {
+  :root .sd-step-actions #sd-import { width: 100%; justify-content: center; min-height: 44px; }
+  body.fm-fresh .fh-fab { width: 48px; padding: 0; justify-content: center; }
+  body.fm-fresh .fh-fab > :not(i):not(svg) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}

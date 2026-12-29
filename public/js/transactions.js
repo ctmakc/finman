@@ -216,7 +216,17 @@ async function fetchTransactions(filters = {}) {
     };
   }
 
-  // Dashboard statistics: figures for the current (local) month; the income /
+  // The latest month, not after `until` (YYYY-MM), that has money in or out; '' when there is none.
+  function latestFlowMonth(transactions, until) {
+    return (transactions || []).reduce((best, tx) => {
+      if (!tx || (tx.type !== 'income' && tx.type !== 'expense')) return best;
+      const m = String(tx.date || '').slice(0, 7);
+      return /^\d{4}-\d{2}$/.test(m) && m <= until && m > best ? m : best;
+    }, '');
+  }
+
+  // Dashboard statistics: figures for the current (local) month, or for the latest month with
+  // records when this one is still empty (stats.shownMonth = 'YYYY-MM'); the income /
   // expense chart gets the last 6 months (it used to get one bar pair only, audit B5,
   // and read empty right after importing last month's statement).
   async function fetchTransactionStats() {
@@ -230,10 +240,23 @@ async function fetchTransactions(filters = {}) {
         fetchAccounts(),
         fetchConvertedBalance()
       ]);
-      const monthlyTransactions = (recentTransactions || []).filter((tx) => String(tx && tx.date || '').slice(0, 10) >= start);
+      // 29.12: after importing last month's statement Home said «$0, nothing recorded», so the
+      // person never saw their own money. An empty month now gives way to the latest one with records.
+      let rows = recentTransactions || [];
+      let shownMonth = latestFlowMonth(rows, start.slice(0, 7));
+      if (!shownMonth) {
+        rows = (await fetchAllTransactions({ endDate: sixStart })) || [];
+        shownMonth = latestFlowMonth(rows, start.slice(0, 7));
+      }
+      const current = !shownMonth || shownMonth === start.slice(0, 7);
+      const monthlyTransactions = rows.filter((tx) => {
+        const d = String(tx && tx.date || '').slice(0, 10);
+        return current ? d >= start : d.slice(0, 7) === shownMonth;
+      });
       const stats = computeTransactionStats(monthlyTransactions, accounts, base);
-      const chartStats = computeTransactionStats(recentTransactions, accounts, stats.currency);
-      stats.transactionsByMonth = chartStats.transactionsByMonth;
+      stats.shownMonth = current ? null : shownMonth;
+      const chartStats = computeTransactionStats(rows, accounts, stats.currency);
+      stats.transactionsByMonth = Object.fromEntries(Object.entries(chartStats.transactionsByMonth).sort().slice(-6));
       if (converted) {
         stats.totalBalance = converted.total;
         stats.balanceCurrency = converted.currency || base;

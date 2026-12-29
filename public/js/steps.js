@@ -64,7 +64,7 @@
       { key: 'example', title: 'Look around the example', done: demo || own || flag('example'),
         body: 'A sample household shows what Finman does with a month of transactions. None of it is your money.' },
       { key: 'own', title: 'Add your first money', done: own,
-        body: 'One entry is enough to start. Type it in, or bring a bank file for months at once.' },
+        body: 'A statement from your bank fills months at once: PDF, CSV, OFX or a photo. One typed entry is enough to start too.' },
     ];
     if (protect) {
       list.push({ key: 'protect', title: 'Protect your data', done: false,
@@ -103,8 +103,19 @@
     return '<p class="sd-step-or">Bank file is on your computer? <a class="sd-linkbtn" data-sd="send_link" href="' + esc(href) + '">Send me the link</a></p>';
   }
 
+  // 29.12: the file was a small link under the form and below the fold on a phone; 6 of 12 people who
+  // tried a file after 10.12 left with nothing loaded. The file and «where do I get it» come first.
+  function fileFirstHtml() {
+    var fr = window.FirstRun;
+    return '<div class="sd-step-actions"><button type="button" class="btn btn-primary" id="sd-import"><i class="fas fa-file-arrow-up" aria-hidden="true"></i> Choose a bank file</button></div>' +
+      (fr && typeof fr.bankPickerHtml === 'function'
+        ? '<details class="sd-banks"><summary>Where do I get the file?</summary>' + fr.bankPickerHtml() + '</details>' : '') +
+      sendToComputerHtml() +
+      '<p class="sd-step-or sd-step-type">or type one entry</p>';
+  }
+
   function quickFormHtml() {
-    return '<form class="sd-quick" id="sd-quick" novalidate>' +
+    return fileFirstHtml() + '<form class="sd-quick" id="sd-quick" novalidate>' +
       '<div class="sd-quick-kind" role="group" aria-label="Money in or out">' +
         '<button type="button" data-kind="expense" aria-pressed="true">Spent</button>' +
         '<button type="button" data-kind="income" aria-pressed="false">Received</button>' +
@@ -113,10 +124,8 @@
       '<label>Date<input type="date" id="sd-quick-date" value="' + today() + '"></label>' +
       '<label class="sd-quick-what">What was it<input type="text" id="sd-quick-what" maxlength="120" placeholder="Groceries at Loblaws"></label>' +
       '<p class="sd-quick-err" id="sd-quick-err" role="alert" hidden></p>' +
-      '<button type="submit" class="btn btn-primary" id="sd-quick-save">Save my first entry</button>' +
-    '</form>' +
-    '<p class="sd-step-or">or <button type="button" class="sd-linkbtn" id="sd-import">import a bank file (CSV, OFX, PDF)</button></p>' +
-    sendToComputerHtml();
+      '<button type="submit" class="btn btn-outline" id="sd-quick-save">Save my first entry</button>' +
+    '</form>';
   }
 
   function actionsHtml(step, ctx) {
@@ -234,6 +243,7 @@
       });
       form.addEventListener('submit', function (e) { e.preventDefault(); saveQuick(root, ctx); });
     }
+    if (window.FirstRun && typeof window.FirstRun.bindBankPicker === 'function') window.FirstRun.bindBankPicker(root);
     var imp = root.querySelector('#sd-import');
     if (imp) imp.addEventListener('click', function () {
       track('step_clicked', { step: 'import' });

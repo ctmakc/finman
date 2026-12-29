@@ -896,6 +896,8 @@
       return 'No transactions this month yet. Import a bank statement and I will show where the money goes, which charges repeat and what you can save.';
     },
 
+    bankPickerHtml: bankPickerHtml,
+    bindBankPicker: bindBankPicker,
     showInsight: showInsight,
     loadDemo: loadDemo,
     askAi: askAi,

@@ -758,7 +758,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
   const stepHeader = (n, agent) => `
     <ol class="bank-steps" aria-label="Import steps">
       <li class="${n === 1 ? 'is-active' : n > 1 ? 'is-done' : ''}"><span>1</span> File</li>
-      <li class="${n === 2 ? 'is-active' : n > 2 ? 'is-done' : ''}"><span>2</span> <em class="bank-step-label" id="biw-step2-label">${agent ? 'Balance check' : 'Preview &amp; mapping'}</em></li>
+      <li class="${n === 2 ? 'is-active' : n > 2 ? 'is-done' : ''}"><span>2</span> <em class="bank-step-label" id="biw-step2-label">${agent ? 'Balance check' : 'Check the rows'}</em></li>
       <li class="${n === 3 ? 'is-active' : ''}"><span>3</span> Done</li>
     </ol>`;
 
@@ -784,6 +784,14 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
       ${state.error ? errorHtml(state.error) : ''}
       ${accounts.length === 0 ? '<div class="bank-alert" id="biw-new-note">It goes into a new account. Demo data stays separate.</div>' : ''}
       ${bank && bank.exportHint ? `<div class="bank-alert"><strong>Where to get the file:</strong> ${bankEsc(bank.exportHint)}</div>` : ''}
+      <div class="bank-dropzone" id="biw-drop" tabindex="0" role="button" aria-label="Choose a statement file">
+        <input type="file" id="biw-file" class="bank-file-input" accept="${BANK_FILE_ACCEPT}">
+        <i class="fas fa-file-upload" aria-hidden="true"></i>
+        <p><strong id="biw-file-name">${state.file ? bankEsc(state.file.name) : 'Drop a statement here or click to choose'}</strong></p>
+        <p class="form-hint">CSV, OFX, QFX, QBO, or a PDF / photo of your statement</p>
+        <p class="form-hint">On a phone? Save the PDF statement from your bank app and choose it here. On a computer, pick OFX or QFX in online banking if it is offered, otherwise CSV.</p>
+        <p class="form-hint bank-agent-hint" id="biw-agent-hint" ${bankIsAgentFile(state.file) ? '' : 'hidden'}>${bankAgentHintHtml()}</p>
+      </div>
       <div class="form-row">
         <div class="form-group">
           <label for="biw-account" class="form-label">Import into account</label>
@@ -802,14 +810,6 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
           <p class="form-hint">OFX / QFX / QBO files and PDF / photo statements are recognised on their own.</p>
         </div>
       </div>
-      <div class="bank-dropzone" id="biw-drop" tabindex="0" role="button" aria-label="Choose a statement file">
-        <input type="file" id="biw-file" class="bank-file-input" accept="${BANK_FILE_ACCEPT}">
-        <i class="fas fa-file-upload" aria-hidden="true"></i>
-        <p><strong id="biw-file-name">${state.file ? bankEsc(state.file.name) : 'Drop a statement here or click to choose'}</strong></p>
-        <p class="form-hint">CSV, OFX, QFX, QBO, or a PDF / photo of your statement</p>
-        <p class="form-hint">On a phone? Save the PDF statement from your bank app and choose it here. On a computer, pick OFX or QFX in online banking if it is offered, otherwise CSV.</p>
-        <p class="form-hint bank-agent-hint" id="biw-agent-hint" ${bankIsAgentFile(state.file) ? '' : 'hidden'}>${bankAgentHintHtml()}</p>
-      </div>
       <div class="form-actions">
         <button type="button" class="btn btn-outline" id="biw-cancel">Cancel</button>
         <button type="button" class="btn btn-primary" id="biw-next" ${state.file ? '' : 'disabled'}>${bankIsAgentFile(state.file) ? 'Read statement' : 'Preview'}</button>
@@ -826,7 +826,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
       document.getElementById('biw-agent-hint').hidden = !agent;
       document.getElementById('biw-preset').disabled = agent;
       nextBtn.textContent = agent ? 'Read statement' : 'Preview';
-      document.getElementById('biw-step2-label').textContent = agent ? 'Balance check' : 'Preview & mapping';
+      document.getElementById('biw-step2-label').textContent = agent ? 'Balance check' : 'Check the rows';
       nextBtn.disabled = false;
     };
     fileInput.addEventListener('change', () => setFile(fileInput.files[0]));
@@ -1277,7 +1277,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
     const p = t.proof || {};
     const cur = t.currency || '';
     const rows = t.rows || [];
-    const [tone, icon, title] = STATUS_HEAD[t.status] || ['ask', 'fa-circle-question', 'Not checked'];
+    let [tone, icon, title] = STATUS_HEAD[t.status] || ['ask', 'fa-circle-question', 'Not checked'];
     const brk = p.first_break || null;
     const breakIndex = t.status === 'gap' && brk ? brk.index : null;
     const dateIssues = new Set(p.date_issue_rows || []);
@@ -1317,6 +1317,9 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
     const wantOpen = t.status === 'needs_opening' || !!typed.opening;
     const wantClose = ask || !!typed.closing;
     const wrongBalance = t.status === 'gap' && (typed.opening || typed.closing);
+    // 29.12: a bank that prints no balance is nobody's mistake. With readable rows the form is an
+    // optional extra (folded until the person asks for it) and «Import N rows» is the main action.
+    const optional = ask && !t.committed && !!t.can_import_unchecked;
     const balanceForm = () => {
       const entered = opts.entered || {};
       const plain = (c) => (Number.isInteger(c) ? (c / 100).toFixed(2) : '');
@@ -1338,13 +1341,14 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
           <div class="bank-proof-inputs">
             ${wantOpen ? field('biw-open', `Opening balance${cur ? ` (${bankEsc(cur)})` : ''}`, typed.opening ? plain(t.opening_cents) : '', wrongBalance && typed.opening) : ''}
             ${wantClose ? field('biw-close', `Closing balance${cur ? ` (${bankEsc(cur)})` : ''}${t.status === 'needs_opening' ? ' — if you have it' : ''}`, plain(t.closing_cents), wrongBalance && typed.closing) : ''}
-            <button type="submit" class="btn btn-primary btn-sm" id="biw-balances-go">Check the balance</button>
+            <button type="submit" class="btn ${optional ? 'btn-outline' : 'btn-primary'} btn-sm" id="biw-balances-go">Check the balance</button>
           </div>
           ${t.statement_type === 'card' ? '<p class="form-hint">For a credit card, type what you owe as a positive number.</p>' : ''}
           ${message ? `<p class="bank-error" id="biw-balances-error" role="alert">${bankEsc(message)}</p>` : ''}
         </form>`;
     };
-    if (ask) detail = balanceForm();
+    if (optional) detail = `<details class="bank-proof-optional"${opts.balanceError || typed.opening || typed.closing ? ' open' : ''}><summary>I have the balance: check the rows against it</summary>${balanceForm()}</details>`;
+    else if (ask) detail = balanceForm();
     else if (wrongBalance) detail = balanceForm() + detail;
     else if (t.status === 'unclear') {
       const list = [...new Set([...unclearSet, ...dateIssues])].sort((a, b) => a - b);
@@ -1434,14 +1438,15 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
     const nU = c.readable_new || 0;
     const typeIt = t.status === 'needs_opening' || t.status === 'needs_closing';
     if (t.committed) reason = 'This statement is already imported.';
-    else if (unchecked) reason = `The balance check did not pass, so Finman cannot vouch for these rows. ${typeIt ? 'Type the balance above to finish the check, or import' : 'You can still import'} the ${nU} readable row${nU === 1 ? '' : 's'} and compare ${nU === 1 ? 'it' : 'them'} with your bank later.`;
+    else if (unchecked && typeIt) reason = `Finman has nothing to check ${nU === 1 ? 'this row' : 'these rows'} against, so compare the total with your bank when you have a minute. The balance can be typed above first if you have it.`;
+    else if (unchecked) reason = `The balance check did not pass, so Finman cannot vouch for these rows. You can still import the ${nU} readable row${nU === 1 ? '' : 's'} and compare ${nU === 1 ? 'it' : 'them'} with your bank later.`;
     else if (t.status !== 'proven' && n === 0 && !mismatch) reason = 'Every row is already in this account.';
     else if (t.status !== 'proven') reason = 'Nothing is written until the balance proves.';
     else if (!t.can_import) reason = 'Some rows have no readable date; nothing is written.';
     else if (n === 0 && !mismatch) reason = 'Every row is already in this account.';
     // A currency mismatch is explained by the warning above the button.
     const canImport = (!reason || unchecked) && !mismatch;
-    const importLabel = unchecked ? `Import ${nU} row${nU === 1 ? '' : 's'} without the check` : `Import ${n} row${n === 1 ? '' : 's'}`;
+    const importLabel = unchecked && !typeIt ? `Import ${nU} row${nU === 1 ? '' : 's'} without the check` : unchecked ? `Import ${nU} row${nU === 1 ? '' : 's'}` : `Import ${n} row${n === 1 ? '' : 's'}`;
     const u = t.usage || {};
     const usageBits = [
       u.ai === 'platform' ? 'Shared AI' : u.ai === 'user' ? 'Your AI' : '',
@@ -1484,13 +1489,13 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
           </select>
         </div>
         ${mismatch ? `<div class="bank-alert bank-alert-warning">The statement is in ${bankEsc(cur)} but ${bankEsc(account ? account.name : 'this account')} is in ${bankEsc(account ? account.currency : '')}. Choose a ${bankEsc(cur)} account or a new one.</div>` : ''}
-        ${reason ? `<p class="bank-agent-reason${unchecked ? ' is-unchecked' : ''}"><i class="fas ${unchecked ? 'fa-triangle-exclamation' : 'fa-lock'}" aria-hidden="true"></i> ${bankEsc(reason)}</p>` : ''}
+        ${reason ? `<p class="bank-agent-reason${unchecked && !typeIt ? ' is-unchecked' : ''}"><i class="fas ${!unchecked ? 'fa-lock' : typeIt ? 'fa-circle-info' : 'fa-triangle-exclamation'}" aria-hidden="true"></i> ${bankEsc(reason)}</p>` : ''}
       </div>
       ${usageBits.length ? `<p class="bank-agent-usage">${bankEsc(usageBits.join(' · '))}</p>` : ''}
       <div class="form-actions bank-commit-bar">
         ${canImport ? `<p class="bank-commit-note"><strong>Not imported yet.</strong> Goes into ${bankEsc(target === '__new' ? `a new account, ${newAccountName(t)}` : account ? account.name : 'your account')}.</p>` : ''}
         <button type="button" class="btn btn-outline" id="biw-back">Back</button>
-        <button type="button" class="btn ${unchecked && typeIt ? 'btn-outline' : 'btn-primary'}" id="biw-commit" ${canImport ? '' : 'disabled'}>${canImport ? importLabel : 'Import'}</button>
+        <button type="button" class="btn btn-primary" id="biw-commit" ${canImport ? '' : 'disabled'}>${canImport ? importLabel : 'Import'}</button>
       </div>`;
 
     state.reviewing = true;

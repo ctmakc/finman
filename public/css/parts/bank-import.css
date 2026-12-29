@@ -299,3 +299,7 @@ p.bank-done-unchecked.bank-done-unchecked { margin: 8px auto 0; max-width: 46ch;
   .bank-feed-account { grid-template-columns: minmax(0, 1fr); }
   :root #bank-feed-section .btn { min-height: 44px; }
 }
+
+/* 29.12: a statement without a printed balance: typing it is an extra, folded */
+.bank-proof-optional > summary { cursor: pointer; padding: 8px 0; font-weight: 600; color: var(--fm-ink); }
+.bank-modal .bank-dropzone { margin-bottom: var(--space-4); }

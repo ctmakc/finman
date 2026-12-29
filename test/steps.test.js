@@ -73,3 +73,13 @@ test('«Ask in ChatGPT or Claude» (10.12): only with own data; a live MCP conne
   r = await win.FMSteps._build({ demo: false, ownTransactions: 3 });
   expect(calls).toHaveLength(1); // remembered, no second request
 });
+
+test('«Add your first money» (29.12): the bank file with its bank steps comes before the typed entry', async () => {
+  const w = load({ FirstRun: { bankPickerHtml: () => '<i id="picker"></i>', bindBankPicker: () => {} } });
+  const holder = { innerHTML: '', querySelector: () => null, addEventListener: () => {} };
+  await w.FMSteps.render(holder, { demo: true, ownTransactions: 0 });
+  const at = (x) => holder.innerHTML.indexOf(x);
+  expect(at('id="sd-import"')).toBeGreaterThan(0);
+  expect(at('id="picker"')).toBeGreaterThan(at('id="sd-import"'));
+  expect(at('id="sd-quick"')).toBeGreaterThan(at('id="picker"'));
+});
