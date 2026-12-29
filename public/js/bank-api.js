@@ -787,7 +787,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
       <div class="bank-dropzone" id="biw-drop" tabindex="0" role="button" aria-label="Choose a statement file">
         <input type="file" id="biw-file" class="bank-file-input" accept="${BANK_FILE_ACCEPT}">
         <i class="fas fa-file-upload" aria-hidden="true"></i>
-        <p><strong id="biw-file-name">${state.file ? bankEsc(state.file.name) : window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 'Choose a statement file or photo' : 'Drop a statement here or click to choose'}</strong></p>
+        <p><strong id="biw-file-name">${state.file ? bankEsc(state.file.name) : window.matchMedia && window.matchMedia('(max-width: 640px), (pointer: coarse)').matches ? 'Choose a statement file or photo' : 'Drop a statement here or click to choose'}</strong></p>
         <p class="form-hint">CSV, OFX, QFX, QBO, or a PDF / photo of your statement</p>
         <p class="form-hint">On a phone? Save the PDF statement from your bank app and choose it here. On a computer, pick OFX or QFX in online banking if it is offered, otherwise CSV.</p>
         <p class="form-hint bank-agent-hint" id="biw-agent-hint" ${bankIsAgentFile(state.file) ? '' : 'hidden'}>${bankAgentHintHtml()}</p>
