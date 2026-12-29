@@ -787,7 +787,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
       <div class="bank-dropzone" id="biw-drop" tabindex="0" role="button" aria-label="Choose a statement file">
         <input type="file" id="biw-file" class="bank-file-input" accept="${BANK_FILE_ACCEPT}">
         <i class="fas fa-file-upload" aria-hidden="true"></i>
-        <p><strong id="biw-file-name">${state.file ? bankEsc(state.file.name) : 'Drop a statement here or click to choose'}</strong></p>
+        <p><strong id="biw-file-name">${state.file ? bankEsc(state.file.name) : window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 'Choose a statement file or photo' : 'Drop a statement here or click to choose'}</strong></p>
         <p class="form-hint">CSV, OFX, QFX, QBO, or a PDF / photo of your statement</p>
         <p class="form-hint">On a phone? Save the PDF statement from your bank app and choose it here. On a computer, pick OFX or QFX in online banking if it is offered, otherwise CSV.</p>
         <p class="form-hint bank-agent-hint" id="biw-agent-hint" ${bankIsAgentFile(state.file) ? '' : 'hidden'}>${bankAgentHintHtml()}</p>
@@ -1366,6 +1366,7 @@ async function showImportWizard({ bank = null, presetId = null, file = null, pre
     let line = p.line || '';
     if (notes.length && line.endsWith(` (${notes.join('; ')})`)) line = line.slice(0, -(notes.join('; ').length + 3));
     if (t.status === 'gap' && brk) line = line.replace(/; the balance chain first breaks at row \d+( \(page \d+\))?$/, '');
+    if (optional) { tone = 'plain'; line = line.replace(/; type it to finish the check$/, ''); }
     const attempts = Array.isArray(t.attempts) ? t.attempts : [];
     const statusWord = { proven: 'proven', gap: 'gap', needs_closing: 'no closing balance', needs_opening: 'no opening balance', unclear: 'unclear rows' };
     const attemptsHtml = attempts.length

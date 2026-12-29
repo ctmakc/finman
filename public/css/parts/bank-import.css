@@ -300,6 +300,8 @@ p.bank-done-unchecked.bank-done-unchecked { margin: 8px auto 0; max-width: 46ch;
   :root #bank-feed-section .btn { min-height: 44px; }
 }
 
-/* 29.12: a statement without a printed balance: typing it is an extra, folded */
+/* 29.12: a statement without a printed balance: typing it is an extra, folded; nothing to warn about */
+.bank-proof-plain { background: var(--fm-surface-2, var(--fm-surface)); border-left-color: var(--fm-border-strong); }
+.bank-proof-plain .bank-proof-icon { background: var(--fm-ink-2); color: var(--fm-surface); }
 .bank-proof-optional > summary { cursor: pointer; padding: 8px 0; font-weight: 600; color: var(--fm-ink); }
 .bank-modal .bank-dropzone { margin-bottom: var(--space-4); }

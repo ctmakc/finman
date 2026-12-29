@@ -336,7 +336,7 @@ describe('dashboard statistics', () => {
   // 29.12: an October statement imported in December left Home at «$0, nothing recorded».
   const home = async (rows) => {
     const { w } = await boot({ routes: {
-      '/api/transactions': (u) => ({ transactions: rows.filter((r) => (!u.searchParams.get('startDate') || r.date >= u.searchParams.get('startDate')) && (!u.searchParams.get('endDate') || r.date <= u.searchParams.get('endDate'))) }),
+      '/api/transactions': (u) => rows.filter((r) => (!u.searchParams.get('startDate') || r.date >= u.searchParams.get('startDate')) && (!u.searchParams.get('endDate') || r.date <= u.searchParams.get('endDate'))),
       '/api/accounts': [{ id: 1, currency: 'CAD', balance: 100 }],
     } });
     return w.eval('fetchTransactionStats')();
