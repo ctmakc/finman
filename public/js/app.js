@@ -1552,10 +1552,15 @@ async function renderDashboard() {
     ? formatTotals(netByCurrency(statsData.incomeByCurrency, statsData.expenseByCurrency), flowCurrency)
     : fmFormatCurrency(Math.abs(netFlow), flowCurrency);
   const noActivity = monthIn === 0 && monthOut === 0;
+  // The current month is empty: the strip shows the latest month with records and says so.
+  const shown = /^\d{4}-\d{2}$/.test(statsData.shownMonth || '') ? new Date(Number(statsData.shownMonth.slice(0, 4)), Number(statsData.shownMonth.slice(5)) - 1, 1) : null;
+  const shownName = shown ? shown.toLocaleDateString('en-CA', { month: 'long', year: 'numeric' }) : '';
   const aiInsight = (noActivity && window.FirstRun && typeof window.FirstRun.emptyInsight === 'function')
     ? window.FirstRun.emptyInsight()
     : (typeof getDashboardInsight === 'function')
     ? getDashboardInsight(statsData)
+    : shown
+      ? (flowUp ? `You spent less than you earned in ${shownName}.` : `Spending exceeded income in ${shownName}. The categories below show where it went.`)
     : (flowUp
         ? 'You are spending less than you earn this month, so your balance is growing.'
         : 'Spending exceeded income this month. Check the categories to get back on track.');
@@ -1573,7 +1578,9 @@ async function renderDashboard() {
   const chartNote = statsData.mixedCurrencies || Object.keys(statsData.balanceByCurrency || {}).length > 1 ? ` (${escapeHtmlShell(flowCurrency)} accounts only)` : '';
   const leftText = statsData.mixedCurrencies ? netText : fmFormatCurrency(netFlow, flowCurrency);
   const flowSymbol = currencySymbol(flowCurrency);
-  const legend = noActivity
+  const legend = shown
+    ? `Your latest month with records. Nothing is recorded for ${now.toLocaleDateString('en-CA', { month: 'long' })} yet.`
+    : noActivity
     ? 'Nothing recorded this month yet. Add one entry and this line starts filling.'
     : (monthIn > 0 && monthOut > monthIn
       ? `${statsData.mixedCurrencies ? flowCurrency + ' only: ' : ''}More went out than came in · day ${now.getDate()} of ${daysInMonth}`
@@ -1612,9 +1619,9 @@ async function renderDashboard() {
       </div>
     </header>
 
-    <section class="sd-card sd-strip fm-hero" aria-label="This month">
+    <section class="sd-card sd-strip fm-hero" aria-label="${shown ? escapeHtmlShell(shownName) : 'This month'}">
       <div>
-        <p class="sd-strip-label">Left this month</p>
+        <p class="sd-strip-label">${shown ? `Left in ${escapeHtmlShell(shownName)}` : 'Left this month'}</p>
         ${statsData.mixedCurrencies
           ? `<div class="sd-big">${escapeHtmlShell(leftText)}</div>`
           : `<div class="sd-big fm-hero-figure${netFlow < 0 ? ' is-neg' : ''}" id="hero-networth" data-countup="${netFlow}"><span class="fm-hero-currency">${escapeHtmlShell(flowSymbol)}</span><span class="fm-hero-amount">${formatPlainNumber(netFlow)}</span></div>`}
@@ -1626,7 +1633,7 @@ async function renderDashboard() {
       </dl>
       <div class="sd-ruler" role="img" aria-label="${escapeHtmlShell(legend)}">
         <span class="sd-ruler-out" style="--w:${outShare}%"></span>
-        <span class="sd-ruler-today" style="--d:${todayShare}%" data-label="today"></span>
+        ${shown ? '' : `<span class="sd-ruler-today" style="--d:${todayShare}%" data-label="today"></span>`}
       </div>
       <p class="sd-ruler-legend">${escapeHtmlShell(legend)}</p>
     </section>
@@ -1666,6 +1673,15 @@ async function renderDashboard() {
     </div>
   `;
 
+  // Phone, nothing of their own yet: First steps go above the example's figures (they were below the
+  // fold, 29.12) and the «Ask Finman» button folds to its icon so it does not sit on the step.
+  const fresh = !(Number(frState.ownTransactions) > 0);
+  document.body.classList.toggle('fm-fresh', fresh);
+  if (fresh && window.matchMedia && window.matchMedia('(max-width: 1023px)').matches) {
+    const strip = mainContent.querySelector('.sd-strip');
+    const steps = document.getElementById('sd-steps-holder');
+    if (strip && steps) strip.before(steps);
+  }
   if (window.FMSteps && typeof window.FMSteps.render === 'function') {
     try { await window.FMSteps.render(document.getElementById('sd-steps-holder'), frState); } catch (error) { console.error('First steps failed:', error); }
     if (appState.currentPage !== 'dashboard') return;

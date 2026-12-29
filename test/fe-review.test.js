@@ -333,6 +333,33 @@ describe('transactions: opening rows, double submit, offline, FormData', () => {
 
 // ---------------------------------------------------------------------------
 describe('dashboard statistics', () => {
+  // 29.12: an October statement imported in December left Home at «$0, nothing recorded».
+  const home = async (rows) => {
+    const { w } = await boot({ routes: {
+      '/api/transactions': (u) => rows.filter((r) => (!u.searchParams.get('startDate') || r.date >= u.searchParams.get('startDate')) && (!u.searchParams.get('endDate') || r.date <= u.searchParams.get('endDate'))),
+      '/api/accounts': [{ id: 1, currency: 'CAD', balance: 100 }],
+    } });
+    return w.eval('fetchTransactionStats')();
+  };
+  const ym = (back) => { const d = new Date(); const x = new Date(d.getFullYear(), d.getMonth() - back, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; };
+  const row = (month, type, amount) => ({ id: `${month}${type}`, account_id: 1, type, amount, category: 'Food', date: `${month}-01` });
+
+  test('an empty current month gives way to the latest month with records', async () => {
+    const s = await home([row(ym(2), 'income', 900), row(ym(2), 'expense', -200), row(ym(3), 'expense', -50)]);
+    expect(s.shownMonth).toBe(ym(2));
+    expect([s.monthlyIncome, s.monthlyExpense]).toEqual([900, 200]);
+  });
+
+  test('a statement older than six months is still shown; the current month wins once it has records', async () => {
+    let s = await home([row(ym(14), 'expense', -70)]);
+    expect([s.shownMonth, s.monthlyExpense]).toEqual([ym(14), 70]);
+    expect(Object.keys(s.transactionsByMonth)).toEqual([ym(14)]);
+    s = await home([row(ym(2), 'expense', -70), row(ym(0), 'expense', -5)]);
+    expect([s.shownMonth, s.monthlyExpense]).toEqual([null, 5]);
+    s = await home([]);
+    expect([s.shownMonth, s.monthlyExpense]).toEqual([null, 0]);
+  });
+
   test('opening/transfer rows are not cash flow; currencies are never added together', async () => {
     const { w } = await boot();
     const accounts = [
