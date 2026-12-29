@@ -306,6 +306,9 @@ function start() {
     try { await runNudges(); } catch (e) { logger.error({ err: e.message }, '[lifecycle] nudges failed'); }
     // Repeating invoices: today's drafts (services/invoice/service.js runRepeats).
     try { await require('./invoice/service').runRepeats(); } catch (e) { logger.error({ err: e.message }, '[lifecycle] invoice repeats failed'); }
+    // Once a month: "your statement is ready to add" (STATEMENT_EMAILS=1). Before the tips and the
+    // Monday reminder: both hold back for whoever got it.
+    try { await require('./statementNote').run(); } catch (e) { logger.error({ err: e.message }, '[lifecycle] statement note failed'); }
     // New users' tips: first invoice, statement import, what next (services/tips.js).
     try { await require('./tips').runTips(); } catch (e) { logger.error({ err: e.message }, '[lifecycle] tips failed'); }
     // Journey sweep + "Your week/month in money" (ENGAGEMENT_EMAILS=1) + push.

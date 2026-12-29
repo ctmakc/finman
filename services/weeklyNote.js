@@ -10,6 +10,7 @@
 //     (users.weekly_note_opt_out, Settings -> Emails);
 //   - never chased: after 3 reminders in a row with no visit after them, no more until the
 //     person comes back on their own;
+//   - not in the week of the monthly statement reminder (services/statementNote.js);
 //   - once a week: lifecycle_emails kind `weeknote:<monday>`.
 'use strict';
 
@@ -111,6 +112,8 @@ async function run_({ now = new Date(), dryRun = false } = {}) {
   for (const u of await candidates()) {
     if (tracker.isTestEmail(u.email)) { out.skipped += 1; continue; }
     if (await get('SELECT 1 AS x FROM lifecycle_emails WHERE user_id = ? AND kind = ?', [u.id, kind]).catch(() => null)) { out.skipped += 1; continue; }
+    // The monthly statement reminder takes this week's place (services/statementNote.js).
+    if (await require('./statementNote').sentThisWeek(u.id)) { out.skipped += 1; continue; }
     if (await unanswered(u.id) >= MAX_UNANSWERED) { out.quiet += 1; continue; }
     out.users += 1;
     if (dryRun) continue;
