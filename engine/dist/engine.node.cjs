@@ -16879,19 +16879,29 @@ var require_user = __commonJS({
           throw error;
         }
       }
-      // AI opt-in (migration 017e). Until the user uses/enables AI, nothing about their
-      // finances is sent to the AI provider. Missing column (pre-017e DB) reads as opted out.
-      static async getAiOptIn(id) {
+      // AI consent (migrations 017e + 048). Nothing about the user's finances is sent to the
+      // AI provider until they turned AI on AFTER seeing what is sent (ai_notice_at). A bare
+      // ai_opt_in = 1 is left over from the time when opening the AI page switched it on:
+      // needsNotice, show the explanation once. Missing column reads as opted out.
+      static async getAiState(id) {
         try {
-          const row = await get(`SELECT ai_opt_in FROM users WHERE id = ?`, [id]);
-          return Boolean(row && Number(row.ai_opt_in) === 1);
+          const row = await get(`SELECT ai_opt_in, ai_notice_at FROM users WHERE id = ?`, [id]);
+          const on = Boolean(row && Number(row.ai_opt_in) === 1);
+          const answered = Boolean(row && row.ai_notice_at);
+          return { optIn: on && answered, needsNotice: on && !answered };
         } catch (_) {
-          return false;
+          return { optIn: false, needsNotice: false };
         }
       }
+      static async getAiOptIn(id) {
+        return (await _User.getAiState(id)).optIn;
+      }
+      // The person's own answer (button or switch), so it also records that they saw the notice.
       static async setAiOptIn(id, enabled) {
-        const value = enabled ? 1 : 0;
-        const result = await run(`UPDATE users SET ai_opt_in = ? WHERE id = ? AND ai_opt_in IS NOT ?`, [value, id, value]);
+        const result = await run(
+          `UPDATE users SET ai_opt_in = ?, ai_notice_at = CURRENT_TIMESTAMP WHERE id = ?`,
+          [enabled ? 1 : 0, id]
+        );
         return result.changes > 0;
       }
       static async hashPassword(password) {
@@ -26225,29 +26235,36 @@ var require_ai = __commonJS({
     function wrap(fn) {
       return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
     }
-    async function markOptIn(req) {
-      try {
-        await User.setAiOptIn(req.user.id, true);
-      } catch (_) {
+    async function requireConsent(req) {
+      if (!provider.isConfigured()) return;
+      if (!await User.getAiOptIn(req.user.id)) {
+        throw new AppError(403, "AI_CONSENT_REQUIRED", "Turn on AI features first: the AI page shows what is sent.");
       }
     }
     router.get(
       "/opt-in",
       wrap(async (req, res) => {
-        const optIn = await User.getAiOptIn(req.user.id);
-        return ok(res, { optIn, aiConfigured: provider.isConfigured() });
+        const state = await User.getAiState(req.user.id);
+        const info = typeof provider.describe === "function" ? provider.describe() : {};
+        return ok(res, {
+          ...state,
+          aiConfigured: provider.isConfigured(),
+          provider: info.provider,
+          own: Boolean(info.own)
+        });
       })
     );
     router.post(
       "/opt-in",
       wrap(async (req, res) => {
         const body = req.body || {};
-        if (body.enabled !== void 0 && typeof body.enabled !== "boolean") {
+        if (typeof body.enabled !== "boolean") {
           throw new AppError(400, "INVALID_BODY", 'Field "enabled" must be a boolean');
         }
-        const enabled = body.enabled !== false;
-        await User.setAiOptIn(req.user.id, enabled);
-        return ok(res, { optIn: enabled });
+        if (!body.enabled || body.notice === true) {
+          await User.setAiOptIn(req.user.id, body.enabled);
+        }
+        return ok(res, await User.getAiState(req.user.id));
       })
     );
     router.post(
@@ -26263,7 +26280,7 @@ var require_ai = __commonJS({
         if (!provider.isConfigured()) {
           throw new AppError(503, "AI_NOT_CONFIGURED", "AI provider not configured");
         }
-        await markOptIn(req);
+        await requireConsent(req);
         const result = await aiService.chat(req.user.id, conversationId, message);
         return ok(res, result);
       })
@@ -26281,7 +26298,7 @@ var require_ai = __commonJS({
         if (!provider.isConfigured()) {
           throw new AppError(503, "AI_NOT_CONFIGURED", "AI provider not configured");
         }
-        await markOptIn(req);
+        await requireConsent(req);
         const ac = new AbortController();
         res.on("close", () => {
           if (!res.writableFinished) ac.abort();
@@ -26321,7 +26338,7 @@ var require_ai = __commonJS({
     router.get(
       "/categorize",
       wrap(async (req, res) => {
-        await markOptIn(req);
+        await requireConsent(req);
         const result = await aiService.autoCategorize(req.user.id);
         return ok(res, result);
       })
@@ -26341,7 +26358,7 @@ var require_ai = __commonJS({
       "/summary",
       wrap(async (req, res) => {
         const month = req.query && req.query.month || void 0;
-        await markOptIn(req);
+        await requireConsent(req);
         const result = await aiService.monthlyNarrative(req.user.id, month);
         return ok(res, result);
       })
@@ -26367,27 +26384,27 @@ var require_ai = __commonJS({
         if (q.month !== void 0 && !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(q.month))) {
           throw new AppError(400, "INVALID_MONTH", 'Query "month" must be YYYY-MM (month 01-12)');
         }
-        const aiOptIn = await User.getAiOptIn(req.user.id);
+        const { optIn: aiOptIn, needsNotice } = await User.getAiState(req.user.id);
         const result = await insights.monthlyInsight(req.user.id, {
           month: q.month,
           refresh: q.refresh === "1" || q.refresh === "true",
           allowAi: aiOptIn
         });
-        return ok(res, { ...result, aiConfigured: provider.isConfigured(), aiOptIn });
+        return ok(res, { ...result, aiConfigured: provider.isConfigured(), aiOptIn, needsNotice });
       })
     );
     router.get(
       "/insights/weekly",
       wrap(async (req, res) => {
-        const aiOptIn = await User.getAiOptIn(req.user.id);
+        const { optIn: aiOptIn, needsNotice } = await User.getAiState(req.user.id);
         const result = await insights.weeklyBrief(req.user.id, { allowAi: aiOptIn });
-        return ok(res, { ...result, aiConfigured: provider.isConfigured(), aiOptIn });
+        return ok(res, { ...result, aiConfigured: provider.isConfigured(), aiOptIn, needsNotice });
       })
     );
     router.get(
       "/insights",
       wrap(async (req, res) => {
-        await markOptIn(req);
+        await requireConsent(req);
         const result = await aiService.analyzeSpending(req.user.id);
         return ok(res, {
           analysis: result.analysis,
@@ -26399,7 +26416,7 @@ var require_ai = __commonJS({
     router.get(
       "/plan",
       wrap(async (req, res) => {
-        await markOptIn(req);
+        await requireConsent(req);
         const result = await aiService.buildFinancialPlan(req.user.id);
         return ok(res, {
           plan: result.plan,
@@ -26416,7 +26433,7 @@ var require_ai = __commonJS({
           cuts: Array.isArray(body.cuts) ? body.cuts : [],
           extraMonthlySaving: body.extraMonthlySaving
         };
-        await markOptIn(req);
+        await requireConsent(req);
         const out = await aiService.simulateScenario(req.user.id, scenario);
         return ok(res, {
           result: out.result,
@@ -28281,6 +28298,168 @@ var require_track = __commonJS({
   }
 });
 
+// services/statementNote.js
+var require_statementNote = __commonJS({
+  "services/statementNote.js"(exports2, module2) {
+    "use strict";
+    init_globals();
+    var { query, get, run } = require_database();
+    var dates = require_dates();
+    var emailService = require_emailService();
+    var tracker = require_tracker();
+    var logger = require_logger();
+    var lifecycle = require_lifecycle();
+    var { VAULT_USER_SQL } = require_vault();
+    var TZ = "America/Toronto";
+    var IMPORTED = ["import_done", "vault_import_done", "onboarding_import_done"];
+    var VISIT = ["app_open", "login"];
+    var MAX_UNANSWERED = 2;
+    var APP_URL = () => (proc.env.APP_PUBLIC_URL || "https://app.finman.money").replace(/\/+$/, "");
+    var esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    var inList = (a) => a.map((x) => `'${x}'`).join(",");
+    function isDue(today) {
+      const d = /* @__PURE__ */ new Date(`${today}T00:00:00Z`);
+      const back = (d.getUTCDay() + 6) % 7;
+      if (back > 2) return false;
+      d.setUTCDate(d.getUTCDate() - back);
+      return d.getUTCDate() >= 3 && d.getUTCDate() <= 9;
+    }
+    function lastMonth(today) {
+      const first = /* @__PURE__ */ new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
+      const prev = new Date(first);
+      prev.setUTCMonth(first.getUTCMonth() - 1);
+      return {
+        key: prev.toISOString().slice(0, 7),
+        label: prev.toLocaleDateString("en-CA", { month: "long", timeZone: "UTC" }),
+        since: first.toISOString().slice(0, 10)
+      };
+    }
+    async function candidates(since) {
+      return query(
+        `SELECT u.id, u.email, u.full_name
+       FROM users u
+      WHERE ${VAULT_USER_SQL("u")}
+        AND COALESCE(u.lifecycle_opt_out, 0) = 0
+        AND COALESCE(u.weekly_note_opt_out, 0) = 0
+        AND u.email IS NOT NULL AND u.email <> ''
+        AND EXISTS (SELECT 1 FROM analytics_events e WHERE e.user_id = u.id AND e.event IN (${inList(IMPORTED)}))
+        AND NOT EXISTS (SELECT 1 FROM analytics_events e WHERE e.user_id = u.id AND e.event IN (${inList(IMPORTED)})
+                         AND e.created_at >= ?)
+      ORDER BY u.id`,
+        [since]
+      );
+    }
+    async function unanswered(userId) {
+      const last = await get(
+        `SELECT MAX(created_at) AS at FROM analytics_events WHERE user_id = ? AND event IN (${inList(VISIT)})`,
+        [userId]
+      );
+      const r = await get(
+        `SELECT COUNT(*) AS n FROM lifecycle_emails WHERE user_id = ? AND kind LIKE 'stmtnote:%' AND sent_at > COALESCE(?, '1970-01-01')`,
+        [userId, last && last.at]
+      );
+      return Number(r && r.n) || 0;
+    }
+    async function sentThisWeek(userId) {
+      return Boolean(await get(
+        `SELECT 1 AS x FROM lifecycle_emails WHERE user_id = ? AND kind LIKE 'stmtnote:%' AND sent_at >= datetime('now', '-6 days')`,
+        [userId]
+      ));
+    }
+    function render(u, month, unsubUrl) {
+      const first = String(u.full_name || "").trim().split(/\s+/)[0];
+      const url = `${APP_URL()}/dashboard?fm_src=email&fm_import=1&utm_source=finman&utm_medium=email&utm_campaign=statement_note`;
+      const m = month.label;
+      const subject = `Your ${m} statement is ready to add`;
+      const lead = `${m} is over, so your bank has the full statement for it.`;
+      const steps = [`Open your bank and download the ${m} file (CSV or PDF)`, "Add it to Finman"];
+      const result = `Finman will show what came in and what went out in ${m}.`;
+      const safe = "Finman never asks for your bank password. Your data is encrypted, so this email has no amounts.";
+      const why = "You get this once a month because you have added a bank file to Finman.";
+      const text = [
+        first ? `Hi ${first},` : "Hi,",
+        "",
+        lead,
+        "",
+        `1. ${steps[0]}`,
+        `2. ${steps[1]}: ${url}`,
+        "",
+        result,
+        safe,
+        "",
+        why,
+        `Unsubscribe from all Finman tips and reminders: ${unsubUrl}`
+      ].join("\n");
+      const html = `<!doctype html><html><body style="margin:0;background:#f3f5fb;font-family:Arial,Helvetica,sans-serif;color:#121a2e">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:18px">
+<tr><td style="padding:28px 28px 8px;font-size:13px;color:#2b4bf2;font-weight:bold">Finman \xB7 ${esc(m)}</td></tr>
+<tr><td style="padding:0 28px;font-size:24px;line-height:1.25;font-weight:bold">${esc(subject)}</td></tr>
+<tr><td style="padding:14px 28px 0;font-size:15px;line-height:1.55">${first ? `Hi ${esc(first)}, ` : ""}${esc(lead)}</td></tr>
+<tr><td style="padding:12px 28px 0;font-size:15px;line-height:1.55">1. ${esc(steps[0])}<br>2. ${esc(steps[1])}</td></tr>
+<tr><td style="padding:12px 28px 0;font-size:15px;line-height:1.55">${esc(result)}</td></tr>
+<tr><td style="padding:22px 28px 20px"><a href="${esc(url)}" style="display:inline-block;background:#2b4bf2;color:#ffffff;text-decoration:none;font-weight:bold;padding:13px 22px;border-radius:999px">Add the ${esc(m)} file</a></td></tr>
+<tr><td style="padding:0 28px 18px;font-size:14px;line-height:1.55;color:#4a5370">${esc(safe)}</td></tr>
+<tr><td style="padding:0 28px 26px;font-size:12px;line-height:1.5;color:#6b7390">${esc(why)}
+<a href="${esc(unsubUrl)}" style="color:#6b7390">Unsubscribe from all tips and reminders</a></td></tr>
+</table></td></tr></table></body></html>`;
+      return { subject, text, html };
+    }
+    async function run_({ now = /* @__PURE__ */ new Date(), dryRun = false } = {}) {
+      if (proc.env.STATEMENT_EMAILS !== "1") return { skipped: "off" };
+      const today = dates.todayISO(TZ, now);
+      if (!isDue(today)) return { skipped: "not due" };
+      const from = proc.env.LIFECYCLE_FROM;
+      if (!from) return { skipped: "no sender" };
+      const month = lastMonth(today);
+      const kind = `stmtnote:${month.key}`;
+      const out = { kind, users: 0, emailed: 0, skipped: 0, quiet: 0 };
+      for (const u of await candidates(month.since)) {
+        if (tracker.isTestEmail(u.email)) {
+          out.skipped += 1;
+          continue;
+        }
+        try {
+          if (await get("SELECT 1 AS x FROM lifecycle_emails WHERE user_id = ? AND kind = ?", [u.id, kind])) {
+            out.skipped += 1;
+            continue;
+          }
+          if (await get("SELECT 1 AS x FROM lifecycle_emails WHERE user_id = ? AND kind LIKE 'weeknote:%' AND sent_at >= datetime('now', '-6 days')", [u.id])) {
+            out.skipped += 1;
+            continue;
+          }
+          if (await unanswered(u.id) >= MAX_UNANSWERED) {
+            out.quiet += 1;
+            continue;
+          }
+          out.users += 1;
+          if (dryRun) continue;
+          const unsub = lifecycle.unsubscribeUrl(u.id);
+          const m = render(u, month, unsub);
+          const r = await emailService.sendEmail({
+            to: [u.email],
+            from,
+            subject: m.subject,
+            text: m.text,
+            html: m.html,
+            replyTo: proc.env.LIFECYCLE_REPLY_TO || void 0,
+            headers: { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" }
+          });
+          if (!(r && r.sent)) continue;
+          await run("INSERT OR IGNORE INTO lifecycle_emails (user_id, kind) VALUES (?, ?)", [u.id, kind]);
+          out.emailed += 1;
+          tracker.track("email_sent", { userId: u.id, props: { kind: "statement_note", month: month.key } });
+        } catch (e) {
+          logger.error({ err: e.message, userId: u.id }, "[statementNote] failed");
+        }
+      }
+      logger.info(out, "[statementNote] monthly run");
+      return out;
+    }
+    module2.exports = { run: run_, candidates, unanswered, sentThisWeek, render, isDue, lastMonth, MAX_UNANSWERED };
+  }
+});
+
 // services/tips.js
 var require_tips = __commonJS({
   "services/tips.js"(exports2, module2) {
@@ -28815,6 +28994,11 @@ Stop these emails: ${unsub}`
           logger.error({ err: e.message }, "[lifecycle] invoice repeats failed");
         }
         try {
+          await require_statementNote().run();
+        } catch (e) {
+          logger.error({ err: e.message }, "[lifecycle] statement note failed");
+        }
+        try {
           await require_tips().runTips();
         } catch (e) {
           logger.error({ err: e.message }, "[lifecycle] tips failed");
@@ -28935,6 +29119,10 @@ var require_weeklyNote = __commonJS({
           continue;
         }
         if (await get("SELECT 1 AS x FROM lifecycle_emails WHERE user_id = ? AND kind = ?", [u.id, kind]).catch(() => null)) {
+          out.skipped += 1;
+          continue;
+        }
+        if (await require_statementNote().sentThisWeek(u.id)) {
           out.skipped += 1;
           continue;
         }
@@ -30088,7 +30276,7 @@ var require_routes = __commonJS({
 var require_schema = __commonJS({
   "engine/schema.sql"(exports2, module2) {
     module2.exports = `-- engine/schema.sql \u2014 GENERATED by engine/build.js from db/database.js initDatabase() + migrations/.
--- Do not edit. 87 tables, 45 migrations.
+-- Do not edit. 87 tables, 46 migrations.
 CREATE TABLE IF NOT EXISTS users (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           username TEXT UNIQUE NOT NULL,
@@ -30097,7 +30285,7 @@ CREATE TABLE IF NOT EXISTS users (
           full_name TEXT,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
           updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        , subscription_tier TEXT DEFAULT 'free', stripe_customer_id TEXT, stripe_subscription_id TEXT, google_id TEXT, avatar_url TEXT, org_id INTEGER REFERENCES organizations(id), timezone TEXT DEFAULT 'America/Toronto', ai_opt_in INTEGER NOT NULL DEFAULT 0, token_version INTEGER NOT NULL DEFAULT 0, lifecycle_opt_out INTEGER NOT NULL DEFAULT 0, email_verified_at DATETIME, email_verify_hash TEXT, email_verify_sent_at DATETIME, ref_code TEXT, referred_by INTEGER, apple_id TEXT, apple_refresh_token_enc TEXT, kdf TEXT NOT NULL DEFAULT 'legacy', kdf_salt TEXT, kdf_params TEXT, vault_state TEXT NOT NULL DEFAULT 'none', weekly_note_opt_out INTEGER NOT NULL DEFAULT 0, vault_generation INTEGER NOT NULL DEFAULT 0);
+        , subscription_tier TEXT DEFAULT 'free', stripe_customer_id TEXT, stripe_subscription_id TEXT, google_id TEXT, avatar_url TEXT, org_id INTEGER REFERENCES organizations(id), timezone TEXT DEFAULT 'America/Toronto', ai_opt_in INTEGER NOT NULL DEFAULT 0, token_version INTEGER NOT NULL DEFAULT 0, lifecycle_opt_out INTEGER NOT NULL DEFAULT 0, email_verified_at DATETIME, email_verify_hash TEXT, email_verify_sent_at DATETIME, ref_code TEXT, referred_by INTEGER, apple_id TEXT, apple_refresh_token_enc TEXT, kdf TEXT NOT NULL DEFAULT 'legacy', kdf_salt TEXT, kdf_params TEXT, vault_state TEXT NOT NULL DEFAULT 'none', weekly_note_opt_out INTEGER NOT NULL DEFAULT 0, vault_generation INTEGER NOT NULL DEFAULT 0, ai_notice_at TEXT);
 ;;
 CREATE TABLE IF NOT EXISTS accounts (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -31453,6 +31641,8 @@ INSERT OR IGNORE INTO schema_migrations (name) VALUES ('045_vault_generation');
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('046_vault_quiet');
 ;;
 INSERT OR IGNORE INTO schema_migrations (name) VALUES ('047_bank_feed');
+;;
+INSERT OR IGNORE INTO schema_migrations (name) VALUES ('048_ai_consent_notice');
 `;
   }
 });
@@ -32887,6 +33077,21 @@ var require_bank_feed = __commonJS({
   }
 });
 
+// migrations/048_ai_consent_notice.js
+var require_ai_consent_notice = __commonJS({
+  "migrations/048_ai_consent_notice.js"(exports2, module2) {
+    init_globals();
+    module2.exports = {
+      name: "048_ai_consent_notice",
+      async up(db2, { columnExists }) {
+        if (!await columnExists(db2, "users", "ai_notice_at")) {
+          await db2.run(`ALTER TABLE users ADD COLUMN ai_notice_at TEXT`);
+        }
+      }
+    };
+  }
+});
+
 // finman-virtual:migrations
 var require_migrations = __commonJS({
   "finman-virtual:migrations"(exports2, module2) {
@@ -32936,7 +33141,8 @@ var require_migrations = __commonJS({
       { file: "044_password_resets.js", mod: require_password_resets() },
       { file: "045_vault_generation.js", mod: require_vault_generation() },
       { file: "046_vault_quiet.js", mod: require_vault_quiet() },
-      { file: "047_bank_feed.js", mod: require_bank_feed() }
+      { file: "047_bank_feed.js", mod: require_bank_feed() },
+      { file: "048_ai_consent_notice.js", mod: require_ai_consent_notice() }
     ];
   }
 });

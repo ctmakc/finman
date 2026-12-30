@@ -602,17 +602,9 @@
   }
 
   function askAi(question) {
+    // The AI page asks it once it is open (after the consent screen, if that comes first).
+    if (window.AiCfoModule) window.AiCfoModule.pendingQuestion = question;
     navigateTo('ai');
-    var tries = 0;
-    (function fill() {
-      var input = document.getElementById('ai-input');
-      if (input && window.AiCfoModule && typeof window.AiCfoModule.handleSend === 'function') {
-        input.value = question;
-        window.AiCfoModule.handleSend();
-        return;
-      }
-      if (++tries < 40) setTimeout(fill, 100);
-    })();
   }
 
   // true = removed. Only accounts with is_demo = 1 and their rows go (lib/demoStarter.js removeDemo).

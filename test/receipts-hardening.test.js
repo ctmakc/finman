@@ -124,7 +124,7 @@ describe('receipts upload: LLM vision only with AI opt-in + tier', () => {
   });
 
   test('opted in, billing off -> vision allowed', async () => {
-    await setUser('UPDATE users SET ai_opt_in = 1 WHERE id = ?');
+    await setUser('UPDATE users SET ai_opt_in = 1, ai_notice_at = CURRENT_TIMESTAMP WHERE id = ?');
     await upload();
     expect(seen).toMatchObject({ vision: true });
   });

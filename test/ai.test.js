@@ -10,7 +10,17 @@
 // перехватывает модуль в реестре jest независимо от кэша, поэтому и route, и
 // service получают именно мок.
 
-const { makeApp } = require('./helpers/app');
+const { makeApp: makeBareApp } = require('./helpers/app');
+
+// AI actions need consent: these suites run as a person who turned AI on.
+async function makeApp(...args) {
+  const ctx = await makeBareApp(...args);
+  await new Promise((resolve, reject) => ctx.db.run(
+    'UPDATE users SET ai_opt_in = 1, ai_notice_at = CURRENT_TIMESTAMP',
+    (e) => (e ? reject(e) : resolve())
+  ));
+  return ctx;
+}
 
 // Управляемый мок провайдера. Тесты переключают isConfigured/ответ.
 const mockProvider = {

@@ -252,7 +252,7 @@ describe('GET /api/ai/insights/monthly (cached in ai_insights)', () => {
   beforeAll(async () => {
     ctx = await makeApp();
     await seedFinance(ctx.db, ctx.userId);
-    await dbRun(ctx.db, `UPDATE users SET ai_opt_in = 1 WHERE id = ?`, [ctx.userId]);
+    await dbRun(ctx.db, `UPDATE users SET ai_opt_in = 1, ai_notice_at = CURRENT_TIMESTAMP WHERE id = ?`, [ctx.userId]);
   });
   afterAll(async () => ctx && ctx.close());
   beforeEach(resetMock);
@@ -341,7 +341,7 @@ describe('GET /api/ai/insights/monthly (cached in ai_insights)', () => {
     };
     const u = await dbRun(
       ctx.db,
-      `INSERT INTO users (username, email, password, full_name, ai_opt_in) VALUES ('quota', 'quota@example.com', 'x', 'Quota', 1)`
+      `INSERT INTO users (username, email, password, full_name, ai_opt_in, ai_notice_at) VALUES ('quota', 'quota@example.com', 'x', 'Quota', 1, CURRENT_TIMESTAMP)`
     );
     await seedFinance(ctx.db, u.id);
     const jwt = require('jsonwebtoken');
@@ -401,7 +401,7 @@ describe('GET /api/ai/insights/weekly', () => {
     await tx(ctx.db, ctx.userId, accountId, yesterday, 'Fun', -50, 'expense', 'Cinema');
     await tx(ctx.db, ctx.userId, accountId, yesterday, 'Income', 1000, 'income', 'Freelance');
     await tx(ctx.db, ctx.userId, accountId, tenDaysAgo, 'Fun', -5000, 'expense', 'Too old for the week');
-    await dbRun(ctx.db, `UPDATE users SET ai_opt_in = 1 WHERE id = ?`, [ctx.userId]);
+    await dbRun(ctx.db, `UPDATE users SET ai_opt_in = 1, ai_notice_at = CURRENT_TIMESTAMP WHERE id = ?`, [ctx.userId]);
   });
   afterAll(async () => ctx && ctx.close());
   beforeEach(resetMock);
@@ -447,7 +447,7 @@ describe('AI opt-in gate + insight caches', () => {
 
   test('not opted in: dashboard endpoints stay deterministic, nothing reaches the provider', async () => {
     const opt = await ctx.request.get('/api/ai/opt-in').set(...auth());
-    expect(opt.body.data).toEqual({ optIn: false, aiConfigured: true });
+    expect(opt.body.data).toMatchObject({ optIn: false, needsNotice: false, aiConfigured: true });
 
     const monthly = await ctx.request.get('/api/ai/insights/monthly?refresh=1').set(...auth());
     expect(monthly.status).toBe(200);
@@ -463,22 +463,62 @@ describe('AI opt-in gate + insight caches', () => {
     expect(await dbAll(ctx.db, `SELECT id FROM ai_insights WHERE user_id = ?`, [ctx.userId])).toHaveLength(0);
   });
 
-  test('POST /opt-in validates and toggles; a chat message opts in', async () => {
+  test('no consent: AI actions answer 403 and do not switch AI on', async () => {
+    const calls = [
+      ctx.request.post('/api/ai/chat').set(...auth()).send({ message: 'hello' }),
+      ctx.request.post('/api/ai/chat/stream').set(...auth()).send({ message: 'hello' }),
+      ctx.request.get('/api/ai/summary').set(...auth()),
+      ctx.request.get('/api/ai/insights').set(...auth()),
+      ctx.request.get('/api/ai/plan').set(...auth()),
+      ctx.request.post('/api/ai/whatif').set(...auth()).send({ cuts: [] }),
+      ctx.request.get('/api/ai/categorize').set(...auth()),
+    ];
+    for (const res of await Promise.all(calls)) expect(res.status).toBe(403);
+    expect(mockProvider.chat).not.toHaveBeenCalled();
+    const opt = await ctx.request.get('/api/ai/opt-in').set(...auth());
+    expect(opt.body.data.optIn).toBe(false);
+  });
+
+  test('on only with the notice; then the summary arrives; off stops every call', async () => {
     const bad = await ctx.request.post('/api/ai/opt-in').set(...auth()).send({ enabled: 'yes' });
     expect(bad.status).toBe(400);
-    const on = await ctx.request.post('/api/ai/opt-in').set(...auth()).send({ enabled: true });
-    expect(on.body.data).toEqual({ optIn: true });
+    // A cached older page posts a bare enabled:true on opening the AI tab.
+    const bare = await ctx.request.post('/api/ai/opt-in').set(...auth()).send({ enabled: true });
+    expect(bare.body.data).toEqual({ optIn: false, needsNotice: false });
+
+    const on = await ctx.request.post('/api/ai/opt-in').set(...auth()).send({ enabled: true, notice: true });
+    expect(on.body.data).toEqual({ optIn: true, needsNotice: false });
+    mockProvider._reply = 'Story on';
+    const monthly = await ctx.request.get('/api/ai/insights/monthly').set(...auth());
+    expect(monthly.body.data).toMatchObject({ aiUsed: true, aiOptIn: true });
+    expect(monthly.body.data.insight.text).toBe('Story on');
+
     const off = await ctx.request.post('/api/ai/opt-in').set(...auth()).send({ enabled: false });
-    expect(off.body.data).toEqual({ optIn: false });
-    mockProvider._reply = 'hi';
-    const chat = await ctx.request.post('/api/ai/chat').set(...auth()).send({ message: 'hello' });
-    expect(chat.status).toBe(200);
-    const opt = await ctx.request.get('/api/ai/opt-in').set(...auth());
-    expect(opt.body.data.optIn).toBe(true);
+    expect(off.body.data).toEqual({ optIn: false, needsNotice: false });
+    mockProvider.chat.mockClear();
+    const after = await ctx.request.get('/api/ai/insights/monthly?refresh=1').set(...auth());
+    expect(after.body.data).toMatchObject({ aiUsed: false, aiOptIn: false, needsNotice: false });
+    await ctx.request.get('/api/ai/insights/weekly').set(...auth());
+    expect(mockProvider.chat).not.toHaveBeenCalled();
+  });
+
+  test('switched on by opening the AI page: notice once, nothing sent until answered', async () => {
+    await dbRun(ctx.db, `UPDATE users SET ai_opt_in = 1, ai_notice_at = NULL WHERE id = ?`, [ctx.userId]);
+    const monthly = await ctx.request.get('/api/ai/insights/monthly?refresh=1').set(...auth());
+    expect(monthly.body.data).toMatchObject({ aiUsed: false, aiOptIn: false, needsNotice: true });
+    const weekly = await ctx.request.get('/api/ai/insights/weekly').set(...auth());
+    expect(weekly.body.data).toMatchObject({ aiUsed: false, needsNotice: true });
+    expect(mockProvider.chat).not.toHaveBeenCalled();
+
+    const keep = await ctx.request.post('/api/ai/opt-in').set(...auth()).send({ enabled: true, notice: true });
+    expect(keep.body.data).toEqual({ optIn: true, needsNotice: false });
+    mockProvider._reply = 'Week kept';
+    const next = await ctx.request.get('/api/ai/insights/weekly').set(...auth());
+    expect(next.body.data).toMatchObject({ brief: 'Week kept', aiUsed: true, needsNotice: false });
   });
 
   test('weekly brief: cached for 6h, regenerated once stale', async () => {
-    await dbRun(ctx.db, `UPDATE users SET ai_opt_in = 1 WHERE id = ?`, [ctx.userId]);
+    await dbRun(ctx.db, `UPDATE users SET ai_opt_in = 1, ai_notice_at = CURRENT_TIMESTAMP WHERE id = ?`, [ctx.userId]);
     mockProvider._reply = 'Week one';
     const first = await ctx.request.get('/api/ai/insights/weekly').set(...auth());
     expect(first.body.data).toMatchObject({ brief: 'Week one', aiUsed: true, cached: false });
@@ -493,7 +533,7 @@ describe('AI opt-in gate + insight caches', () => {
   });
 
   test('monthly: current-month cache expires after 24h; concurrent refreshes upsert one row', async () => {
-    await dbRun(ctx.db, `UPDATE users SET ai_opt_in = 1 WHERE id = ?`, [ctx.userId]);
+    await dbRun(ctx.db, `UPDATE users SET ai_opt_in = 1, ai_notice_at = CURRENT_TIMESTAMP WHERE id = ?`, [ctx.userId]);
     mockProvider._reply = 'Story A';
     await ctx.request.get('/api/ai/insights/monthly').set(...auth());
     mockProvider._reply = 'Story B';
@@ -516,7 +556,7 @@ describe('AI opt-in gate + insight caches', () => {
   });
 
   test('monthly: production-shaped cache rows are tolerated (empty -> regenerated, missing figures -> filled)', async () => {
-    await dbRun(ctx.db, `UPDATE users SET ai_opt_in = 1 WHERE id = ?`, [ctx.userId]);
+    await dbRun(ctx.db, `UPDATE users SET ai_opt_in = 1, ai_notice_at = CURRENT_TIMESTAMP WHERE id = ?`, [ctx.userId]);
     await dbRun(ctx.db, `INSERT INTO ai_insights (org_id, user_id, period, type, content) VALUES (5, ?, ?, 'monthly', '{}')`, [ctx.userId, LAST]);
     mockProvider._reply = 'Regenerated';
     const res = await ctx.request.get(`/api/ai/insights/monthly?month=${LAST}`).set(...auth());
@@ -540,6 +580,7 @@ describe('aiService system prompt is grounded on the digest', () => {
   let ctx;
   beforeAll(async () => {
     ctx = await makeApp();
+    await dbRun(ctx.db, `UPDATE users SET ai_opt_in = 1, ai_notice_at = CURRENT_TIMESTAMP WHERE id = ?`, [ctx.userId]);
     await seedFinance(ctx.db, ctx.userId);
   });
   afterAll(async () => ctx && ctx.close());

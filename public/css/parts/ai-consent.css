@@ -1,0 +1,16 @@
+/* The explanation shown before AI features are turned on, and the on/off line. */
+.ai-consent { max-width: 640px; margin: 0 auto 16px; padding: 20px; text-align: left; }
+.ai-consent-title { margin: 0 0 10px; font-size: 1.2rem; }
+.ai-consent p { margin: 0 0 10px; line-height: 1.5; }
+.ai-consent-list { margin: 0 0 12px; padding-left: 20px; line-height: 1.5; }
+.ai-consent-list li { margin-bottom: 6px; }
+.ai-consent-hint { opacity: .75; font-size: .92rem; }
+.ai-consent-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.ai-consent-actions .btn { min-height: 44px; }
+.ai-consent-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.ai-consent-status .btn { min-height: 40px; }
+.ai-dash-consent:not(:empty) { margin-bottom: 4px; }
+@media (max-width: 480px) {
+  .ai-consent { padding: 16px; }
+  .ai-consent-actions .btn { flex: 1 1 100%; }
+}

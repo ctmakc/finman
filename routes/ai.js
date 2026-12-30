@@ -16,13 +16,14 @@
 //   GET  /api/ai/insights/monthly ?month=YYYY-MM&refresh=1 -> { insight, cached, aiUsed }  (cached in ai_insights)
 //   GET  /api/ai/insights/weekly            -> { brief, totalSpent, totalEarned, transactionCount, aiUsed }
 //   GET  /api/ai/conversations/:id          -> разговор с сообщениями
-//   GET  /api/ai/opt-in                     -> { optIn, aiConfigured }
-//   POST /api/ai/opt-in  body { enabled }   -> { optIn }
+//   GET  /api/ai/opt-in                     -> { optIn, needsNotice, aiConfigured, provider, own }
+//   POST /api/ai/opt-in  body { enabled, notice } -> { optIn, needsNotice }
 //
-// AI opt-in (users.ai_opt_in, migration 017e): the dashboard loads /insights/monthly and
-// /insights/weekly on its own, so those two send nothing to the AI provider until the user
-// has opted in (opening the AI page, sending a chat message, any explicit AI action on the
-// AI page, or POST /opt-in). Without opt-in they answer with deterministic numbers.
+// AI consent (users.ai_opt_in + ai_notice_at): nothing goes to the AI provider until the
+// person turned AI on from the screen that says what is sent (POST /opt-in with
+// enabled:true AND notice:true). Opening the AI page or pressing an AI button does not
+// turn it on: the dashboard stories stay deterministic, the AI actions answer 403
+// AI_CONSENT_REQUIRED.
 //
 // Если AI-провайдер не настроен — корректный 503 AI_NOT_CONFIGURED (через AppError).
 // Ошибки бросаются как AppError и форматируются центральным errorHandler.
@@ -43,36 +44,44 @@ function wrap(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 }
 
-// Explicit AI actions by the user count as opting in (they send data to the provider
-// by the user's own request). Never fails the request.
-async function markOptIn(req) {
-  try {
-    await User.setAiOptIn(req.user.id, true);
-  } catch (_) {
-    /* pre-017e DB: column missing — nothing to record */
+// Guard for every action that sends data to the provider. Without a provider there is
+// nothing to send, so the deterministic answers stay available.
+async function requireConsent(req) {
+  if (!provider.isConfigured()) return;
+  if (!(await User.getAiOptIn(req.user.id))) {
+    throw new AppError(403, 'AI_CONSENT_REQUIRED', 'Turn on AI features first: the AI page shows what is sent.');
   }
 }
 
-// GET /api/ai/opt-in — whether the user's data may be sent to the AI provider.
+// GET /api/ai/opt-in — whether the user's data may be sent, and to whom.
 router.get(
   '/opt-in',
   wrap(async (req, res) => {
-    const optIn = await User.getAiOptIn(req.user.id);
-    return ok(res, { optIn, aiConfigured: provider.isConfigured() });
+    const state = await User.getAiState(req.user.id);
+    const info = typeof provider.describe === 'function' ? provider.describe() : {};
+    return ok(res, {
+      ...state,
+      aiConfigured: provider.isConfigured(),
+      provider: info.provider,
+      own: Boolean(info.own),
+    });
   })
 );
 
-// POST /api/ai/opt-in — body { enabled: boolean } (default true).
+// POST /api/ai/opt-in — body { enabled: boolean, notice: boolean }.
+// Turning on needs notice:true (the explanation was on screen). A cached older page that
+// posts a bare { enabled: true } when the AI tab opens changes nothing.
 router.post(
   '/opt-in',
   wrap(async (req, res) => {
     const body = req.body || {};
-    if (body.enabled !== undefined && typeof body.enabled !== 'boolean') {
+    if (typeof body.enabled !== 'boolean') {
       throw new AppError(400, 'INVALID_BODY', 'Field "enabled" must be a boolean');
     }
-    const enabled = body.enabled !== false;
-    await User.setAiOptIn(req.user.id, enabled);
-    return ok(res, { optIn: enabled });
+    if (!body.enabled || body.notice === true) {
+      await User.setAiOptIn(req.user.id, body.enabled);
+    }
+    return ok(res, await User.getAiState(req.user.id));
   })
 );
 
@@ -90,7 +99,7 @@ router.post(
     if (!provider.isConfigured()) {
       throw new AppError(503, 'AI_NOT_CONFIGURED', 'AI provider not configured');
     }
-    await markOptIn(req);
+    await requireConsent(req);
     const result = await aiService.chat(req.user.id, conversationId, message);
     return ok(res, result);
   })
@@ -118,7 +127,7 @@ router.post(
     if (!provider.isConfigured()) {
       throw new AppError(503, 'AI_NOT_CONFIGURED', 'AI provider not configured');
     }
-    await markOptIn(req);
+    await requireConsent(req);
 
     // Client disconnect -> abort the upstream generation (no tokens burnt for nobody,
     // nothing half-written saved). res 'close' before the response finished = client gone
@@ -167,7 +176,7 @@ router.post(
 router.get(
   '/categorize',
   wrap(async (req, res) => {
-    await markOptIn(req);
+    await requireConsent(req);
     const result = await aiService.autoCategorize(req.user.id);
     return ok(res, result);
   })
@@ -193,7 +202,7 @@ router.get(
   '/summary',
   wrap(async (req, res) => {
     const month = (req.query && req.query.month) || undefined;
-    await markOptIn(req);
+    await requireConsent(req);
     const result = await aiService.monthlyNarrative(req.user.id, month);
     return ok(res, result);
   })
@@ -230,13 +239,13 @@ router.get(
     if (q.month !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(q.month))) {
       throw new AppError(400, 'INVALID_MONTH', 'Query "month" must be YYYY-MM (month 01-12)');
     }
-    const aiOptIn = await User.getAiOptIn(req.user.id);
+    const { optIn: aiOptIn, needsNotice } = await User.getAiState(req.user.id);
     const result = await insights.monthlyInsight(req.user.id, {
       month: q.month,
       refresh: q.refresh === '1' || q.refresh === 'true',
       allowAi: aiOptIn,
     });
-    return ok(res, { ...result, aiConfigured: provider.isConfigured(), aiOptIn });
+    return ok(res, { ...result, aiConfigured: provider.isConfigured(), aiOptIn, needsNotice });
   })
 );
 
@@ -244,9 +253,9 @@ router.get(
 router.get(
   '/insights/weekly',
   wrap(async (req, res) => {
-    const aiOptIn = await User.getAiOptIn(req.user.id);
+    const { optIn: aiOptIn, needsNotice } = await User.getAiState(req.user.id);
     const result = await insights.weeklyBrief(req.user.id, { allowAi: aiOptIn });
-    return ok(res, { ...result, aiConfigured: provider.isConfigured(), aiOptIn });
+    return ok(res, { ...result, aiConfigured: provider.isConfigured(), aiOptIn, needsNotice });
   })
 );
 
@@ -254,7 +263,7 @@ router.get(
 router.get(
   '/insights',
   wrap(async (req, res) => {
-    await markOptIn(req);
+    await requireConsent(req);
     const result = await aiService.analyzeSpending(req.user.id);
     return ok(res, {
       analysis: result.analysis,
@@ -269,7 +278,7 @@ router.get(
 router.get(
   '/plan',
   wrap(async (req, res) => {
-    await markOptIn(req);
+    await requireConsent(req);
     const result = await aiService.buildFinancialPlan(req.user.id);
     return ok(res, {
       plan: result.plan,
@@ -288,7 +297,7 @@ router.post(
       cuts: Array.isArray(body.cuts) ? body.cuts : [],
       extraMonthlySaving: body.extraMonthlySaving,
     };
-    await markOptIn(req);
+    await requireConsent(req);
     const out = await aiService.simulateScenario(req.user.id, scenario);
     return ok(res, {
       result: out.result,

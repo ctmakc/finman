@@ -30,6 +30,7 @@ const STATIC_ASSETS = [
   '/css/parts/dashboard.css',
   '/css/parts/invoices.css',
   '/css/parts/my-ai.css',
+  '/css/parts/ai-consent.css',
   '/css/parts/transactions.css',
   '/css/parts/finance.css',
   '/css/parts/ai.css',

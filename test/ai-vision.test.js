@@ -216,7 +216,7 @@ describe('POST /api/receipts/upload uses vision results', () => {
   });
 
   test('stores merchant/total/date from the vision JSON', async () => {
-    await require('../db/database').run('UPDATE users SET ai_opt_in = 1 WHERE id = ?', [ctx.userId]);
+    await require('../db/database').run('UPDATE users SET ai_opt_in = 1, ai_notice_at = CURRENT_TIMESTAMP WHERE id = ?', [ctx.userId]);
     const res = await ctx.request
       .post('/api/receipts/upload')
       .set('Authorization', `Bearer ${ctx.token}`)

@@ -7,21 +7,206 @@ const AiCfoModule = {
   conversationId: null,
   loading: false,
 
-  // Вызывается при открытии вкладки/панели ИИ. Открытие страницы AI CFO = согласие
-  // отправлять данные провайдеру (users.ai_opt_in); до этого дашборд строит истории
-  // детерминированно, без LLM.
-  init() {
-    this.setOptIn(true).catch(() => {});
+  // Вопрос из другого экрана (первые шаги): задаётся, когда чат открыт и согласие есть.
+  pendingQuestion: null,
+
+  // Вызывается при открытии вкладки ИИ. Само открытие ничего не включает: пока согласия
+  // нет, страница показывает, что и кому уйдёт, и кнопку.
+  async init() {
+    const container = document.getElementById('ai-cfo-content');
+    if (!container) return;
+    container.innerHTML = '';
+    let state;
+    try {
+      state = await this.getAiState();
+    } catch (e) {
+      container.appendChild(this.el('p', 'ai-error', e.message));
+      const retry = this.el('button', 'btn btn-secondary', this.tr('ai.consent.retry', 'Try again'));
+      retry.type = 'button';
+      retry.addEventListener('click', () => this.init());
+      container.appendChild(retry);
+      return;
+    }
+    // No provider (or an encrypted account without its own key): nothing can be sent,
+    // the chat itself explains how to connect one.
+    if (state.aiConfigured && !state.optIn) {
+      container.appendChild(this.consentCard(state, {
+        onAnswer: (enabled) => {
+          if (enabled) return this.init();
+          this.pendingQuestion = null;
+          if (typeof navigateTo === 'function') navigateTo('dashboard');
+          return null;
+        },
+      }));
+      return;
+    }
     this.render();
+    if (state.aiConfigured) container.prepend(this.statusBar(state, () => this.init()));
+    const input = document.getElementById('ai-input');
+    if (this.pendingQuestion && input) {
+      input.value = this.pendingQuestion;
+      this.pendingQuestion = null;
+      this.handleSend();
+    }
   },
 
+  async getAiState() {
+    const response = await fetch('/api/ai/opt-in', { headers: this.authHeaders() });
+    return this.parse(response);
+  },
+
+  // enabled:true is only ever posted by a button that sits under the explanation.
   async setOptIn(enabled) {
     const response = await fetch('/api/ai/opt-in', {
       method: 'POST',
       headers: this.authHeaders(),
-      body: JSON.stringify({ enabled: Boolean(enabled) }),
+      body: JSON.stringify({ enabled: Boolean(enabled), notice: true }),
     });
     return this.parse(response);
+  },
+
+  providerName(state) {
+    const names = {
+      openai: 'OpenAI (GPT)', anthropic: 'Anthropic (Claude)', google: 'Google Gemini',
+      gemini: 'Google Gemini', 'gemini-oauth': 'Google Gemini', ollama: 'Ollama Cloud',
+    };
+    return names[state && state.provider] || this.tr('ai.consent.yourProvider', 'your AI provider');
+  },
+
+  // The explanation and its buttons. review:true = AI was switched on by opening the AI page
+  // earlier; the person keeps it or turns it off. later:false hides the second button.
+  consentCard(state, { review = false, later = true, onAnswer } = {}) {
+    const provider = this.providerName(state);
+    const card = this.el('section', 'card ai-consent');
+    card.setAttribute('aria-labelledby', 'ai-consent-title');
+    const title = this.el('h3', 'ai-consent-title', t(review ? 'ai.consent.reviewTitle' : 'ai.consent.title'));
+    title.id = 'ai-consent-title';
+    card.appendChild(title);
+    if (review) card.appendChild(this.el('p', 'ai-consent-review', t('ai.consent.reviewLead')));
+    card.appendChild(this.el('p', '', t(state.own ? 'ai.consent.toOwn' : 'ai.consent.to', { provider })));
+    const list = this.el('ul', 'ai-consent-list');
+    ['ai.consent.month', 'ai.consent.week', 'ai.consent.ask'].forEach((key) => list.appendChild(this.el('li', '', t(key))));
+    card.appendChild(list);
+    card.appendChild(this.el('p', '', t('ai.consent.auto')));
+    card.appendChild(this.el('p', 'ai-consent-hint', t('ai.consent.off')));
+
+    const error = this.el('p', 'ai-error');
+    error.setAttribute('role', 'alert');
+    error.hidden = true;
+    const actions = this.el('div', 'ai-consent-actions');
+    const answer = async (enabled, save) => {
+      actions.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      error.hidden = true;
+      try {
+        if (save) await this.setOptIn(enabled);
+        if (onAnswer) await onAnswer(enabled);
+      } catch (e) {
+        error.textContent = e.message;
+        error.hidden = false;
+        actions.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+      }
+    };
+    const yes = this.el('button', 'btn btn-primary ai-consent-yes', t(review ? 'ai.consent.keep' : 'ai.consent.turnOn'));
+    yes.type = 'button';
+    yes.addEventListener('click', () => answer(true, true));
+    actions.appendChild(yes);
+    if (review || later) {
+      const no = this.el('button', 'btn btn-secondary ai-consent-no', t(review ? 'ai.consent.turnOff' : 'ai.consent.notNow'));
+      no.type = 'button';
+      // «Not now» changes nothing; in the review it is a real answer and is saved.
+      no.addEventListener('click', () => answer(false, review));
+      actions.appendChild(no);
+    }
+    card.appendChild(actions);
+    card.appendChild(error);
+    return card;
+  },
+
+  // «AI is on» line with the off button (AI page).
+  statusBar(state, onChange) {
+    const bar = this.el('div', 'ai-consent-status');
+    bar.appendChild(this.el('span', '', t('ai.consent.statusOn', { provider: this.providerName(state) })));
+    const off = this.el('button', 'btn btn-sm btn-secondary ai-consent-switch-off', t('ai.consent.turnOff'));
+    off.type = 'button';
+    off.addEventListener('click', async () => {
+      off.disabled = true;
+      try {
+        await this.setOptIn(false);
+        await onChange();
+      } catch (e) {
+        off.disabled = false;
+        bar.appendChild(this.el('span', 'ai-error', e.message));
+      }
+    });
+    bar.appendChild(off);
+    return bar;
+  },
+
+  // Home screen: the explanation, once, for those switched on by opening the AI page.
+  async renderHomeNotice(host) {
+    if (!host) return;
+    let state;
+    try { state = await this.getAiState(); } catch (e) { return; }
+    if (!state.needsNotice || !state.aiConfigured) return;
+    host.textContent = '';
+    host.appendChild(this.consentCard(state, { review: true, onAnswer: () => { host.textContent = ''; } }));
+  },
+
+  // Settings card: one switch. Turning it on opens the explanation first.
+  async renderAiSettings(host) {
+    if (!host) return;
+    host.textContent = '';
+    let state;
+    try {
+      state = await this.getAiState();
+    } catch (e) {
+      host.appendChild(this.el('p', 'ai-error', e.message));
+      return;
+    }
+    const row = this.el('label', 'fm-switch-row');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.id = 'pref-ai';
+    box.checked = state.optIn;
+    const text = this.el('span');
+    text.appendChild(this.el('strong', '', t('ai.consent.switch')));
+    text.appendChild(this.el('small', '', state.optIn
+      ? t('ai.consent.statusOn', { provider: this.providerName(state) })
+      : t('ai.consent.statusOff')));
+    row.appendChild(box);
+    row.appendChild(text);
+    host.appendChild(row);
+    const slot = this.el('div');
+    host.appendChild(slot);
+    box.addEventListener('change', async () => {
+      slot.textContent = '';
+      if (box.checked && state.aiConfigured) {
+        box.checked = false;
+        slot.appendChild(this.consentCard(state, {
+          onAnswer: (enabled) => {
+            if (enabled) return this.renderAiSettings(host);
+            slot.textContent = '';
+            return null;
+          },
+        }));
+        return;
+      }
+      if (box.checked) {
+        // Nothing to send yet (no provider connected): say so instead of switching on blind.
+        box.checked = false;
+        slot.appendChild(this.el('p', 'form-hint', t('ai.err.notConfigured')));
+        return;
+      }
+      box.disabled = true;
+      try {
+        await this.setOptIn(false);
+        await this.renderAiSettings(host);
+      } catch (e) {
+        box.disabled = false;
+        box.checked = true;
+        slot.appendChild(this.el('p', 'ai-error', e.message));
+      }
+    });
   },
 
   // --- helpers -----------------------------------------------------------
@@ -827,9 +1012,26 @@ const AiCfoModule = {
     grid.appendChild(monthly);
     grid.appendChild(weekly);
 
+    const notice = this.el('div', 'ai-dash-consent');
+
     host.appendChild(head);
+    host.appendChild(notice);
     host.appendChild(alerts);
     host.appendChild(grid);
+
+    // The explanation on the home screen: once for those switched on by opening the AI page,
+    // and on demand from the «Turn on» button.
+    const showNotice = async (review) => {
+      const state = await this.getAiState();
+      notice.textContent = '';
+      notice.appendChild(this.consentCard(state, {
+        review,
+        onAnswer: async () => {
+          notice.textContent = '';
+          await load(false);
+        },
+      }));
+    };
 
     const navToAi = () => {
       const link = document.querySelector('[data-page="ai"]');
@@ -852,7 +1054,8 @@ const AiCfoModule = {
       this.renderMonthlyPanel(monthly, monthlyRes);
       this.renderWeeklyPanel(weekly, weeklyRes);
       const res = monthlyRes && !monthlyRes.error ? monthlyRes : null;
-      showEnable(Boolean(res && res.aiConfigured && res.aiOptIn === false));
+      showEnable(Boolean(res && res.aiConfigured && res.aiOptIn === false && !res.needsNotice));
+      if (res && res.aiConfigured && res.needsNotice) await showNotice(true).catch((e) => console.error('AI notice failed:', e));
       host.classList.remove('is-loading');
       refreshBtn.disabled = false;
       // Entrance: one short staggered reveal (transform/opacity only; CSS honours reduced motion).
@@ -861,16 +1064,8 @@ const AiCfoModule = {
     };
 
     refreshBtn.addEventListener('click', () => load(true));
-    enableBtn.addEventListener('click', async () => {
-      enableBtn.disabled = true;
-      try {
-        await this.setOptIn(true);
-        await load(false);
-      } catch (e) {
-        console.error('AI opt-in failed:', e);
-      } finally {
-        enableBtn.disabled = false;
-      }
+    enableBtn.addEventListener('click', () => {
+      showNotice(false).catch((e) => console.error('AI notice failed:', e));
     });
     await load(false);
   },

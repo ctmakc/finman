@@ -1638,6 +1638,7 @@ async function renderDashboard() {
       <p class="sd-ruler-legend">${escapeHtmlShell(legend)}</p>
     </section>
 
+    <div id="ai-home-notice"></div>
     <div class="sd-home">
       <div class="sd-main">
         <section class="sd-card" aria-labelledby="sd-tx-h">
@@ -1728,6 +1729,7 @@ async function renderDashboard() {
     showAddTransactionModal();
   });
 
+  if (window.AiCfoModule) window.AiCfoModule.renderHomeNotice(document.getElementById('ai-home-notice'));
   document.getElementById('view-all-transactions').addEventListener('click', (e) => {
     e.preventDefault();
     navigateTo('transactions');
@@ -2130,6 +2132,11 @@ function renderSettingsPage() {
         </div>
       </div>` : ''}
 
+      <div class="card" id="ai-settings">
+        <h2 class="card-title">${escapeHtmlShell(trShell('ai.consent.settingsTitle', 'AI features'))}</h2>
+        <div class="settings-section fm-email-prefs" id="ai-settings-body"></div>
+      </div>
+
       <div class="card" id="emails">
         <h2 class="card-title">Emails</h2>
         <div class="settings-section fm-email-prefs">
@@ -2231,6 +2238,7 @@ function renderSettingsPage() {
   }
   document.getElementById('export-btn').addEventListener('click', handleDataExport);
   bindEmailPrefs();
+  if (window.AiCfoModule) window.AiCfoModule.renderAiSettings(document.getElementById('ai-settings-body'));
 
   const exportPeriod = document.getElementById('export-period');
   const customPeriod = document.getElementById('custom-period');

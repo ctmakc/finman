@@ -203,20 +203,31 @@ class User {
     }
   }
   
-  // AI opt-in (migration 017e). Until the user uses/enables AI, nothing about their
-  // finances is sent to the AI provider. Missing column (pre-017e DB) reads as opted out.
-  static async getAiOptIn(id) {
+  // AI consent (migrations 017e + 048). Nothing about the user's finances is sent to the
+  // AI provider until they turned AI on AFTER seeing what is sent (ai_notice_at). A bare
+  // ai_opt_in = 1 is left over from the time when opening the AI page switched it on:
+  // needsNotice, show the explanation once. Missing column reads as opted out.
+  static async getAiState(id) {
     try {
-      const row = await get(`SELECT ai_opt_in FROM users WHERE id = ?`, [id]);
-      return Boolean(row && Number(row.ai_opt_in) === 1);
+      const row = await get(`SELECT ai_opt_in, ai_notice_at FROM users WHERE id = ?`, [id]);
+      const on = Boolean(row && Number(row.ai_opt_in) === 1);
+      const answered = Boolean(row && row.ai_notice_at);
+      return { optIn: on && answered, needsNotice: on && !answered };
     } catch (_) {
-      return false;
+      return { optIn: false, needsNotice: false };
     }
   }
 
+  static async getAiOptIn(id) {
+    return (await User.getAiState(id)).optIn;
+  }
+
+  // The person's own answer (button or switch), so it also records that they saw the notice.
   static async setAiOptIn(id, enabled) {
-    const value = enabled ? 1 : 0;
-    const result = await run(`UPDATE users SET ai_opt_in = ? WHERE id = ? AND ai_opt_in IS NOT ?`, [value, id, value]);
+    const result = await run(
+      `UPDATE users SET ai_opt_in = ?, ai_notice_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      [enabled ? 1 : 0, id]
+    );
     return result.changes > 0;
   }
 

@@ -9,7 +9,17 @@
 //
 // Те же конвенции, что в test/ai.test.js: управляемый мок, raw-sqlite хелперы.
 
-const { makeApp } = require('./helpers/app');
+const { makeApp: makeBareApp } = require('./helpers/app');
+
+// AI actions need consent: these suites run as a person who turned AI on.
+async function makeApp(...args) {
+  const ctx = await makeBareApp(...args);
+  await new Promise((resolve, reject) => ctx.db.run(
+    'UPDATE users SET ai_opt_in = 1, ai_notice_at = CURRENT_TIMESTAMP',
+    (e) => (e ? reject(e) : resolve())
+  ));
+  return ctx;
+}
 
 // Управляемый мок провайдера. _reply может быть строкой или функцией от call-args.
 const mockProvider = {

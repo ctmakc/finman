@@ -207,6 +207,9 @@ describe('FinmanEngine (Node build)', () => {
       expect(JSON.stringify(chat.json)).toContain('106.85');
 
       // The operator AI route now runs on the same own key.
+      const blocked = await call(eng, 'POST', '/api/ai/chat', { message: 'hello' });
+      expect(blocked.status).toBe(403);
+      await call(eng, 'POST', '/api/ai/opt-in', { enabled: true, notice: true });
       const cfo = await call(eng, 'POST', '/api/ai/chat', { message: 'hello' });
       expect(cfo.status).toBe(200);
       expect(calls.every((c) => c.url.startsWith('https://api.anthropic.com/'))).toBe(true);
