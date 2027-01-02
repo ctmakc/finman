@@ -235,7 +235,8 @@ router.post('/register', async (req, res) => {
       });
     }
 
-    if (!username) username = await User.usernameFromEmail(email);
+    const typedUsername = Boolean(username);
+    if (!typedUsername) username = await User.usernameFromEmail(email);
 
     // Валидация username (только буквы, цифры, подчёркивания, 3-30 символов)
     if (!/^[a-zA-Z0-9_]{3,30}$/.test(username)) {
@@ -269,8 +270,9 @@ router.post('/register', async (req, res) => {
       });
     }
     
-    // Проверка, существует ли пользователь с таким именем
-    const existingUser = await User.findByUsername(username);
+    // Проверка, существует ли пользователь с таким именем. Имя, выведенное из почты,
+    // здесь не проверяем: занятое заменит сам User.create.
+    const existingUser = typedUsername && await User.findByUsername(username);
     if (existingUser) {
       return res.status(400).json({ 
         error: true, 
@@ -297,7 +299,7 @@ router.post('/register', async (req, res) => {
       fullName,
       kdfSalt,
       kdfParams
-    });
+    }, { nextUsername: typedUsername ? null : () => User.usernameFromEmail(email) });
     
     // Создание токена JWT
     const token = signToken(newUser);
@@ -323,6 +325,21 @@ router.post('/register', async (req, res) => {
       }
     });
   } catch (error) {
+    // Another sign-up took the address or the typed username after the checks above.
+    if (error instanceof User.AccountTakenError && error.field === 'email') {
+      return res.status(400).json({
+        error: true,
+        code: 'SIGNUP_EMAIL_TAKEN',
+        message: 'A user with this email already exists'
+      });
+    }
+    if (error instanceof User.AccountTakenError && typeof req.body.username === 'string' && req.body.username.trim()) {
+      return res.status(400).json({
+        error: true,
+        code: 'SIGNUP_USERNAME_TAKEN',
+        message: 'A user with this username already exists'
+      });
+    }
     console.error('Registration error:', error);
     res.status(500).json({ 
       error: true, 

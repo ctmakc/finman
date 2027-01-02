@@ -8,9 +8,51 @@ function bcryptRounds() {
   return config.bcryptRounds || 12;
 }
 
+// The address, username or Google/Apple id got an account between the caller's check
+// and our INSERT. `field` is the users column: email, username, google_id or apple_id.
+class AccountTakenError extends Error {
+  constructor(field) {
+    super(`users.${field} is already taken`);
+    this.name = 'AccountTakenError';
+    this.field = field;
+  }
+}
+
+const USERNAME_ATTEMPTS = 10;
+
+// The only INSERT INTO users of the server. Two sign-ups may pass the "is it free" checks
+// at the same moment, so the database decides here:
+//  - email: compared without case inside the INSERT itself (the UNIQUE index is case-sensitive);
+//  - username: nextUsername() gives another one when we derived it; a username the person
+//    typed is never changed, that is AccountTakenError('username').
+async function insertUser(row, nextUsername) {
+  const columns = Object.keys(row);
+  const sql = `INSERT INTO users (${columns.join(', ')})
+    SELECT ${columns.map(() => '?').join(', ')}
+    WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = ? COLLATE NOCASE)`;
+  const values = { ...row };
+  for (let attempt = 1; ; attempt++) {
+    let result;
+    try {
+      result = await run(sql, [...columns.map((c) => values[c]), values.email]);
+    } catch (error) {
+      const unique = /UNIQUE constraint failed: users\.(\w+)/.exec((error && error.message) || '');
+      if (!unique) throw error;
+      if (unique[1] !== 'username' || !nextUsername || attempt >= USERNAME_ATTEMPTS) {
+        throw new AccountTakenError(unique[1]);
+      }
+      values.username = await nextUsername();
+      continue;
+    }
+    if (!result.changes) throw new AccountTakenError('email');
+    return { id: result.id, username: values.username };
+  }
+}
+
 class User {
-  // Создание пользователя
-  static async create(userData) {
+  // Создание пользователя. nextUsername — откуда взять другое имя, если это успели занять
+  // (только когда имя выведено из почты, а не введено человеком).
+  static async create(userData, { nextUsername } = {}) {
     try {
       // Хеширование пароля
       const derived = userData.kdfSalt && /^fm1\$[0-9a-f]{64}$/.test(userData.password);
@@ -19,19 +61,15 @@ class User {
       // Finman Vault (029): kdfSalt/kdfParams = the browser derives the key itself and
       // `password` is already the authToken (fm1$…), never the raw password.
       const fm1 = Boolean(userData.kdfSalt && userData.kdfParams);
-      const result = fm1
-        ? await run(
-          `INSERT INTO users (username, email, password, full_name, kdf, kdf_salt, kdf_params)
-           VALUES (?, ?, ?, ?, 'fm1', ?, ?)`,
-          [userData.username, userData.email, hashedPassword, userData.fullName || '', userData.kdfSalt, userData.kdfParams]
-        )
-        : await run(
-          `INSERT INTO users (username, email, password, full_name) 
-           VALUES (?, ?, ?, ?)`,
-          [userData.username, userData.email, hashedPassword, userData.fullName || '']
-        );
+      const created = await insertUser({
+        username: userData.username,
+        email: userData.email,
+        password: hashedPassword,
+        full_name: userData.fullName || '',
+        ...(fm1 ? { kdf: 'fm1', kdf_salt: userData.kdfSalt, kdf_params: userData.kdfParams } : {})
+      }, nextUsername);
       
-      return { id: result.id, ...userData, password: undefined, kdf: fm1 ? 'fm1' : 'legacy' };
+      return { ...userData, ...created, password: undefined, kdf: fm1 ? 'fm1' : 'legacy' };
     } catch (error) {
       throw error;
     }
@@ -94,13 +132,12 @@ class User {
   // a private relay address), so it is marked verified like a Google one.
   static async createFromApple({ appleId, email, fullName }) {
     const unusable = await bcrypt.hash(crypto.randomBytes(48).toString('hex'), bcryptRounds());
-    const username = await User.usernameFromEmail(email);
-    const result = await run(
-      `INSERT INTO users (username, email, password, full_name, apple_id) VALUES (?, ?, ?, ?, ?)`,
-      [username, email, unusable, fullName || '', appleId]
-    );
-    await run('UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE id = ?', [result.id]);
-    return { id: result.id, username, email, fullName: fullName || '', appleId };
+    const nextUsername = () => User.usernameFromEmail(email);
+    const { id, username } = await insertUser({
+      username: await nextUsername(), email, password: unusable, full_name: fullName || '', apple_id: appleId
+    }, nextUsername);
+    await run('UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE id = ?', [id]);
+    return { id, username, email, fullName: fullName || '', appleId };
   }
 
   // Free username derived from an email ("anna.k@x.com" -> "anna_k", then
@@ -125,21 +162,23 @@ class User {
     const unusable = await bcrypt.hash(crypto.randomBytes(48).toString('hex'), bcryptRounds());
 
     const base = (email || '').split('@')[0].replace(/[^a-zA-Z0-9._-]/g, '') || 'user';
-    let username = base;
-    for (let i = 0; i < 50; i++) {
-      const clash = await get('SELECT id FROM users WHERE username = ?', [username]);
-      if (!clash) break;
-      username = base + '-' + crypto.randomBytes(2).toString('hex');
-    }
+    const nextUsername = async () => {
+      let username = base;
+      for (let i = 0; i < 50; i++) {
+        const clash = await get('SELECT id FROM users WHERE username = ?', [username]);
+        if (!clash) break;
+        username = base + '-' + crypto.randomBytes(2).toString('hex');
+      }
+      return username;
+    };
 
-    const result = await run(
-      `INSERT INTO users (username, email, password, full_name, google_id, avatar_url)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [username, email, unusable, fullName || '', googleId, avatarUrl || null]
-    );
+    const { id, username } = await insertUser({
+      username: await nextUsername(), email, password: unusable, full_name: fullName || '',
+      google_id: googleId, avatar_url: avatarUrl || null
+    }, nextUsername);
     // Google has confirmed the address (migration 022; older DBs lack the column).
-    await run('UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE id = ?', [result.id]).catch(() => {});
-    return { id: result.id, username, email, fullName, googleId };
+    await run('UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE id = ?', [id]).catch(() => {});
+    return { id, username, email, fullName, googleId };
   }
 
   // Привязка Google-аккаунта к существующему пользователю с тем же email
@@ -235,4 +274,4 @@ class User {
 }
 
 module.exports = User;
-  
+module.exports.AccountTakenError = AccountTakenError;
