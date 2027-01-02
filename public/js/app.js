@@ -960,7 +960,7 @@ function consumeOAuthFragment() {
 // ---------------------------------------------------------------------------
 // Login / register
 // ---------------------------------------------------------------------------
-function renderLoginPage() {
+function renderLoginPage({ tab = null } = {}) {
   const app = document.getElementById('app');
   closeDrawer();
 
@@ -968,7 +968,7 @@ function renderLoginPage() {
   let returning = false;
   try { returning = localStorage.getItem('fm_returning') === '1'; } catch (_) { returning = false; }
   const wantsSignup = /[?&#](signup|register)\b/.test(window.location.search + window.location.hash);
-  const startTab = (wantsSignup || !returning) ? 'register' : 'login';
+  const startTab = tab || ((wantsSignup || !returning) ? 'register' : 'login');
 
   const at = (key) => escapeHtmlShell(t(key));
 
@@ -2361,8 +2361,7 @@ async function openDeleteAccountModal() {
 
   const form = document.getElementById('delete-account-form');
   if (!form) return;
-  const confirmInput = document.getElementById('delete-account-confirm');
-  if (confirmInput) setTimeout(() => confirmInput.focus(), 50);
+  // No jump to the DELETE field: on a phone it scrolled the text and the question out of sight.
   form.addEventListener('submit', withBusyForm(handleDeleteAccount));
 }
 
@@ -2419,7 +2418,7 @@ async function handleDeleteAccount(event) {
 
   try { UI.closeTopModal(); } catch (e) { /* ignore */ }
   try { localStorage.removeItem('fm_returning'); } catch (e) { /* ignore */ }
-  logout();
+  logout({ accountDeleted: true });
   renderAccountDeleted();
 }
 
@@ -2430,7 +2429,7 @@ function renderAccountDeleted() {
     <div class="auth-container">
       <div class="auth-card fm-deleted-card">
         <div class="auth-header">
-          <h1>${escapeHtmlShell(trShell('account.deleted.title', 'Your account is deleted'))}</h1>
+          <h1 id="deleted-title" tabindex="-1">${escapeHtmlShell(trShell('account.deleted.title', 'Your account is deleted'))}</h1>
           <p>${escapeHtmlShell(trShell('account.deleted.text', 'Your Finman account and its data are gone.'))}</p>
         </div>
         <div class="fm-error-actions">
@@ -2439,7 +2438,8 @@ function renderAccountDeleted() {
       </div>
     </div>
   `;
-  document.getElementById('deleted-back-btn').addEventListener('click', () => renderLoginPage());
+  document.getElementById('deleted-back-btn').addEventListener('click', () => renderLoginPage({ tab: 'login' }));
+  document.getElementById('deleted-title').focus(); // screen readers announce the result
 }
 
 // ---------------------------------------------------------------------------
@@ -2533,8 +2533,11 @@ function clearApiCaches() {
   } catch (e) { /* ignore */ }
 }
 
-function logout({ sessionEnded = false } = {}) {
-  if (window.FMVault) { try { window.FMVault.onLogout({ keepKey: sessionEnded }); } catch (e) { /* ignore */ } }
+// accountDeleted: nothing of the account stays in this browser, and the caller draws the screen
+// (the sign-in page under it counted every leaver as a new visitor of the sign-up form).
+function logout({ sessionEnded = false, accountDeleted = false } = {}) {
+  if (window.FMVault) { try { window.FMVault.onLogout({ keepKey: sessionEnded, erase: accountDeleted }); } catch (e) { /* ignore */ } }
+  if (accountDeleted) forgetAccountHere(appState.user && appState.user.id);
   localStorage.removeItem('token');
   if (window.FMTrack) window.FMTrack.reset();
 
@@ -2557,7 +2560,17 @@ function logout({ sessionEnded = false } = {}) {
 
   closeDrawer();
   document.title = 'Finman';
-  renderLoginPage();
+  if (accountDeleted) history.replaceState(null, '', '/'); // a new sign-up starts on Home, not in Settings
+  else renderLoginPage();
+}
+
+// Entries waiting for the network and the per-account marks (fm_firstrun_skip:12_auto, sd_x_12).
+function forgetAccountHere(uid) {
+  const queue = window.offlineSync && window.offlineSync.controller;
+  if (queue && queue.store) Promise.resolve(queue.store.clear()).catch(() => {});
+  if (!uid) return;
+  const mine = new RegExp('[:_]' + Number(uid) + '(_|$)');
+  try { Object.keys(localStorage).filter((k) => /^(fm|sd)_/.test(k) && mine.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* private mode */ }
 }
 
 // ---------------------------------------------------------------------------
