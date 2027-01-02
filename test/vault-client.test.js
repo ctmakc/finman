@@ -548,3 +548,44 @@ test('after a reset without a key the person erases the vault and gets an empty 
   expect(await names(next)).toEqual(['New start']);
   expect((await db.get('SELECT vault_state FROM users WHERE id = ?', [uid])).vault_state).toBe('active');
 });
+
+// 01.01.2027: after «Your account is deleted» the page said the latest changes «stay encrypted on this
+// device», and the copy and its key really stayed.
+describe('a deleted account leaves nothing on the device', () => {
+  const left = (a) => [...a.device.idb.keys()].filter((k) => String(k).endsWith(':' + a.user.id));
+
+  test('unsent changes: no copy, no key, no upload, no message', async () => {
+    const a = await signUp('gone@example.com', 'Gone-Pass-0101!');
+    const said = [];
+    a.t.window.showNotification = (m) => said.push(m);
+    await a.t.call('POST', '/api/accounts', { name: 'Never sent', currency: 'CAD', balance: 5 });
+    a.device.idb.set('protect:' + a.user.id, { password: true }); // Google without a vault password: sign-out keeps its key
+    expect(left(a).length).toBeGreaterThan(1);
+    const before = a.t.state.version;
+    await a.t.vault.onLogout({ erase: true });
+    await sleep(1500); // longer than the delayed upload
+    expect(left(a)).toEqual([]);
+    expect(said).toEqual([]);
+    expect((await (await fetch(base + '/api/vault/meta', { headers: { Authorization: 'Bearer ' + a.device.local.get('token') } })).json()).version).toBe(before);
+  });
+
+  test('an upload in flight does not write the copy back', async () => {
+    const a = await signUp('flight@example.com', 'Flight-Pass-0101!');
+    await a.t.call('POST', '/api/accounts', { name: 'On its way', currency: 'CAD', balance: 5 });
+    a.t.vault.syncNow().catch(() => {});
+    await a.t.vault.onLogout({ erase: true });
+    await sleep(1500);
+    expect(left(a)).toEqual([]);
+  });
+
+  test('a plain sign-out still keeps what the server did not take', async () => {
+    const a = await signUp('kept@example.com', 'Kept-Pass-0101!');
+    const said = [];
+    a.t.window.showNotification = (m) => said.push(m);
+    a.t.net.offline = true;
+    await a.t.call('POST', '/api/accounts', { name: 'Offline', currency: 'CAD', balance: 5 });
+    await a.t.vault.onLogout();
+    expect(left(a)).toContain('blob:' + a.user.id);
+    expect(said).toHaveLength(1);
+  });
+});

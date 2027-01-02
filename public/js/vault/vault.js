@@ -1533,9 +1533,28 @@
   // keepKey: the server ended the session (expired, or the password was changed or reset elsewhere),
   // the person did not press «Sign out». The device key then stays: after a reset it can be the only
   // way to the records. It opens nothing without a new sign-in: the cached copy of the vault goes.
-  function onLogout({ keepKey = false } = {}) {
-    st.leaving = leave(keepKey).finally(() => { st.leaving = null; });
+  // erase: the account itself is deleted: nothing is sent and nothing of it stays on this device.
+  function onLogout({ keepKey = false, erase = false } = {}) {
+    st.leaving = (erase ? forgetAccount() : leave(keepKey)).finally(() => { st.leaving = null; });
     return st.leaving;
+  }
+  async function forgetAccount() {
+    const uid = st.user && st.user.id;
+    const upload = st.syncing;
+    st.loginCtx = null;
+    closeSession();
+    // A save that had already started fails without the session; wait for it, so it cannot write the copy back.
+    if (upload) { try { await upload; } catch (_) { /* ignore */ } }
+    await localQueue;
+    clearTimeout(st.syncTimer);
+    if (uid) await Promise.all(['blob:', 'dk:', 'protect:'].map((k) => idbDel(k + uid)));
+  }
+  function closeSession() {
+    clearTimeout(st.syncTimer);
+    if (st.engine) { try { st.engine.close(); } catch (_) { /* ignore */ } }
+    st.engine = null; st.vaultKey = null; st.user = null; st.meta = null; st.pending = []; st.shown = null; st.saveFails = 0;
+    st.mode = 'unknown'; st.waiting = false;
+    newReady();
   }
   async function leave(sessionEnded) {
     st.loginCtx = null;
@@ -1555,10 +1574,7 @@
     if (uid && !keepKey) { try { const p = await idbGet('protect:' + uid); keepKey = !!(p && p.password); } catch (_) { keepKey = false; } }
     if (uid) { if (!keepKey) await idbDel('dk:' + uid); if (!unsaved) await idbDel('blob:' + uid); }
     if (unsaved && typeof window.showNotification === 'function') window.showNotification(t('leftUnsaved'), 'warning');
-    if (st.engine) { try { st.engine.close(); } catch (_) { /* ignore */ } }
-    st.engine = null; st.vaultKey = null; st.user = null; st.meta = null; st.pending = []; st.shown = null; st.saveFails = 0;
-    st.mode = 'unknown'; st.waiting = false;
-    newReady();
+    closeSession();
   }
 
   // Вызывается из initApp() после /api/auth/me. true — можно рисовать приложение.
