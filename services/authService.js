@@ -84,7 +84,17 @@ async function googleVerify(accessToken, refreshToken, profile, done, req) {
       return done(null, false, { message: 'email_exists' });
     }
 
-    const created = await User.createFromGoogle({ googleId, email, fullName, avatarUrl });
+    let created;
+    try {
+      created = await User.createFromGoogle({ googleId, email, fullName, avatarUrl });
+    } catch (error) {
+      if (!(error instanceof User.AccountTakenError)) throw error;
+      // The same Google sign-in came twice at once: the other request made the account.
+      user = await User.findByGoogleId(googleId);
+      if (user) return done(null, user);
+      if (error.field === 'email') return done(null, false, { message: 'email_exists' });
+      throw error;
+    }
     const fresh = await User.findById(created.id);
     // Уведомление оператора о новом аккаунте — никогда не блокирует вход.
     // Источник берём из сессии (его положил GET /api/auth/google?att=...).

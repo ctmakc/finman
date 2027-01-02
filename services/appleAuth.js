@@ -139,7 +139,17 @@ async function findOrCreateUser({ sub, email, emailVerified }, { givenName, fami
 
   const clean = (v) => (typeof v === 'string' ? v.trim().slice(0, 60) : '');
   const fullName = [clean(givenName), clean(familyName)].filter(Boolean).join(' ');
-  const created = await User.createFromApple({ appleId: sub, email, fullName });
+  let created;
+  try {
+    created = await User.createFromApple({ appleId: sub, email, fullName });
+  } catch (error) {
+    if (!(error instanceof User.AccountTakenError)) throw error;
+    // The same Apple sign-in came twice at once: the other request made the account.
+    const user = await User.findByAppleId(sub);
+    if (user) return { user, created: false };
+    if (error.field === 'email') throw new AppleAuthError('email_exists', 409);
+    throw error;
+  }
   const att = typeof attribution === 'string' && attribution.length <= 4000 ? attribution : null;
   await require('./signupFlow').handleSignup(
     { id: created.id, username: created.username, email, fullName },
